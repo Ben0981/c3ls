@@ -1329,6 +1329,7 @@ fn Node* parse_initializer_list_expr(ContextScope scope) => @pool()
 
 	while (!ctx.eof())
 	{
+		int pos_before = ctx.pos;
 		Node* expr;
 
 		switch (true)
@@ -1375,6 +1376,7 @@ fn Node* parse_initializer_list_expr(ContextScope scope) => @pool()
 		}
 
 		exprs.push(expr);
+		if (ctx.pos == pos_before) break;
 
 		if (consume(ctx, RBRACE)) break;
 		if (ctx.is(EOS) || ctx.is(RPAREN) || is_token_start_of_decl(ctx.current.kind) || starts_declaration(ctx)) break;

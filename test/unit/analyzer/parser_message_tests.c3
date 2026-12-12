@@ -274,3 +274,11 @@ fn void float128_is_a_plain_name() @test
 	assert(errs.len == 0, "%s", errs);
 	assert(diag_capture::errors_for("module t;\nfn void main() { float128 x; }\n").len > 0);
 }
+
+fn void initializer_list_stops_at_stray_closer() @test
+{
+	Diag[] errs = diag_capture::errors_for("module t;\nfn void main()\n{\n\tint[2] x;\n\tint a = x[{];\n}\n");
+	test::eq(errs[0].message, "An expression was expected.");
+	test::eq(errs[0].range.start.line, 4);
+	test::eq(errs[0].range.start.column, 12);
+}
