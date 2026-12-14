@@ -212,6 +212,19 @@ struct SymbolInformation
 	String containerName;
 }
 
+<*
+ An outline entry; `children` are its members and the methods of its type.
+*>
+struct DocumentSymbol
+{
+	String name;
+	String detail @JsonOmitEmpty;
+	SymbolKind kind;
+	LspRange range;
+	LspRange selection_range @Json("selectionRange");
+	DocumentSymbol[] children @JsonOmitEmpty;
+}
+
 struct SelectionRange
 {
 	LspRange range;

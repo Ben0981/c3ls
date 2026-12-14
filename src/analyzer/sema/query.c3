@@ -3176,6 +3176,11 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 		if (generic_param_name(param) == symbol_name) return param;
 	}
 
+	if (try enclosing_decl && enclosing_decl.kind == MACRO_DECL)
+	{
+		if (try body = enclosing_decl.as(MacroDecl).body_params.get() && (cursor::decl_name(body).text ?? "") == symbol_name) return body;
+	}
+
 	if (!symbol_name.starts_with("@"))
 	{
 		if (try enclosing_decl)

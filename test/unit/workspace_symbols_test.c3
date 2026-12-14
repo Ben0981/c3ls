@@ -46,3 +46,23 @@ fn void symbols_shared_by_projects_are_listed_once()
 		test::eq(server::workspace_symbols("shared_fn").len, 1);
 	};
 }
+
+fn void members_match_by_type_and_name()
+{
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file("/virtual/shapes.c3", "module shapes;\nstruct Point\n{\n\tint x;\n}\nfn void Point.init(&self) => self.x = 0;\nmacro String.init_upper(self) => self;\nfn void main()\n{\n\tPoint p;\n\tp.init();\n\t\"a\".init_upper();\n}\n");
+	DString found;
+	found.tinit();
+	foreach (query : (String[]){ "Point.init", "point.x", "nt.in", "String.init", "string" })
+	{
+		foreach (sym : symbols::query_workspace_symbols(&proj, query)!!) found.appendf("%s ", sym.name);
+		found.append("| ");
+	}
+	test::eq(found.str_view(), "Point.init | Point.x | Point.init | String.init_upper | String.init_upper | ");
+	DString names;
+	names.tinit();
+	foreach (sym : symbols::get_document_symbols(&proj, uri::from_file_path(tmem, "/virtual/shapes.c3"))!!) names.appendf("%s:%s ", sym.containerName, sym.name);
+	test::eq(names.str_view(), ":shapes :Point Point:x Point:init String:init_upper :main ");
+}

@@ -7,6 +7,7 @@ import analyzer, std::collections::list, std::io;
 *>
 fn Ident*? decl_name(Node* node)
 {
+	if (node.kind == BODY_PARAM_DECL) return node.as(BodyParamDecl).name.get();
 	if (!node.kind.has_decl_header()) return NOT_FOUND~;
 	return node.header().name.get();
 }

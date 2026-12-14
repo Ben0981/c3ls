@@ -272,3 +272,31 @@ fn void main() {
 	assert(h.contains("var y = ($Typeof(5))1;"), "%s", h);
 	assert(h.contains("return values[1:2].len * y;"), "%s", h);
 }
+
+fn void body_with_parameters_expands_to_the_trailing_block()
+{
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file("/virtual/body_params.c3", "module app;\nmacro @twice(; @body(int value))\n{\n\t@body(1);\n\t@body(2);\n}\nfn void main()\n{\n\tint total;\n\t@twice(; int value) { total += value; };\n}\n");
+	String h = hover::hover(&proj, uri::from_file_path(tmem, "/virtual/body_params.c3"), { .line = 9, .character = 3 })!!;
+	assert(h.contains("Macro Expansion"), "%s", h);
+	assert(!h[h.index_of("Macro Expansion")!!..].contains("@body("), "%s", h);
+}
+
+fn void body_calls_resolve_to_the_body_parameter()
+{
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file("/virtual/body_nav.c3", "module app;\nmacro @twice(; @body(int value))\n{\n\t@body(1);\n\t@body(2);\n}\nfn void main()\n{\n\tint total;\n\t@twice(; int value) { total += value; };\n}\n");
+	Uri u = uri::from_file_path(tmem, "/virtual/body_nav.c3");
+	LspLocation[] defs = definition::goto_definition(&proj, u, { 3, 2 })!!;
+	assert(defs.len == 1 && defs[0].range.start.line == 1 && defs[0].range.start.character == 15, "%s", defs);
+	String h = hover::hover(&proj, u, { 3, 2 })!!;
+	assert(h.contains("@body(int value)") && !h.contains("module"), "%s", h);
+	DString lines;
+	lines.tinit();
+	foreach (loc : references::find_references(&proj, u, { 3, 2 }, { .includeDeclaration = true })!!) lines.appendf("%d:%d ", loc.range.start.line, loc.range.start.character);
+	test::eq(lines.str_view(), "1:15 3:1 4:1 ");
+}

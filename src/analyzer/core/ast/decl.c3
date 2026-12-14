@@ -238,5 +238,6 @@ struct GenericDecl
 struct BodyParamDecl
 {
 	inline Node node;
+	NullableIdent name;
 	NodeArray params;
 }

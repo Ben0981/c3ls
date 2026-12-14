@@ -101,3 +101,104 @@ fn void alias_chains_and_cycles_have_a_kind()
 	test::eq(kinds.str_view(), string::tformat("app=%s add=%s plus=%s plus_again=%s ping=%s pong=%s ",
 		SymbolKind.MODULE, SymbolKind.FUNCTION, SymbolKind.FUNCTION, SymbolKind.FUNCTION, SymbolKind.VARIABLE, SymbolKind.VARIABLE));
 }
+
+fn void methods_nest_under_their_type_in_the_file()
+{
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	String source = `module app;
+faultdef OOPS;
+fn void Point.reset(&self) => self.x = 0;
+struct Point (Shape)
+{
+	int x;
+}
+fn int Point.area(&self) @dynamic => self.x;
+typedef Opaque = void;
+fn void Opaque.poke(&self) {}
+typedef Handle = void*;
+fn bool Handle.valid(self) => (void*)self != null;
+alias Size = int;
+fn int Size.twice(self) => self * 2;
+interface Shape
+{
+	fn int area();
+}
+fn void Shape.describe(&self) {}
+macro String.shout(self) => self;
+macro long long[<*>].first(self) => self[0];
+macro long long.twice(self) => self * 2;
+macro int int[<*>].first(self) => self[0];
+macro long long[<*>].last(self) => self[^1];
+fn void main()
+{
+	Point p;
+	p.reset();
+	Opaque* o = (Opaque*)&p;
+	o.poke();
+	Shape shape = &p;
+	shape.describe();
+	Handle h;
+	h.valid();
+	Size s;
+	s.twice();
+	"a".shout();
+	long[<2>] lv = { 1, 2 };
+	int[<2>] iv = { 1, 2 };
+	long total = lv.first() + lv.last() + iv.first() + 3L.twice();
+	fault f = OOPS;
+}
+`;
+	proj.workspace.process_file("/virtual/nested.c3", source);
+	DString outline;
+	outline.tinit();
+	foreach (sym : symbols::get_document_symbol_tree(&proj, uri::from_file_path(tmem, "/virtual/nested.c3"))!!)
+	{
+		outline.appendf("%s ", sym.name);
+		if (!sym.children.len) continue;
+		outline.append("{ ");
+		foreach (child : sym.children) outline.appendf("%s ", child.name);
+		outline.append("} ");
+	}
+	test::eq(outline.str_view(), "app OOPS Point { reset x area } Opaque { poke } Handle { valid } Size { twice } Shape { area describe } String { shout } long[<*>] { first last } long { twice } int[<*>] { first } main ");
+}
+
+fn void details_show_signatures_and_types()
+{
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	String source = `module app;
+struct Point
+{
+	int x;
+	long[<2>] v;
+}
+fn int Point.sum(&self, int extra = 0) => self.x + extra;
+macro Point.@each(self; @body(int value))
+{
+	@body(self.x);
+}
+macro long long[<*>].first(self) => self[0];
+const int LIMIT = 3;
+int counter;
+fn void main()
+{
+	Point p;
+	counter = p.sum(LIMIT);
+	p.@each(; int value) { counter += value; };
+	long[<2>] lv = { 1, 2 };
+	counter += (int)lv.first();
+}
+`;
+	proj.workspace.process_file("/virtual/details.c3", source);
+	DString details;
+	details.tinit();
+	foreach (sym : symbols::get_document_symbol_tree(&proj, uri::from_file_path(tmem, "/virtual/details.c3"))!!)
+	{
+		details.appendf("%s: %s\n", sym.name, sym.detail);
+		foreach (child : sym.children) details.appendf("  %s: %s\n", child.name, child.detail);
+	}
+	test::eq(details.str_view(), "app: \nPoint: \n  x: int\n  v: long[<2>]\n  sum: fn int (&self, int extra = 0)\n  @each: macro (self; @body(int value))\nlong[<*>]: \n  first: macro long (self)\nLIMIT: int\ncounter: int\nmain: fn void ()\n");
+}

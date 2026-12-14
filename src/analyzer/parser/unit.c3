@@ -104,10 +104,12 @@ fn void parse_macro_params(ContextScope scope, Node* macro_node)
 		expect(ctx, mac, AT_IDENT);
 
 		BodyParamDecl* body_param_node = ctx.ast.alloc_node(BodyParamDecl, at_tok.range);
+		if (at_tok.kind == AT_IDENT) body_param_node.name.set(ctx.ident(at_tok));
 
 		if (ctx.is(LPAREN))
 		{
 			body_param_node.params = parse_parameter_list(scope);
+			body_param_node.range.end = ctx.peek(-1).range.end;
 		}
 
 		mac.body_params.set(body_param_node);

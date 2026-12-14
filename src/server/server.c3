@@ -17,6 +17,7 @@ struct ClientSupport
 	bool label_details;
 	bool resolves_detail;
 	bool watches_files;
+	bool hierarchical_symbols;
 }
 
 LogLevel log_level;
@@ -619,6 +620,7 @@ fn void? on_initialize(LspMessage* message, InitializeParams* params)
 		.snippets = completion_item.snippet_support,
 		.label_details = completion_item.label_details_support,
 		.watches_files = params.capabilities.workspace.did_change_watched_files.dynamic_registration,
+		.hierarchical_symbols = params.capabilities.text_document.document_symbol.hierarchical_support,
 	};
 	foreach (property : completion_item.resolve_support.properties)
 	{
@@ -859,6 +861,11 @@ fn void? on_semantic_tokens(LspMessage* message, SemanticTokensParams* params)
 fn void? on_document_symbol(LspMessage* message, DocumentSymbolParams* params)
 {
 	Document doc = open_document(params.text_document.uri)!;
+	if (client.hierarchical_symbols)
+	{
+		respond{DocumentSymbol[]}(message, symbols::get_document_symbol_tree(doc.project, doc.uri) ?? {});
+		return;
+	}
 	SymbolInformation[]? syms = symbols::get_document_symbols(doc.project, doc.uri);
 	respond{SymbolInformation[]}(message, syms ?? {});
 }

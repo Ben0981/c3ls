@@ -26,7 +26,7 @@ fn String? expand_macro(AnalyzerContext* ctx, SourceFile* sf, CallExpr* call, Ma
 	args.tinit();
 	bind_arguments(ctx, sf, mf, call, mac, &args);
 
-	String body_name = source_text(mf, mac.body_params.get().range) ?? "";
+	String body_name = mac.body_params.get().as(BodyParamDecl).name.get().text ?? "";
 	String block = source_text(sf, call.macro_body_expr.get().as(MacroBodyExpr).body.get().range) ?? "";
 
 	Token[] tokens = mf.lexer.tokens.array_view();

@@ -126,10 +126,16 @@ struct CompletionClientCapabilities
 	CompletionItemClientCapabilities completion_item @Json("completionItem");
 }
 
+struct DocumentSymbolClientCapabilities
+{
+	bool hierarchical_support @Json("hierarchicalDocumentSymbolSupport");
+}
+
 struct TextDocumentClientCapabilities
 {
 	SemanticTokensClientCapabilities semantic_tokens @Json("semanticTokens");
 	CompletionClientCapabilities completion;
+	DocumentSymbolClientCapabilities document_symbol @Json("documentSymbol");
 }
 
 struct DidChangeWatchedFilesClientCapabilities
