@@ -457,6 +457,9 @@ enum ReflectProperty : int (String name, String type_desc, String doc)
 	QNAME        { "qname",        "String",         "The fully qualified path name of the symbol." },
 	SIZE         { "size",         "sz",             "The size of the expression in bytes." },
 	TYPE         { "type",         "typeid",         "The runtime typeid of the reflected expression." },
+	HAS_EQUALS   { "has_equals",   "bool",           "Whether `==` and `!=` work on the type of the reflected expression." },
+	IS_ORDERED   { "is_ordered",   "bool",           "Whether all comparisons work on the type of the reflected expression." },
+	MEMBERS      { "members",      "untyped list",   "Compile-time list of the members of the reflected member's type, as `Type::members`; empty for a type without members." },
 }
 
 bitstruct AttributeTargetMask : ushort

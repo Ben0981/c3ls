@@ -111,6 +111,8 @@ enum Status { IDLE, ACTIVE }
 fn void run() {
   Status s;
   s.
+}
+fn void run2() {
   Status::
 }
 `;
@@ -126,8 +128,8 @@ fn void run() {
 	{
 		assert(item.label != "alignment" && item.label != "typeid");
 	}
-	// 2. Static access on `Status::` (line 5, col 10) -> must include properties with valid docs
-	LspPosition static_pos = {.line = 5,.character = 10 };
+	// 2. Static access on `Status::` (line 7, col 10) -> must include properties with valid docs
+	LspPosition static_pos = {.line = 7,.character = 10 };
 	CompletionItem[] static_items = completion::resolve(&proj, doc_uri, static_pos)!!;
 	bool found_size = false;
 	foreach (item : static_items)
@@ -171,19 +173,8 @@ fn void test_import_completion_and_submodules()
 		}
 	}
 	assert(found_std_io);
-	// 2. Completion on `import std:` (line 2, col 11) -> suggests `:io` and `:math`
-	LspPosition pos2 = {.line = 2,.character = 11 };
-	CompletionItem[] items2 = completion::resolve(&proj, app_uri, pos2)!!;
-	bool found_colon_io = false;
-	foreach (item : items2)
-	{
-		if (item.label == "io")
-		{
-			found_colon_io = true;
-			assert(item.insertText == ":io");
-		}
-	}
-	assert(found_colon_io);
+	// 2. A single colon, `import std:` (line 2, col 11), completes nothing
+	foreach (item : completion::resolve(&proj, app_uri, {.line = 2,.character = 11 })!!) assert(item.label != "io");
 	// 3. Completion on `import std::` (line 3, col 12) -> suggests `io` and `math`
 	LspPosition pos3 = {.line = 3,.character = 12 };
 	CompletionItem[] items3 = completion::resolve(&proj, app_uri, pos3)!!;
@@ -3370,4 +3361,43 @@ fn void test_feature_lists_complete_feature_names()
 		}
 		assert(found, "%s missing at %d", wanted[i], i);
 	}
+}
+
+macro usz count_triggered_at(String marked, String trigger)
+{
+	sz cut = marked.index_of_char('|')!!;
+	String src = string::tformat("%s%s", marked[:cut], marked[cut + 1..]);
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file("/virtual/triggered.c3", src);
+	String before = marked[:cut];
+	uint line = (uint)before.count("\n");
+	uint col = (uint)(before.len - (before.rindex_of_char('\n') ?? -1) - 1);
+	return completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/triggered.c3"), { line, col }, { .triggerKind = TRIGGER_CHARACTER, .triggerCharacter = trigger })!!.len;
+}
+
+fn void typing_a_range_offers_nothing() @test
+{
+	assert(count_triggered_at("module t;\nfn void f(int[] a)\n{\n\tint[] b = a[1..|\n}\n", ".") == 0);
+	assert(count_triggered_at("module t;\nstruct Point { int x; }\nfn void f(Point p)\n{\n\tp.|\n}\n", ".") > 0);
+}
+
+fn void typing_a_colon_offers_only_double_colons() @test
+{
+	String[*] silent = {
+		"module t;\nfn int f(bool b)\n{\n\treturn b ? 1 :|\n}\n",
+		"module t;\nfn int g(int a) => a;\nfn int f()\n{\n\treturn g(a:|\n}\n",
+		"module t;\nfn void f(int[] a, int n)\n{\n\tint[] b = a[n:|\n}\n",
+		"module t;\nfn void f()\n{\n\tfoo:|\n}\n",
+		"module t;\nbitstruct Flags : uint\n{\n\tbool x :|\n}\n",
+		"module t::util;\nfn void say() {}\nmodule t;\nimport t::util;\nfn void f()\n{\n\tutil:|\n}\n",
+		"module t;\nstruct Point { int x; }\nfn void f()\n{\n\tPoint:|\n}\n",
+	};
+	foreach (src : silent) assert(count_triggered_at(src, ":") == 0, "%s", src);
+	String[*] paths = {
+		"module t::util;\nfn void say() {}\nmodule t;\nimport t::util;\nfn void f()\n{\n\tutil::|\n}\n",
+		"module t;\nstruct Point { int x; }\nfn void f()\n{\n\tPoint::|\n}\n",
+	};
+	foreach (src : paths) assert(count_triggered_at(src, ":") > 0, "%s", src);
 }

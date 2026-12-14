@@ -46,20 +46,16 @@ fn void run() {
 	LspPosition pos = {.line = 4,.character = 28 };
 	CompletionItem[] items = completion::resolve(&proj, doc_uri, pos)!!;
 
-	bool found_offset = false;
-	bool found_bitoffset = false;
-	bool found_param_struct = false;
-
+	// A variable has a name and size, but no offset, bit offset or parameter struct: c3c rejects those.
+	bool found_name;
+	bool found_size;
 	foreach (item : items)
 	{
-		if (item.label == "offset") found_offset = true;
-		if (item.label == "bitoffset") found_bitoffset = true;
-		if (item.label == "param_struct") found_param_struct = true;
+		assert(item.label != "offset" && item.label != "bitoffset" && item.label != "param_struct", "%s", item.label);
+		if (item.label == "name") found_name = true;
+		if (item.label == "size") found_size = true;
 	}
-
-	assert(found_offset);
-	assert(found_bitoffset);
-	assert(found_param_struct);
+	assert(found_name && found_size);
 }
 
 fn void test_reflect_bitoffset_and_bitsize_hover()
@@ -356,6 +352,8 @@ fn void test_single_colon_and_double_colon_completion_text()
 struct Point { int x; }
 fn void run() {
   Point:
+}
+fn void run2() {
   Point::
 }
 `;
@@ -363,21 +361,10 @@ fn void run() {
 	proj.workspace.process_file("/virtual/colon_test.c3", source);
 	Uri doc_uri = uri::from_file_path(mem, "/virtual/colon_test.c3");
 	defer doc_uri.free();
-	// 1. Single colon `Point:` -> insertText starts with `:` to complete `::`
-	LspPosition single_pos = {.line = 3,.character = 8 };
-	CompletionItem[] single_items = completion::resolve(&proj, doc_uri, single_pos)!!;
-	bool found_single_align = false;
-	foreach (item : single_items)
-	{
-		if (item.label == "alignment")
-		{
-			assert(item.insertText == ":alignment");
-			found_single_align = true;
-		}
-	}
-	assert(found_single_align);
-	// 2. Double colon `Point::` -> insertText does NOT have leading `:`
-	LspPosition double_pos = {.line = 4,.character = 9 };
+	// A single colon `Point:` completes nothing.
+	foreach (item : completion::resolve(&proj, doc_uri, { .line = 3, .character = 8 })!!) assert(item.label != "alignment");
+	// Double colon `Point::` -> insertText does NOT have leading `:`
+	LspPosition double_pos = {.line = 6,.character = 9 };
 	CompletionItem[] double_items = completion::resolve(&proj, doc_uri, double_pos)!!;
 	bool found_double_align = false;
 	foreach (item : double_items)

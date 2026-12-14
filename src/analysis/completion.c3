@@ -60,7 +60,6 @@ struct Context
 	String base_identifier;
 	String expected_type;
 	String caller_mod;
-	bool missing_second_colon;
 	bool is_designated_initializer;
 	bool designated_has_dot;
 	NullableNode switch_node;
@@ -310,11 +309,6 @@ fn void add_symbol_completion(
 			insert_text = call_insert_text(ctx, insert_text, md.params, @ok(md.associated_type.get()), md.body_params, !@ok(md.ret_type.get()) || node_type == "void", &format);
 		default:
 			break;
-	}
-
-	if (ctx.missing_second_colon && ctx.access == STATIC)
-	{
-		insert_text = string::tformat(":%s", insert_text);
 	}
 
 	String filter_text = symbol_name.strip_prefix("@");
@@ -756,8 +750,6 @@ fn void provide_module_paths(Context* ctx, List{CompletionItem}* items, SourceFi
 
 	String base_path = "";
 	String filter_prefix = "";
-	bool missing_second_colon = false;
-
 	if (sf && offset > 0 && offset <= sf.content.len)
 	{
 		String line_prefix = utils::extract_line_prefix(sf.content, offset);
@@ -778,11 +770,6 @@ fn void provide_module_paths(Context* ctx, List{CompletionItem}* items, SourceFi
 			if (mod_text.ends_with("::"))
 			{
 				base_path = mod_text[:^2].trim();
-			}
-			else if (mod_text.ends_with(":"))
-			{
-				base_path = mod_text[:^1].trim();
-				missing_second_colon = true;
 			}
 			else if (try scope_idx = mod_text.rindex_of("::"))
 			{
@@ -850,7 +837,6 @@ fn void provide_module_paths(Context* ctx, List{CompletionItem}* items, SourceFi
 					if (seen_labels.add(segment))
 					{
 						String full_mod_name = string::tformat("%s::%s", base_path, segment);
-						String insert_str = missing_second_colon ? string::tformat(":%s", segment) : segment;
 						items.push(
 						{
 							.label = segment,
@@ -860,7 +846,7 @@ fn void provide_module_paths(Context* ctx, List{CompletionItem}* items, SourceFi
 								.kind = MARKDOWN,
 								.value = doc_text.len > 0 ? doc_text.trim().treplace("\"", "") : ""
 							},
-							.insertText = insert_str,
+							.insertText = segment,
 							.filterText = segment,
 							.sortText = string::tformat("0001_%s", segment),
 							.data = string::tformat("module:%s", full_mod_name)
@@ -1150,13 +1136,11 @@ fn void provide_modules(Context* ctx, List{CompletionItem}* items) @local
 <*
  After `base::`, the next path segment of each visible module whose path
  holds `base` as whole segments: `lib::|` offers `mathx` of `lib::mathx`.
- Returns whether `base` names part of a visible module path.
  @param [&in] ctx
 *>
-fn bool provide_submodules(Context* ctx, List{CompletionItem}* items, String base) @local
+fn void provide_submodules(Context* ctx, List{CompletionItem}* items, String base) @local
 {
-	if (!ctx.ws || !ctx.ws.ctx || base.len == 0) return false;
-	bool matched;
+	if (!ctx.ws || !ctx.ws.ctx || base.len == 0) return;
 	HashSet{String} seen;
 	seen.tinit();
 	String key = string::tformat("::%s::", base);
@@ -1166,7 +1150,6 @@ fn bool provide_submodules(Context* ctx, List{CompletionItem}* items, String bas
 		String path = string::tformat("::%s::", name);
 		sz at = path.index_of(key) ?? -1;
 		if (at < 0) continue;
-		matched = true;
 		String rest = path[at + key.len..];
 		if (rest.len == 0) continue;
 		String segment = rest[:rest.index_of("::") ?? rest.len];
@@ -1181,7 +1164,6 @@ fn bool provide_submodules(Context* ctx, List{CompletionItem}* items, String bas
 			.data = string::tformat("module:%s", name)
 		});
 	}
-	return matched;
 }
 
 struct GlobalMatch @local
@@ -1561,7 +1543,6 @@ fn void detect_access_context(Context* ctx, SourceFile* sf)
 {
 	ctx.access = NONE;
 	ctx.base_identifier = "";
-	ctx.missing_second_colon = false;
 	ctx.is_designated_initializer = false;
 	ctx.designated_has_dot = false;
 
@@ -1587,64 +1568,11 @@ fn void detect_access_context(Context* ctx, SourceFile* sf)
 	if (text_before.ends_with("::"))
 	{
 		ctx.access = STATIC;
-		ctx.missing_second_colon = false;
 		cursor_idx -= 2;
 	}
 	else if (text_before.ends_with("."))
 	{
 		ctx.access = INSTANCE;
-		cursor_idx -= 1;
-	}
-	else if (text_before.ends_with(":"))
-	{
-		if (cursor_idx < text.len && (text[cursor_idx] == ' ' || text[cursor_idx] == '\t'))
-		{
-			ctx.access = NONE;
-			return;
-		}
-
-		if (cursor_idx >= 2 && (text[cursor_idx - 2] == ' ' || text[cursor_idx - 2] == '\t'))
-		{
-			ctx.access = NONE;
-			return;
-		}
-
-		sz line_start = cursor_idx;
-		while (line_start > 0 && text[line_start - 1] != '\n') line_start--;
-		String line_prefix = text[line_start : cursor_idx - line_start];
-		String line_trim = line_prefix.trim_left();
-
-		if (line_trim.starts_with("case") || line_trim.starts_with("$case") ||
-		    line_trim.starts_with("default") || line_trim.starts_with("$default") ||
-		    line_prefix.contains("?") ||
-		    (cursor_idx >= 2 && text[cursor_idx - 2] == ')'))
-		{
-			ctx.access = NONE;
-			return;
-		}
-
-		// A single `:` is a half-typed `::` only right after it and after a
-		// module or type: `buffer[read:len]` slices, `name: value` names.
-		sz word_start = cursor_idx - 1;
-		while (word_start > 0 && lexer::is_ident(text[word_start - 1])) word_start--;
-		String word = text[word_start : cursor_idx - 1 - word_start];
-		bool names_module = false;
-		if (ctx.ws && ctx.ws.ctx && word.len)
-		{
-			foreach (name : query::visible_modules(ctx.ws.ctx, sf, ctx.loc))
-			{
-				if (name == word || name.ends_with(string::tformat("::%s", word))) names_module = true;
-			}
-		}
-		bool names_type = ctx.ws && ctx.ws.ctx && word.len && (constants::is_primitive(word) || @ok(query::find_type_node_in_context(ctx.ws.ctx, sf, word, ctx.loc)));
-		if (ctx.prefix.len > 0 || (!names_module && !names_type))
-		{
-			ctx.access = NONE;
-			return;
-		}
-
-		ctx.access = STATIC;
-		ctx.missing_second_colon = true;
 		cursor_idx -= 1;
 	}
 	else
@@ -1675,7 +1603,8 @@ fn void detect_access_context(Context* ctx, SourceFile* sf)
 	{
 		ctx.base_identifier = text[base_start : base_end - base_start];
 	}
-	else
+	// Without a scanned base a `.` may start a designator; the base of `::` comes from the parser.
+	else if (ctx.access == INSTANCE)
 	{
 		String struct_type = designated_struct_at(ctx, sf);
 		if (struct_type.len > 0)
@@ -1687,7 +1616,6 @@ fn void detect_access_context(Context* ctx, SourceFile* sf)
 			return;
 		}
 		ctx.access = NONE;
-		ctx.missing_second_colon = false;
 		// A `.` after `{` or `,` starts a designator: only fields fit there.
 		if (base_end > 0 && (text[base_end - 1] == '{' || text[base_end - 1] == ',')) ctx.scope = NONE;
 	}
@@ -1789,7 +1717,7 @@ fn void provide_methods_for_type(Context* ctx, List{CompletionItem}* items, Stri
 	}
 }
 
-fn void provide_enum_variants(List{CompletionItem}* items, Node* enum_node, String type_name, String prefix, bool missing_second_colon = false)
+fn void provide_enum_variants(List{CompletionItem}* items, Node* enum_node, String type_name, String prefix)
 {
 	if (!enum_node || enum_node.kind != ENUM_DECL) return;
 	EnumDecl* enum_decl = enum_node.as(EnumDecl);
@@ -1801,13 +1729,12 @@ fn void provide_enum_variants(List{CompletionItem}* items, Node* enum_node, Stri
 		String vname = var_decl.name.text();
 		if (vname.len > 0 && fuzzy_match(vname, prefix))
 		{
-			String insert_str = missing_second_colon ? string::tformat(":%s", vname) : vname;
 			items.push(
 			{
 				.label = vname,
 				.kind = ENUMMEMBER,
 				.detail = string::tformat("enum %s", type_name),
-				.insertText = insert_str,
+				.insertText = vname,
 				.filterText = vname,
 				.sortText = string::tformat("0000_%s", vname),
 				.data = string::tformat("enum_variant:%s:%s", type_name, vname)
@@ -2005,9 +1932,8 @@ fn void collect_struct_fields_recursive(Context* ctx, List{CompletionItem}* item
 	}
 }
 
-macro void @add_prop(items, String label, CompletionItemKind kind, String detail, String doc_text, bool missing_colon)
+macro void @add_prop(items, String label, CompletionItemKind kind, String detail, String doc_text)
 {
-	String ins = missing_colon ? string::tformat(":%s", label) : label;
 	items.push(
 	{
 		.label = label,
@@ -2017,7 +1943,7 @@ macro void @add_prop(items, String label, CompletionItemKind kind, String detail
 			.value = doc_text,
 			.kind = MARKDOWN
 		},
-		.insertText = ins,
+		.insertText = label,
 		.filterText = label,
 		.sortText = string::tformat("0001_%s", label),
 		.data = "property"
@@ -2026,97 +1952,245 @@ macro void @add_prop(items, String label, CompletionItemKind kind, String detail
 }
 
 <*
- Offers each of the type properties `props`; the ones taking arguments as methods.
+ Appends to `out` the properties of the type `type` names, as `Type::` completes them at `loc` in `sf`:
+ those c3c accepts on it that the reflection docs give a meaning. A typedef adds what is a value of its
+ underlying type, such as `max` or `len`; an alias is its target. A type not known before it is
+ instantiated, through `$Typeof`, `$Typefrom`, a generic parameter or a `$Type` parameter, has every property.
 *>
-macro void @add_type_props(items, props, bool missing_colon)
+fn void add_type_properties(AnalyzerContext* context, SourceFile* sf, Location loc, Node* type, List{TypeProperty}* out, int depth = 0) @local
 {
+	// `METHODS` comes last: `void` has all but it.
+	const TypeProperty[*] COMMON = { ALIGNMENT, KIND, NAME, QNAME, SIZE, TYPEID, HAS_EQUALS, IS_ORDERED, METHODS };
+	const TypeProperty[*] INHERITED = { MAX, MIN, NAN, INF, LEN, MEMBERS, IS_SUBSTRUCT, VALUES, NAMES };
+	// An alias or typedef chain this long is a cycle.
+	if (depth > 32 || type.kind != TYPE_EXPR) return;
+	TypeExpr* te = type.as(TypeExpr);
+	switch (te.type_kind)
+	{
+		case TYPE_TYPEOF:
+		case TYPE_TYPEFROM:
+			out.push_all(TypeProperty::values[..]);
+		case TYPE_POINTER:
+		case TYPE_SLICE:
+			out.push_all(COMMON[..]);
+			out.push_all((TypeProperty[]){ CNAME, INNER });
+		case TYPE_ARRAY:
+		case TYPE_VECTOR:
+			out.push_all(COMMON[..]);
+			out.push_all((TypeProperty[]){ CNAME, INNER, LEN });
+		case TYPE_FUNCTION:
+			out.push_all(COMMON[..]);
+			out.push_all((TypeProperty[]){ PARAMS, RETURNS, PARAM_STRUCT });
+		case TYPE_GENERIC:
+			add_type_properties(context, sf, loc, te.generic.base, out, depth + 1);
+			out.push_all((TypeProperty[]){ GENERIC_ARGS, GENERIC_QNAME, IS_GENERIC });
+		case TYPE_IDENTIFIER:
+			Ident* name = te.unresolved.name.get() ?? null;
+			if (!name) return;
+			foreach (param : query::generic_params_at(context, sf, loc))
+			{
+				if (query::generic_param_name(param) == name.text)
+				{
+					out.push_all(TypeProperty::values[..]);
+					return;
+				}
+			}
+			if (try primitive = PrimitiveType::lookup_field(name, name.text))
+			{
+				switch
+				{
+					case primitive == VOID:
+						out.push_all(COMMON[:^1]);
+					case primitive == UNTYPEDLIST:
+						out.push_all((TypeProperty[]){ KIND, NAME, QNAME, CNAME, TYPEID, METHODS, HAS_EQUALS, IS_ORDERED });
+					case primitive.is_int():
+						out.push_all(COMMON[..]);
+						out.push_all((TypeProperty[]){ MAX, MIN });
+					case primitive.is_float():
+						out.push_all(COMMON[..]);
+						out.push_all((TypeProperty[]){ MAX, MIN, NAN, INF });
+					default:
+						out.push_all(COMMON[..]);
+				}
+				return;
+			}
+			// A `$Type` parameter of a macro stands for any type.
+			if (name.text.starts_with("$"))
+			{
+				out.push_all(TypeProperty::values[..]);
+				return;
+			}
+			Node* decl = query::find_type_node_in_context(context, sf, cursor::spelling(type, tmem), loc) ?? null;
+			if (!decl) return;
+			switch (decl.kind)
+			{
+				case STRUCT_DECL:
+					StructDecl* sd = decl.as(StructDecl);
+					out.push_all(COMMON[..]);
+					out.push_all((TypeProperty[]){ CNAME, MEMBERS, GET_TAG, HAS_TAG });
+					if (sd.is_bitstruct) out.push_all((TypeProperty[]){ INNER, PARENT });
+					if (!sd.is_bitstruct && !sd.is_union) out.push_all((TypeProperty[]){ IS_SUBSTRUCT, PARENT });
+				case ENUM_DECL:
+					EnumDecl* ed = decl.as(EnumDecl);
+					out.push_all(COMMON[..]);
+					out.push_all((TypeProperty[]){ CNAME, INNER, GET_TAG, HAS_TAG, VALUES, LEN, NAMES, FROM_ORDINAL });
+					if (ed.is_constdef)
+					{
+						out.push_all((TypeProperty[]){ PARENT, MAX, MIN });
+					}
+					else
+					{
+						out.push(MEMBERS);
+						// The lookup names an associated value, which a plain enum has none of.
+						if (ed.assoc_params.len) out.push(LOOKUP_FIELD);
+					}
+				case INTERFACE_DECL:
+					out.push_all(COMMON[..]);
+				case TYPEDEF_DECL:
+					out.push_all(COMMON[..]);
+					out.push_all((TypeProperty[]){ CNAME, INNER, GET_TAG, HAS_TAG, PARENT });
+					Node* base = decl.as(TypedefDecl).base_type.get() ?? null;
+					SourceFile* base_file = source_file::file_of(context, decl) ?? null;
+					if (!base || !base_file) return;
+					List{TypeProperty} underlying;
+					underlying.tinit();
+					add_type_properties(context, base_file, base.range.start, base, &underlying, depth + 1);
+					foreach (p : underlying)
+					{
+						if (array::contains(INHERITED[..], p)) out.push(p);
+					}
+				case ALIAS_DECL:
+					Node* target = decl.as(AliasDecl).target.get() ?? null;
+					SourceFile* target_file = source_file::file_of(context, decl) ?? null;
+					if (target && target_file) add_type_properties(context, target_file, target.range.start, target, out, depth + 1);
+				default:
+					break;
+			}
+	}
+}
+
+<*
+ Left side of the access whose operator, `::` or `.`, ends right before the typed word, as the parser read it.
+*>
+fn Node*? access_base(Context* ctx) @local
+{
+	sz op_len = ctx.access == STATIC ? 2 : 1;
+	String base_text = ctx.sf.content[:ctx.offset - ctx.prefix.len].trim_right()[:^op_len].trim_right();
+	if (!base_text.len) return NOT_FOUND~;
+	Location base_end = core::location_at(ctx.sf.content, base_text.len - 1);
+	Node* inner = query::node_at(ctx.sf, base_end)!;
+	AccessKind kind = ctx.access == STATIC ? AccessKind.STATIC : AccessKind.INSTANCE;
+	foreach_r (node : query::ancestors_of(ctx.sf, inner))
+	{
+		if (node.kind != ACCESS_EXPR) continue;
+		AccessExpr* access = node.as(AccessExpr);
+		if (access.access_kind == kind && access.left.range.contains(base_end)) return access.left;
+	}
+	return NOT_FOUND~;
+}
+
+<*
+ Offers the properties of the type `type` names; the ones taking arguments as methods.
+ A typeid value of the type, `of_typeid`, has them all but `typeid`.
+*>
+fn void provide_type_properties(Context* ctx, List{CompletionItem}* items, Node* type, bool of_typeid = false) @local
+{
+	List{TypeProperty} props;
+	props.tinit();
+	add_type_properties(ctx.ws.ctx, ctx.sf, ctx.loc, type, &props);
+	HashSet{String} seen;
+	seen.tinit();
 	foreach (p : props)
 	{
-		bool is_method = p == IS_GENERIC || p == GET_TAG || p == HAS_TAG || p == FROM_ORDINAL || p == LOOKUP_FIELD;
-		@add_prop(items, p.name, is_method ? METHOD : PROPERTY, p.type_desc, p.doc, missing_colon);
+		if (of_typeid && p == TYPEID) continue;
+		if (seen.add(p.name)) @add_prop(items, p.name, p.type_desc.starts_with("fn") ? METHOD : PROPERTY, p.type_desc, p.doc);
 	}
 }
 
-fn void inject_type_properties(List{CompletionItem}* items, NodeKind type_kind, String type_name = "", bool missing_second_colon = false)
+<*
+ Offers the fields of `$reflect(reflected)` that c3c accepts for what `reflected` is: a variable,
+ a member through its type or a value, a function, a macro or any other expression. A type has none;
+ an expression parameter, whose argument is not known, has every one.
+*>
+fn void provide_reflected_properties(Context* ctx, List{CompletionItem}* items, Node* reflected) @local
 {
-	const TypeProperty[*] COMMON_PROPS = {
-		ALIGNMENT, KIND, NAME, QNAME, CNAME, SIZE, TYPEID, METHODS,
-		HAS_EQUALS, IS_ORDERED, INNER, GENERIC_ARGS, GENERIC_QNAME, IS_GENERIC
-	};
-	const TypeProperty[*] STRUCT_PROPS = { MEMBERS, GET_TAG, HAS_TAG, IS_SUBSTRUCT, PARENT };
-	const TypeProperty[*] ENUM_PROPS = { VALUES, LEN, NAMES, MEMBERS, FROM_ORDINAL, LOOKUP_FIELD };
-	const TypeProperty[*] FN_PROPS = { PARAMS, RETURNS, PARAM_STRUCT };
-	@add_type_props(items, COMMON_PROPS, missing_second_colon);
-
-	bool is_float = false;
-	bool is_int = false;
-	if (try pt = PrimitiveType::lookup_field(name, type_name))
+	const ReflectProperty[*] VALUE = { ALIGNMENT, SIZE, HAS_EQUALS, IS_ORDERED, TYPE };
+	const ReflectProperty[*] SYMBOL = { NAME, QNAME, HAS_TAG, GET_TAG };
+	List{ReflectProperty} props;
+	props.tinit();
+	if (reflected.kind == TYPE_EXPR) return;
+	props.push_all(VALUE[..]);
+	Location last = { reflected.range.end.line, reflected.range.end.column - 1 };
+	Node*? decl = reflected.kind == IDENT_EXPR || reflected.kind == ACCESS_EXPR ? query::resolve_symbol_at(ctx.ws.ctx, ctx.sf, last) : NOT_FOUND~;
+	if (try decl)
 	{
-		is_float = pt.is_float();
-		is_int = pt.is_int();
-	}
-
-	if (is_float || is_int || type_kind == VAR_DECL)
-	{
-		String t_label = type_name.len > 0 ? type_name : "any";
-		@add_prop(items, TypeProperty.MAX.name, PROPERTY, t_label, TypeProperty.MAX.doc, missing_second_colon);
-		@add_prop(items, TypeProperty.MIN.name, PROPERTY, t_label, TypeProperty.MIN.doc, missing_second_colon);
-	}
-
-	if (is_float)
-	{
-		@add_prop(items, TypeProperty.NAN.name, PROPERTY, type_name, TypeProperty.NAN.doc, missing_second_colon);
-		@add_prop(items, TypeProperty.INF.name, PROPERTY, type_name, TypeProperty.INF.doc, missing_second_colon);
-	}
-
-	switch (type_kind)
-	{
-		case STRUCT_DECL: @add_type_props(items, STRUCT_PROPS, missing_second_colon);
-		case ENUM_DECL: @add_type_props(items, ENUM_PROPS, missing_second_colon);
-		case FN_DECL: @add_type_props(items, FN_PROPS, missing_second_colon);
-		default:
-			break;
-	}
-}
-
-fn void inject_reflect_properties(List{CompletionItem}* items, String prefix = "")
-{
-	foreach (p : ReflectProperty::values)
-	{
-		if (prefix.len == 0 || p.name.starts_with(prefix))
+		bool through_type = reflected.kind == ACCESS_EXPR && reflected.as(AccessExpr).left.kind == TYPE_EXPR;
+		switch (decl.kind)
 		{
-			CompletionItemKind k = (p == GET_TAG || p == HAS_TAG) ? METHOD : PROPERTY;
-			items.push(
-			{
-				.label = p.name,
-				.kind = k,
-				.detail = p.type_desc,
-				.documentation = {
-					.value = p.doc,
-					.kind = MARKDOWN
-				},
-				.insertText = p.name,
-				.filterText = p.name,
-				.sortText = string::tformat("0001_%s", p.name),
-				.data = "property"
-			}
-			);
+			case VAR_DECL:
+				VarDecl* vd = decl.as(VarDecl);
+				String name = vd.name.get().text ?? "";
+				SourceFile* decl_file = source_file::file_of(ctx.ws.ctx, decl) ?? ctx.sf;
+				bool enum_value = (query::enclosing_top_level(decl_file, decl.range.start).kind ?? NodeKind.ERROR) == ENUM_DECL;
+				switch
+				{
+					case vd.var_kind == VAR_PARAM_EXPR:
+						props.push_all(ReflectProperty::values[..]);
+					case enum_value || name.starts_with("$"):
+						break;
+					case vd.var_kind == VAR_FIELD && through_type:
+						props.push_all((ReflectProperty[]){ NAME, MEMBERS, HAS_TAG, GET_TAG, OFFSET });
+					case vd.var_kind == VAR_BITFIELD && through_type:
+						props.push_all((ReflectProperty[]){ NAME, MEMBERS, HAS_TAG, GET_TAG, BITOFFSET, BITSIZE });
+					case vd.var_kind == VAR_FIELD:
+						props.push(OFFSET);
+					case vd.var_kind == VAR_BITFIELD:
+						break;
+					case vd.var_kind == VAR_GLOBAL:
+						props.push_all(SYMBOL[..]);
+						props.push(CNAME);
+					default:
+						props.push_all(SYMBOL[..]);
+				}
+			case FN_DECL:
+				if (reflected.kind == ACCESS_EXPR && !through_type)
+				{
+					// A method through a value reflects as a member: it has an offset but no alignment.
+					props.remove_first_item(ALIGNMENT);
+					props.push(OFFSET);
+					break;
+				}
+				props.clear();
+				props.push_all((ReflectProperty[]){ NAME, QNAME, CNAME, SIZE, HAS_EQUALS, IS_ORDERED, HAS_TAG, GET_TAG, PARAM_STRUCT, TYPE });
+			case MACRO_DECL:
+				props.clear();
+				props.push_all((ReflectProperty[]){ NAME, QNAME, HAS_TAG, GET_TAG, TYPE });
+			default:
+				break;
 		}
+	}
+	HashSet{String} seen;
+	seen.tinit();
+	foreach (p : props)
+	{
+		if (!seen.add(p.name)) continue;
+		items.push({
+			.label = p.name,
+			.kind = p == GET_TAG || p == HAS_TAG ? METHOD : PROPERTY,
+			.detail = p.type_desc,
+			.documentation = { .value = p.doc, .kind = MARKDOWN },
+			.insertText = p.name,
+			.filterText = p.name,
+			.sortText = string::tformat("0001_%s", p.name),
+			.data = "property"
+		});
 	}
 }
 
 fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 {
-	if (ctx.access == NONE || ctx.base_identifier.len == 0) return false;
-
-	if (ctx.base_identifier == "$reflect" || ctx.base_identifier.starts_with("$reflect"))
-	{
-		if (ctx.access == INSTANCE)
-		{
-			inject_reflect_properties(items, ctx.prefix);
-			return true;
-		}
-	}
+	// The base of `::` comes from the parser; that of `.` from the text before it.
+	if (ctx.access == NONE || (ctx.access == INSTANCE && !ctx.base_identifier.len)) return false;
 
 	String base_id = ctx.base_identifier;
 
@@ -2126,14 +2200,16 @@ fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 			{
 				Location loc = { .line = (int)ctx.position.line, .column = (int)ctx.position.character };
 
-				bool is_type_name = (base_id.len > 0 && base_id[0] >= 'A' && base_id[0] <= 'Z') ||
-					constants::is_primitive(base_id) ||
-					base_id.contains("{") ||
-					base_id.starts_with("$");
-
-				if (!is_type_name && ctx.ws && ctx.ws.ctx)
+				// The parser reads the base of `Type::` as a type, whose kind gives the properties.
+				if (try base = access_base(ctx) && base.kind == TYPE_EXPR)
 				{
-					bool is_module_path = provide_submodules(ctx, items, base_id);
+					provide_type_properties(ctx, items, base);
+					return true;
+				}
+
+				if (ctx.ws && ctx.ws.ctx && base_id.len)
+				{
+					provide_submodules(ctx, items, base_id);
 					// Nothing tells yet which module the prefix means, so every one it can name is offered.
 					List{Module*} mods;
 					mods.tinit();
@@ -2178,52 +2254,56 @@ fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 							}
 						}
 					}
-					if (mods.len() || is_module_path) return true;
 				}
-
-				// `$Type::` and a generic parameter's `Type::` stand for any type: any property fits.
-				bool any_type = base_id.starts_with("$");
-				foreach (param : query::generic_params_at(ctx.ws.ctx, ctx.sf, loc))
-				{
-					if (query::generic_param_name(param) == base_id) any_type = true;
-				}
-				if (any_type)
-				{
-					foreach (p : TypeProperty::values)
-					{
-						@add_prop(items, p.name, p.type_desc.starts_with("fn") ? METHOD : PROPERTY, p.type_desc, p.doc, ctx.missing_second_colon);
-					}
-					return true;
-				}
-
-				// The base of `::` names a type, which need not be an expression.
-				String type_name = type_of_text(ctx, ctx.sf, base_id) ?: base_id;
-				String clean_type = type_name;
-				if (try brace_idx = type_name.index_of_char('{'))
-				{
-					clean_type = type_name[:brace_idx].trim();
-				}
-
-				List{SymbolEntry} syms = ctx.ws.find_symbol_by_name(clean_type, ctx.sf);
-				if (syms.len() > 0 && syms.get(0).node)
-				{
-					Node* sym_node = syms.get(0).node;
-					inject_type_properties(items, sym_node.kind, type_name, ctx.missing_second_colon);
-					return true;
-				}
-
-				if (constants::is_primitive(base_id))
-				{
-					inject_type_properties(items, NodeKind.VAR_DECL, type_name, ctx.missing_second_colon);
-					return true;
-				}
-
 				return true;
 			}
 
 		case INSTANCE:
 			{
 				Location loc = { .line = (int)ctx.position.line, .column = (int)ctx.position.character };
+				if (try base = access_base(ctx))
+				{
+					if (base.kind == CT_REFLECT_EXPR)
+					{
+						provide_reflected_properties(ctx, items, base.as(CtReflectExpr).inner_expr);
+						return true;
+					}
+					// A typeid known at compile time, `X::typeid` or a `$t` holding one, reflects the type `X` itself.
+					Node* typeid_expr = base;
+					bool compile_time = base.kind == IDENT_EXPR && base_id.starts_with("$");
+					if (compile_time)
+					{
+						Location name_end = { base.range.end.line, base.range.end.column - 1 };
+						if (try decl = query::resolve_symbol_at(ctx.ws.ctx, ctx.sf, name_end) && decl.kind == VAR_DECL)
+						{
+							typeid_expr = decl.as(VarDecl).init_expr.get() ?? base;
+						}
+					}
+					if (typeid_expr.kind == ACCESS_EXPR)
+					{
+						AccessExpr* access = typeid_expr.as(AccessExpr);
+						Node* member = access.member.get() ?? null;
+						if (access.access_kind == STATIC && access.left.kind == TYPE_EXPR && member && member.kind == IDENT_EXPR && member.as(IdentExpr).ident.text == "typeid")
+						{
+							provide_type_properties(ctx, items, access.left, of_typeid: true);
+							HashSet{String} seen_methods;
+							seen_methods.tinit();
+							provide_methods_for_type(ctx, items, "typeid", &seen_methods);
+							return true;
+						}
+					}
+					if (compile_time && type_of_text(ctx, ctx.sf, base_id) == "typeid")
+					{
+						foreach (p : TypeProperty::values)
+						{
+							if (p != TYPEID) @add_prop(items, p.name, p.type_desc.starts_with("fn") ? METHOD : PROPERTY, p.type_desc, p.doc);
+						}
+						HashSet{String} seen_methods;
+						seen_methods.tinit();
+						provide_methods_for_type(ctx, items, "typeid", &seen_methods);
+						return true;
+					}
+				}
 				String type_name = ctx.is_designated_initializer ? base_id : type_of_text(ctx, ctx.sf, base_id);
 				// An alias is the type it names.
 				for (int depth = 0; depth < query::MAX_ALIAS_DEPTH; depth++)
@@ -2261,7 +2341,7 @@ fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 
 					if (is_type_access)
 					{
-						provide_enum_variants(items, type_node, clean_type, ctx.prefix, false);
+						provide_enum_variants(items, type_node, clean_type, ctx.prefix);
 						if (takes_member_ref(ctx, base_id)) provide_enum_associated_params(items, type_node, clean_type, ctx.prefix);
 					}
 					else
@@ -3229,7 +3309,6 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 		.base_identifier = "",
 		.expected_type = "",
 		.caller_mod = caller_mod,
-		.missing_second_colon = false,
 		.is_designated_initializer = false,
 		.designated_has_dot = false,
 		.is_stmt = is_stmt
@@ -3308,6 +3387,13 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 	{
 		return items.array_view();
 	}
+
+	// A typed `.` after another starts a range or `...`, not a member.
+	bool dot_triggered = context.triggerKind == TRIGGER_CHARACTER && context.triggerCharacter == ".";
+	if (dot_triggered && ctx.offset >= 2 && sf.content[ctx.offset - 2] == '.') return items.array_view();
+	// A typed `:` completes only `::`.
+	bool colon_triggered = context.triggerKind == TRIGGER_CHARACTER && context.triggerCharacter == ":";
+	if (colon_triggered && ctx.access != STATIC) return items.array_view();
 
 	if (jump == NEXTCASE) provide_labels(&ctx, &items, loc, jump);
 
