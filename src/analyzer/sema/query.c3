@@ -1,16 +1,22 @@
 module analyzer::sema::query;
 import analyzer, std::collections::list, std::collections::fixedlist, std::collections::map, std::io, std::io::path, std::sort;
 
-struct LocalSearchContext
+<*
+ A local binding: a variable or parameter, a `try` or `catch` binding, or a `foreach` variable;
+ `parent` is the node holding it.
+*>
+struct LocalBinding
 {
-	AnalyzerContext* context;
-	SourceFile* sf;
-	String name;
-	Node* found_decl;
-	String found_type;
-	<* Only declarations in scope here count; none when the line is negative. *>
+	Node* node;
+	Node* parent;
+}
+
+struct LocalScopeSearch @local
+{
+	<* Only bindings in scope here count; every one when the line is negative. *>
 	Location loc;
 	bool skip_try_bindings;
+	List{LocalBinding}* out;
 }
 
 <*
@@ -50,87 +56,126 @@ macro @resolving(Node* decl; @body) @local
 	@body();
 }
 
-fn ChildVisitResult find_local_decl_callback(Node* c, Node* p, void* user_data)
+<*
+ Whether `loc` is in the initializer of `vd`, where the variable is not yet visible: c3c reports it circular.
+*>
+fn bool in_own_initializer(VarDecl* vd, Location loc)
+{
+	Ident*? name = vd.name.get();
+	if (catch name) return false;
+	if (!name.range.end.before(loc)) return false;
+	// A missing value is an error at the token after `=`; the cursor is before it.
+	Node*? init = vd.init_expr.get();
+	if (try init && init.kind == ERROR && !init.range.start.before(loc)) return true;
+	return vd.range.touches(loc);
+}
+
+fn ChildVisitResult collect_scope_bindings(Node* c, Node* p, void* user_data) @local
 {
 	if (!c || c.kind == ERROR) return CONTINUE;
-	LocalSearchContext* ctx = (LocalSearchContext*)user_data;
-	if (ctx.loc.line >= 0 && opens_scope(c.kind) && !c.range.contains(ctx.loc)) return CONTINUE;
-	if (ctx.loc.line >= 0 && c.kind == IF_STMT && c.as(IfStmt).else_body.contains(ctx.loc))
+	LocalScopeSearch* search = user_data;
+	if (search.loc.line >= 0)
 	{
-		// The `else` branch sees `catch` bindings of the c0ondition, not `try` ones, I'm tired.
-		IfStmt* if_stmt = c.as(IfStmt);
-		ctx.skip_try_bindings = true;
-		cursor::visit(if_stmt.condition, c, {.on_enter = &find_local_decl_callback }, ctx);
-		ctx.skip_try_bindings = false;
-		if (!ctx.found_decl) cursor::visit(if_stmt.else_body.get()!!, c, {.on_enter = &find_local_decl_callback }, ctx);
-		return ctx.found_decl ? BREAK : CONTINUE;
+		// Parameters are in scope in the whole declaration, its contract included; other bindings only after it.
+		bool is_param = c.kind == VAR_DECL && c.as(VarDecl).var_kind >= VAR_PARAM;
+		if (!is_param && search.loc.before(c.range.start)) return CONTINUE;
+		if (opens_scope(c.kind) && !c.range.contains(search.loc)) return CONTINUE;
+		if (c.kind == IF_STMT && c.as(IfStmt).else_body.contains(search.loc))
+		{
+			// The `else` branch sees `catch` bindings of the condition, not `try` ones.
+			IfStmt* if_stmt = c.as(IfStmt);
+			search.skip_try_bindings = true;
+			cursor::visit(if_stmt.condition, c, { .on_enter = &collect_scope_bindings }, search);
+			search.skip_try_bindings = false;
+			cursor::visit(if_stmt.else_body.get()!!, c, { .on_enter = &collect_scope_bindings }, search);
+			return CONTINUE;
+		}
 	}
-
 	switch (c.kind)
 	{
 		case VAR_DECL:
-			{
-				VarDecl* vd = c.as(VarDecl);
-				if (vd.name.is(ctx.name) && (vd.var_kind != VAR_LOCAL || ctx.loc.line < 0 || !ctx.loc.before(c.range.start)))
-				{
-					ctx.found_decl = c;
-					if (try type = vd.type.get())
-					{
-						ctx.found_type = cursor::spelling(type, tmem);
-					}
-					else if (try init_expr = vd.init_expr.get())
-					{
-						@resolving(c) { ctx.found_type = type_of(ctx.context, ctx.sf, init_expr); };
-					}
-					return BREAK;
-				}
-			}
+			if (search.loc.line < 0 || !in_own_initializer(c.as(VarDecl), search.loc)) search.out.push({ c, p });
 		case TRY_EXPR:
-			{
-				TryExpr* te = c.as(TryExpr);
-				if (ctx.skip_try_bindings || te.variable.kind != IDENT_EXPR) return RECURSE;
-				IdentExpr* ie = te.variable.as(IdentExpr);
-				if (ie.ident.text != ctx.name) return RECURSE;
-				ctx.found_decl = c;
-				if (try type = te.type.get())
-				{
-					ctx.found_type = cursor::spelling(type, tmem);
-				}
-				else if (try init = te.init.get())
-				{
-					@resolving(c) { ctx.found_type = type_of(ctx.context, ctx.sf, init).trim_right("?*& \t"); };
-				}
-				return BREAK;
-			}
+			// `try x = value` declares `x`; `try x` unwraps the variable `x`.
+			TryExpr* te = c.as(TryExpr);
+			if (!search.skip_try_bindings && te.variable.kind == IDENT_EXPR && @ok(te.init.get())) search.out.push({ c, p });
 		case CATCH_EXPR:
-			{
-				CatchExpr* ce = c.as(CatchExpr);
-				Node*? variable = ce.variable.get();
-				if (catch variable) return RECURSE;
-				if (variable.kind != IDENT_EXPR) return RECURSE;
-				IdentExpr* ie = variable.as(IdentExpr);
-				if (ie.ident.text != ctx.name) return RECURSE;
-				ctx.found_decl = c;
-				ctx.found_type = ce.type.spelling() ?: "fault";
-				return BREAK;
-			}
-		case FOREACH_STMT:
-			{
-				ForeachStmt* fst = c.as(ForeachStmt);
-				// Without an index, `variable` is checked twice.
-				foreach (binding : (Node*[]){ fst.index.get() ?? fst.variable, fst.variable })
-				{
-					if (binding.kind != VAR_DECL || !binding.as(VarDecl).name.is(ctx.name)) continue;
-					ctx.found_decl = binding;
-					ctx.found_type = foreach_binding_type(ctx.context, ctx.sf, fst, binding);
-					return BREAK;
-				}
-			}
+			if (try variable = c.as(CatchExpr).variable.get() && variable.kind == IDENT_EXPR) search.out.push({ c, p });
 		default:
 			break;
 	}
-
 	return RECURSE;
+}
+
+<*
+ The local bindings of `root` in scope at `loc`, by the rules c3c applies: none before its declaration
+ or in its own initializer, a `try` binding only in its branch, a `catch` one in both.
+*>
+fn List{LocalBinding} locals_in_scope(Node* root, Location loc)
+{
+	List{LocalBinding} out;
+	out.tinit();
+	LocalScopeSearch search = { .loc = loc, .out = &out };
+	cursor::visit(root, null, { .on_enter = &collect_scope_bindings }, &search);
+	return out;
+}
+
+fn String LocalBinding.name(self)
+{
+	switch (self.node.kind)
+	{
+		case VAR_DECL: return self.node.as(VarDecl).name.get().text ?? "";
+		case TRY_EXPR: return self.node.as(TryExpr).variable.as(IdentExpr).ident.text;
+		case CATCH_EXPR: return self.node.as(CatchExpr).variable.get().as(IdentExpr).ident.text ?? "";
+		default: return "";
+	}
+}
+
+<*
+ The type written for the binding, if any.
+*>
+fn Node*? LocalBinding.type_node(self)
+{
+	switch (self.node.kind)
+	{
+		case VAR_DECL: return self.node.as(VarDecl).type.get();
+		case TRY_EXPR: return self.node.as(TryExpr).type.get();
+		case CATCH_EXPR: return self.node.as(CatchExpr).type.get();
+		default: return NOT_FOUND~;
+	}
+}
+
+<*
+ Type of the binding: as written, else inferred from its value or what `foreach` iterates;
+ `fault` for an untyped `catch`. Empty when unknown.
+*>
+fn String LocalBinding.type(self, AnalyzerContext* context, SourceFile* sf)
+{
+	if (try written = self.type_node()) return cursor::spelling(written, tmem);
+	switch (self.node.kind)
+	{
+		case VAR_DECL:
+			if (self.parent && self.parent.kind == FOREACH_STMT) return foreach_binding_type(context, sf, self.parent.as(ForeachStmt), self.node);
+			if (self.parent && self.parent.kind == MACRO_BODY_EXPR)
+			{
+				@resolving(self.node) { return body_binding_type(context, sf, self.parent.as(MacroBodyExpr), self.node); };
+				return "";
+			}
+			if (try init = self.node.as(VarDecl).init_expr.get())
+			{
+				@resolving(self.node) { return type_of(context, sf, init); };
+			}
+		case TRY_EXPR:
+			if (try init = self.node.as(TryExpr).init.get())
+			{
+				@resolving(self.node) { return type_of(context, sf, init).trim_right("? \t"); };
+			}
+		case CATCH_EXPR:
+			return "fault";
+		default:
+			break;
+	}
+	return "";
 }
 
 <*
@@ -151,43 +196,115 @@ fn String foreach_binding_type(AnalyzerContext* context, SourceFile* sf, Foreach
 	return "";
 }
 
+<*
+ Type of the trailing body parameter `binding` of `body`: that of the macro's own `@body` parameter, else of what
+ the macro passes in its place to `@body(...)`, with the generic arguments of the call bound.
+*>
+fn String body_binding_type(AnalyzerContext* context, SourceFile* sf, MacroBodyExpr* body, Node* binding) @local
+{
+	sz position = array::index_of(body.args, binding) ?? -1;
+	if (position < 0) return "";
+	List{Node*} chain = ancestors_of(sf, body);
+	if (chain.len() < 2 || chain[^2].kind != CALL_EXPR) return "";
+	CallTarget target = call_target(context, sf, chain[^2].as(CallExpr));
+	if (!target.decl || target.decl.kind != MACRO_DECL) return "";
+	MacroDecl* mac = target.decl.as(MacroDecl);
+	Node*? params = mac.body_params.get();
+	if (catch params) return "";
+	BodyParamDecl* bp = params.as(BodyParamDecl);
+	if (position >= bp.params.len || !bp.params[position] || bp.params[position].kind != VAR_DECL) return "";
+	if (try type = bp.params[position].as(VarDecl).type.get()) return bound_type(context, sf, cursor::instance_name(type), target.binding);
+
+	Ident*? name = bp.name.get();
+	Node*? macro_body = mac.body.get();
+	if (catch name, macro_body) return "";
+	BodyCallSearch search = { .name = name.text };
+	cursor::visit(macro_body, null, { .on_enter = &find_body_call_callback }, &search);
+	if (!search.call || position >= search.call.args.len || !search.call.args[position]) return "";
+	Node* arg = search.call.args[position];
+	SourceFile* macro_sf = source_file::file_of(context, target.decl) ?? sf;
+	return bound_type(context, sf, type_of(context, macro_sf, arg, arg.range.start), target.binding);
+}
+
+<*
+ The first call in a macro body of its body parameter `name`.
+*>
+struct BodyCallSearch @local
+{
+	String name;
+	CallExpr* call;
+}
+
+fn ChildVisitResult find_body_call_callback(Node* c, Node* p, void* user_data) @local
+{
+	BodyCallSearch* search = user_data;
+	if (c.kind == CALL_EXPR && names_param(c.as(CallExpr).callee, search.name))
+	{
+		search.call = c.as(CallExpr);
+		return BREAK;
+	}
+	return RECURSE;
+}
+
+<*
+ The local named `name` in scope at `loc` in `sf`, its type in `out_type`; any local of `sf` so named when the line is negative.
+*>
 fn Node*? find_local_decl_in_file(SourceFile* sf, String name, String* out_type = null, AnalyzerContext* context = null, Location loc = { -1, -1 })
 {
 	if (!sf || name.len == 0) return NOT_FOUND~;
-	LocalSearchContext loc_search = {.context = context,.sf = sf,.name = name,.found_decl = null,.found_type = "", .loc = loc };
-	if (loc.line >= 0)
-	{
-		foreach (stmt : sf.ast.statements)
-		{
-			if (stmt && stmt.range.contains(loc))
-			{
-				cursor::visit(stmt, null, {.on_enter = &find_local_decl_callback }, &loc_search);
-				if (loc_search.found_decl)
-				{
-					if (out_type)
-					{
-						*out_type = loc_search.found_type;
-					}
-					return loc_search.found_decl;
-				}
-				break;
-			}
-		}
-		return NOT_FOUND~;
-	}
-
 	foreach (stmt : sf.ast.statements)
 	{
-		if (!stmt || stmt.kind == ERROR) continue;
-		cursor::visit(stmt, null, {.on_enter = &find_local_decl_callback }, &loc_search);
-		if (loc_search.found_decl)
+		if (!stmt || stmt.kind == ERROR || (loc.line >= 0 && !stmt.range.contains(loc))) continue;
+		if (try binding = find_local(locals_in_scope(stmt, loc), name))
 		{
-			if (out_type)
-			{
-				*out_type = loc_search.found_type;
-			}
-			return loc_search.found_decl;
+			if (out_type) *out_type = binding.type(context, sf);
+			return binding.node;
 		}
+		if (loc.line >= 0) break;
+	}
+	return NOT_FOUND~;
+}
+
+<*
+ The first of `locals` named `name`: C3 has no shadowing, so a second one is in another branch of a `$if`.
+*>
+fn LocalBinding? find_local(List{LocalBinding} locals, String name) @local
+{
+	foreach (binding : locals)
+	{
+		if (binding.name() == name) return binding;
+	}
+	return NOT_FOUND~;
+}
+
+<*
+ The value `name` of the enum the bare `expr` is expected to be, by `expected_type`.
+*>
+fn Node*? enum_value_by_target(AnalyzerContext* context, SourceFile* sf, Node*[] chain, String name, Location loc) @local
+{
+	if (!chain.len) return NOT_FOUND~;
+	return enum_member(context, sf, expected_type(context, sf, chain, chain.len - 1), name, loc, false);
+}
+
+<*
+ The value, or with `associated` the associated value, `name` of the enum `type`, through aliases.
+*>
+fn Node*? enum_member(AnalyzerContext* context, SourceFile* sf, String type, String name, Location loc, bool associated) @local
+{
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH && type.len; depth++)
+	{
+		Node* decl = find_type_node_in_context(context, sf, generic_base(type), loc)!;
+		if (decl.kind == ENUM_DECL)
+		{
+			EnumDecl* ed = decl.as(EnumDecl);
+			foreach (member : associated ? ed.assoc_params : ed.variants)
+			{
+				if (member && member.kind == VAR_DECL && member.as(VarDecl).name.is(name)) return member;
+			}
+			return NOT_FOUND~;
+		}
+		if (decl.kind != ALIAS_DECL) return NOT_FOUND~;
+		type = aliased_type(context, sf, type);
 	}
 	return NOT_FOUND~;
 }
@@ -384,18 +501,38 @@ macro Node*? @first_accessible(AnalyzerContext* context, SourceFile* sf, Locatio
 	return NOT_FOUND~;
 }
 
+<* Modules every module imports without saying so. *>
+const String[] IMPLICIT_IMPORTS @local = { "std::core", "std::core::builtin", "std::core::mem", "std::core::string", "std::core::types" };
+
+<*
+ Modules imported at `loc`: the section's own imports, then the implicit ones, whose names c3c takes only when
+ no imported module has them.
+*>
 fn List{String} get_imported_modules_at_location(SourceFile* sf, Location loc)
+{
+	List{String} list = explicit_imports_at(sf, loc);
+	if (sf) list.push_all(IMPLICIT_IMPORTS);
+	return list;
+}
+
+<*
+ Whether `mod` is visible at `loc` only as an implicit import.
+*>
+fn bool implicitly_imported_only(SourceFile* sf, Location loc, String mod) @local
+{
+	if (!array::contains(IMPLICIT_IMPORTS, mod)) return false;
+	foreach (imp : explicit_imports_at(sf, loc))
+	{
+		if (mod == imp || (mod.starts_with(imp) && mod[imp.len..].starts_with("::"))) return false;
+	}
+	return true;
+}
+
+fn List{String} explicit_imports_at(SourceFile* sf, Location loc) @local
 {
 	List{String} list;
 	list.tinit();
 	if (!sf) return list;
-
-	list.push("std::core");
-	list.push("std::core::builtin");
-	list.push("std::core::mem");
-	list.push("std::core::string");
-	list.push("std::core::types");
-
 	foreach (i : section_imports(sf, loc))
 	{
 		ImportDecl* imp = sf.ast.statements[i].as(ImportDecl);
@@ -616,6 +753,21 @@ fn Module*? resolve_module_for_prefix(AnalyzerContext* context, SourceFile* sf, 
 	return candidates.len() ? candidates[0] : NOT_FOUND~;
 }
 
+<*
+ Whether `type`, of the module `module_name`, takes generic parameters, its own or its module's.
+*>
+fn bool in_generic_module(AnalyzerContext* context, Node* type, String module_name) @local
+{
+	if (@ok(generics_of(type))) return true;
+	Module* mod = context.modules.get(module_name) ?? null;
+	if (!mod) return false;
+	foreach (md : mod.module_decls)
+	{
+		if (md && @ok(generics_of((Node*)md))) return true;
+	}
+	return false;
+}
+
 fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, String type_name, Location loc = { -1, -1 })
 {
 	if (!context || type_name.len == 0) return NOT_FOUND~;
@@ -651,31 +803,52 @@ fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, St
 
 		if (sf)
 		{
-			List{String} imports = get_imported_modules_at_location(sf, loc);
-			foreach (imp : imports)
+			foreach (imp : explicit_imports_at(sf, loc))
 			{
 				String imp_qname = string::tformat("%s::%s", imp, clean_type);
-				if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (TypeInfo*)null)) return accessible;
+				// A generic module's type yields to any other, which the search below finds.
+				if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (TypeInfo*)null) && !in_generic_module(context, accessible, imp)) return accessible;
 			}
 		}
 
+		// c3c takes the one visible type of that name: an imported one before one of the implicit imports, and one
+		// of a generic module only when there is no other. Two equally visible ones are ambiguous: none.
 		String suffix = string::tformat("::%s", clean_type);
-		TypeInfo* matched = null;
+		Node* plain;
+		Node* implicit;
+		Node* generic;
+		bool plain_ambiguous;
+		bool implicit_ambiguous;
+		bool generic_ambiguous;
 		context.registry.types.@each(; qname, tinfo)
 		{
-			if (!matched && (qname == clean_type || qname.ends_with(suffix)))
+			if (qname == clean_type || qname.ends_with(suffix))
 			{
 				foreach (curr : ranked(context, sf, loc, tinfo))
 				{
-					if (!sf || (is_module_visible_at(context, sf, loc, curr.mod) && is_symbol_accessible_at(context, sf, loc, curr.node, curr.mod)))
+					if (!curr.node || (sf && !(is_module_visible_at(context, sf, loc, curr.mod) && is_symbol_accessible_at(context, sf, loc, curr.node, curr.mod)))) continue;
+					if (in_generic_module(context, curr.node, curr.mod))
 					{
-						matched = curr;
-						break;
+						generic_ambiguous = generic_ambiguous || (generic && generic != curr.node);
+						generic = curr.node;
 					}
+					else if (sf && implicitly_imported_only(sf, loc, curr.mod))
+					{
+						implicit_ambiguous = implicit_ambiguous || (implicit && implicit != curr.node);
+						implicit = curr.node;
+					}
+					else
+					{
+						plain_ambiguous = plain_ambiguous || (plain && plain != curr.node);
+						plain = curr.node;
+					}
+					break;
 				}
 			}
 		};
-		if (matched && matched.node) return matched.node;
+		if (plain) return plain_ambiguous ? NOT_FOUND~ : plain;
+		if (implicit) return implicit_ambiguous ? NOT_FOUND~ : implicit;
+		if (generic) return generic_ambiguous ? NOT_FOUND~ : generic;
 	}
 
 	return NOT_FOUND~;
@@ -853,14 +1026,15 @@ fn Node*? find_callable_in_module(AnalyzerContext* context, Module* mod, String 
 	return NOT_FOUND~;
 }
 
+<*
+ The declaration of `mod` that `mod::symbol_name` names: a function, macro, global, constant, fault,
+ type or attribute. Never a method, a member of a type or an enum value, which are named through their type.
+*>
 fn Node*? find_symbol_in_module(AnalyzerContext* context, Module* mod, String symbol_name, SourceFile* sf = null, Location loc = { -1, -1 })
 {
 	if (!context || !mod || symbol_name.len == 0) return NOT_FOUND~;
 
-	if (try c = find_callable_in_module(context, mod, symbol_name, sf, loc))
-	{
-		return c;
-	}
+	if (try c = find_callable_in_module(context, mod, symbol_name, sf, loc)) return c;
 
 	String qname = string::tformat("%s::%s", mod.name, symbol_name);
 	if (context.registry)
@@ -872,52 +1046,22 @@ fn Node*? find_symbol_in_module(AnalyzerContext* context, Module* mod, String sy
 	{
 		if (!stmt || stmt.kind == ERROR) continue;
 		if (sf && !is_symbol_accessible_at(context, sf, loc, stmt, mod.name)) continue;
-
-		String sname = cursor::spelling(stmt, tmem);
-		if (sname.len > 0 && (sname == symbol_name || sname.strip_prefix("@") == symbol_name.strip_prefix("@")))
-		{
-			return stmt;
-		}
-
 		switch (stmt.kind)
 		{
-			case VAR_DECL:
-				{
-					VarDecl* vd = stmt.as(VarDecl);
-					if (vd.name.is(symbol_name)) return stmt;
-				}
-			case FAULT_DECL:
-				{
-					FaultDecl* fd = stmt.as(FaultDecl);
-					if (fd.name.is(symbol_name)) return stmt;
-				}
+			case FN_DECL:
+			case MACRO_DECL:
+				// `find_callable_in_module` has them, but methods.
+				continue;
 			case FAULTDEF_DECL:
+				foreach (fault_node : stmt.as(FaultdefDecl).faults)
 				{
-					FaultdefDecl* fd = stmt.as(FaultdefDecl);
-					foreach (fault_node : fd.faults)
-					{
-						if (!fault_node || fault_node.kind != FAULT_DECL) continue;
-						if (sf && !is_symbol_accessible_at(context, sf, loc, fault_node, mod.name)) continue;
-						FaultDecl* fdecl = fault_node.as(FaultDecl);
-						if (fdecl.name.is(symbol_name)) return fault_node;
-					}
-				}
-			case ENUM_DECL:
-				{
-					EnumDecl* ed = stmt.as(EnumDecl);
-					foreach (variant : ed.variants)
-					{
-						if (!variant || variant.kind != VAR_DECL) continue;
-						VarDecl* vd = variant.as(VarDecl);
-						if (vd.name.is(symbol_name)) return variant;
-					}
-				}
-			case STRUCT_DECL:
-				{
-					if (try mem_node = cursor::find_member_in_type(stmt, symbol_name)) return mem_node;
+					if (!fault_node || fault_node.kind != FAULT_DECL) continue;
+					if (sf && !is_symbol_accessible_at(context, sf, loc, fault_node, mod.name)) continue;
+					if (fault_node.as(FaultDecl).name.is(symbol_name)) return fault_node;
 				}
 			default:
-				break;
+				String sname = cursor::spelling(stmt, tmem);
+				if (sname.len > 0 && (sname == symbol_name || sname.strip_prefix("@") == symbol_name.strip_prefix("@"))) return stmt;
 		}
 	}
 	return NOT_FOUND~;
@@ -961,6 +1105,7 @@ fn Node*? find_callable_in_scope(AnalyzerContext* context, SourceFile* sf, Strin
 		if (try mac_node = check_macro_list_for_macro(context, mac_info, sf, loc)) return mac_node;
 	}
 
+	// Callables of other modules need their module named, unless `@builtin`.
 	if (sf)
 	{
 		List{String} imports = get_imported_modules_at_location(sf, loc);
@@ -969,11 +1114,11 @@ fn Node*? find_callable_in_scope(AnalyzerContext* context, SourceFile* sf, Strin
 			String imp_qname = string::tformat("%s::%s", imp, name);
 			if (try fn_info = context.registry.functions.get(imp_qname))
 			{
-				if (try fn_node = check_fn_list_for_function(context, fn_info, sf, loc)) return fn_node;
+				if (try fn_node = check_fn_list_for_function(context, fn_info, sf, loc) && cursor::has_attribute(fn_node, BUILTIN, null)) return fn_node;
 			}
 			if (try mac_info = context.registry.macros.get(imp_qname))
 			{
-				if (try mac_node = check_macro_list_for_macro(context, mac_info, sf, loc)) return mac_node;
+				if (try mac_node = check_macro_list_for_macro(context, mac_info, sf, loc) && cursor::has_attribute(mac_node, BUILTIN, null)) return mac_node;
 			}
 		}
 	}
@@ -1268,6 +1413,11 @@ fn Node* aliased_declaration(AnalyzerContext* context, Node* node)
 	return node;
 }
 
+<*
+ The declaration `symbol_name` names at `loc` of `sf` by C3's rules: `mod::name` one of that module; a bare
+ name one of the current module, or a type or `@builtin` declaration of a module visible here. Other modules'
+ functions, macros, globals, constants and faults need their module named.
+*>
 fn Node*? find_symbol_in_context(AnalyzerContext* context, SourceFile* sf, String symbol_name, Location loc = { -1, -1 })
 {
 	if (!context || symbol_name.len == 0) return NOT_FOUND~;
@@ -1281,47 +1431,39 @@ fn Node*? find_symbol_in_context(AnalyzerContext* context, SourceFile* sf, Strin
 	}
 
 	String caller_mod = caller_module(sf, loc);
-	if (caller_mod.len > 0)
+	if (try m = context.modules.get(caller_mod))
 	{
-		if (try m = context.modules.get(caller_mod))
-		{
-			if (try sym = find_symbol_in_module(context, m, symbol_name, sf, loc))
-			{
-				return sym;
-			}
-		}
-	}
-
-	if (sf)
-	{
-		List{String} imports = get_imported_modules_at_location(sf, loc);
-		foreach (imp : imports)
-		{
-			if (try m = context.modules.get(imp))
-			{
-				if (try sym = find_symbol_in_module(context, m, symbol_name, sf, loc))
-				{
-					return sym;
-				}
-			}
-		}
+		if (try sym = find_symbol_in_module(context, m, symbol_name, sf, loc)) return sym;
 	}
 
 	Node* found = null;
 	context.modules.@each(; mod_name, mod)
 	{
-		if (!found && mod && mod_name != caller_mod)
+		if (!found && mod && mod_name != caller_mod && (!sf || is_module_visible_at(context, sf, loc, mod_name)))
 		{
-			if (!sf || is_module_visible_at(context, sf, loc, mod_name))
-			{
-				if (try sym = find_symbol_in_module(context, mod, symbol_name, sf, loc))
-				{
-					found = sym;
-				}
-			}
+			if (try sym = find_symbol_in_module(context, mod, symbol_name, sf, loc) && (is_type_decl(sym) || cursor::has_attribute(sym, BUILTIN, null))) found = sym;
 		}
 	};
 	return found ?: NOT_FOUND~;
+}
+
+<*
+ Whether `decl` declares a type, which other modules name without their module.
+*>
+fn bool is_type_decl(Node* decl) @local
+{
+	switch (decl.kind)
+	{
+		case STRUCT_DECL:
+		case ENUM_DECL:
+		case TYPEDEF_DECL:
+		case INTERFACE_DECL:
+			return true;
+		case ALIAS_DECL:
+			return decl.as(AliasDecl).alias_kind == TYPE_ALIAS;
+		default:
+			return false;
+	}
 }
 
 <*
@@ -1357,6 +1499,10 @@ fn String type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location
 				GroupExpr* ge = expr.as(GroupExpr);
 				return type_of(context, sf, ge.inner, effective_loc);
 			}
+		case COND_EXPR:
+			// A condition, `if (int x = f(), x > 0)`, has the value of its last expression.
+			NodeArray exprs = expr.as(CondExpr).exprs;
+			return exprs.len ? type_of(context, sf, exprs[^1], effective_loc) : "";
 
 		case CAST_EXPR:
 			{
@@ -1447,7 +1593,15 @@ fn String type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location
 				{
 					if (try p = TypeProperty::lookup_field(name, acc.member.spelling()))
 					{
-						if (!p.type_desc.starts_with("any") && !p.type_desc.starts_with("fn")) return p.type_desc;
+						switch (p)
+						{
+							case VALUES: return string::tformat("%s[]", cursor::spelling(acc.left, tmem));
+							case MAX:
+							case MIN:
+							case NAN:
+							case INF: return cursor::spelling(acc.left, tmem);
+							default: if (!p.type_desc.starts_with("any") && !p.type_desc.starts_with("fn")) return p.type_desc;
+						}
 					}
 				}
 				String parent_type = type_of(context, sf, acc.left, effective_loc);
@@ -1464,6 +1618,15 @@ fn String type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location
 				if (call.callee.kind == ACCESS_EXPR)
 				{
 					AccessExpr* acc = call.callee.as(AccessExpr);
+					if (acc.access_kind == STATIC)
+					{
+						switch (TypeProperty::lookup_field(name, acc.member.spelling()) ?? TypeProperty.TYPEID)
+						{
+							case FROM_ORDINAL: return cursor::spelling(acc.left, tmem);
+							case LOOKUP_FIELD: return string::tformat("%s?", cursor::spelling(acc.left, tmem));
+							default: break;
+						}
+					}
 					String parent_type = type_of(context, sf, acc.left, effective_loc);
 					String method_name = acc.member.spelling();
 					if (parent_type.len > 0 && method_name.len > 0)
@@ -1479,10 +1642,9 @@ fn String type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location
 					full_name = ie.ident.text;
 					if (try path = ie.path_expr.get()) full_name = string::tformat("%s%s", path.as(PathExpr).path.text, full_name);
 				}
-				Node*? callee_decl = resolve_callee_by_name(context, sf, full_name, effective_loc);
-				if (catch callee_decl) return "";
+				Node* callee_decl = resolve_callee_by_name(context, sf, full_name, effective_loc) ?? null;
 				Node*? ret = return_type(callee_decl);
-				if (catch ret) return "";
+				if (catch ret) return macro_result_type(context, sf, call);
 				GenericIdentExpr* generic = call.callee.kind == GENERIC_IDENT_EXPR ? call.callee.as(GenericIdentExpr) : null;
 				return bound_type(context, sf, cursor::instance_name(ret), call_binding(context, sf, callee_decl, null, generic));
 			}
@@ -1813,6 +1975,47 @@ fn String param_type(AnalyzerContext* context, SourceFile* sf, CallTarget target
 	String type;
 	if (search.declared_type) type = cursor::instance_name(search.declared_type);
 	if (search.assigned_to) type = type_of(context, macro_sf, search.assigned_to, search.assigned_to.range.start);
+	return bind_type_arguments(type, target, call);
+}
+
+<*
+ Type a macro without a declared return type gives `call`: that of its `return` values, when they agree,
+ with the call's type and generic arguments bound.
+*>
+fn String macro_result_type(AnalyzerContext* context, SourceFile* sf, CallExpr* call) @local
+{
+	CallTarget target = call_target(context, sf, call);
+	if (!target.decl || target.decl.kind != MACRO_DECL) return "";
+	Node*? body = target.decl.as(MacroDecl).body.get();
+	if (catch body) return "";
+	List{Node*} returns;
+	returns.tinit();
+	cursor::visit(body, null, { .on_enter = fn ChildVisitResult(Node* c, Node* p, void* user_data)
+	{
+		if (c.kind == LAMBDA_EXPR) return CONTINUE;
+		if (c.kind == RETURN_STMT && @ok(c.as(ReturnStmt).expr.get())) ((List{Node*}*)user_data).push(c.as(ReturnStmt).expr.get()!!);
+		return RECURSE;
+	} }, &returns);
+	SourceFile* macro_sf = source_file::file_of(context, target.decl) ?? sf;
+	String type;
+	@resolving(target.decl)
+	{
+		foreach (expr : returns)
+		{
+			String each = type_of(context, macro_sf, expr, expr.range.start);
+			if (!each.len || (type.len && each != type)) return "";
+			type = each;
+		}
+	};
+	return bound_type(context, sf, bind_type_arguments(type, target, call), target.binding);
+}
+
+<*
+ `type`, spelled in a macro, with the compile-time type parameter it starts with, as `$Type` in `$Type*`, replaced
+ by the type `call` passes for it; "" when it starts with one the call does not bind.
+*>
+fn String bind_type_arguments(String type, CallTarget target, CallExpr* call) @local
+{
 	if (!type.len) return "";
 	foreach (pi, p : target.params)
 	{
@@ -1866,15 +2069,18 @@ fn String call_param_type(AnalyzerContext* context, SourceFile* sf, CallExpr* ca
 fn String designated_value_type(AnalyzerContext* context, SourceFile* sf, Node*[] stack, sz idx) @local
 {
 	if (idx < 1 || stack[idx - 1].kind != INITIALIZER_LIST_EXPR) return "";
-	String owner = initializer_list_type(context, sf, stack, idx - 1);
+	String owner = expected_type(context, sf, stack, idx - 1);
 	return designator_chain_type(context, sf, owner, stack[idx].as(DesignatedInitializerExpr).path);
 }
 
 <*
- Type initialized by the INITIALIZER_LIST_EXPR at `stack[idx]`, or "".
+ Type the expression at `stack[idx]` is expected to have from where it is used, as c3c infers an
+ initializer list or a bare enum value: what it initializes or is assigned, compared or passed to,
+ the `switch` it is a case of, what the function returns, or its slot in an initializer. Empty
+ elsewhere, as in a cast.
  @require idx >= 0
 *>
-fn String initializer_list_type(AnalyzerContext* context, SourceFile* sf, Node*[] stack, sz idx) @local
+fn String expected_type(AnalyzerContext* context, SourceFile* sf, Node*[] stack, sz idx) @local
 {
 	Node* list = stack[idx];
 	while (idx > 0 && stack[idx - 1].kind == GROUP_EXPR) list = stack[--idx];
@@ -1902,7 +2108,7 @@ fn String initializer_list_type(AnalyzerContext* context, SourceFile* sf, Node*[
 				if (position < 0 || position >= params.len || !params[position] || params[position].kind != VAR_DECL) return "";
 				return cursor::instance_name(params[position].as(VarDecl).type.get()) ?? "";
 			}
-			String owner = initializer_list_type(context, sf, stack, idx - 1);
+			String owner = expected_type(context, sf, stack, idx - 1);
 			if (owner.len == 0) return "";
 			Node*? type_node = find_type_node_in_context(context, sf, owner);
 			if (catch type_node) return element_type(context, sf, owner);
@@ -1916,6 +2122,8 @@ fn String initializer_list_type(AnalyzerContext* context, SourceFile* sf, Node*[
 			if (parent.as(DesignatedInitializerExpr).value != list) return "";
 			return designated_value_type(context, sf, stack, idx - 1);
 		case CALL_EXPR:
+			// Only an argument has a parameter's type; the callee is what names the call.
+			if (parent.as(CallExpr).callee == list) return "";
 			return call_param_type(context, sf, parent.as(CallExpr), list, "");
 		case NAMED_ARG_EXPR:
 			NamedArgExpr* na = parent.as(NamedArgExpr);
@@ -1923,13 +2131,40 @@ fn String initializer_list_type(AnalyzerContext* context, SourceFile* sf, Node*[
 			return call_param_type(context, sf, stack[idx - 2].as(CallExpr), parent, na.name.text);
 		case BINARY_EXPR:
 			BinaryExpr* be = parent.as(BinaryExpr);
-			if (be.op != OP_ASSIGN || be.right != list) return "";
-			return type_of(context, sf, be.left, list.range.start);
+			switch (be.op)
+			{
+				case OP_ASSIGN:
+					return be.right == list ? type_of(context, sf, be.left, list.range.start) : "";
+				// Only the right side takes the other's type.
+				case OP_EQ:
+				case OP_NE:
+				case OP_GT:
+				case OP_GE:
+				case OP_LT:
+				case OP_LE:
+					return be.right == list ? type_of(context, sf, be.left, list.range.start) : "";
+				// `a ?? b`: `b` is what the whole is.
+				case OP_ELSE:
+					return be.right == list ? expected_type(context, sf, stack, idx - 1) : "";
+				default:
+					return "";
+			}
+		case TERNARY_EXPR:
+			return parent.as(TernaryExpr).cond == list ? "" : expected_type(context, sf, stack, idx - 1);
+		case CASE_STMT:
+			if (parent.as(CaseStmt).body == list) return "";
+			for (sz i = idx - 1; i > 0; i--)
+			{
+				if (stack[i - 1].kind == SWITCH_STMT) return type_of(context, sf, stack[i - 1].as(SwitchStmt).cond.get() ?? null, list.range.start);
+				if (stack[i - 1].kind == CT_SWITCH_STMT) return type_of(context, sf, stack[i - 1].as(CtSwitchStmt).cond.get() ?? null, list.range.start);
+			}
+			return "";
 		case RETURN_STMT:
 			for (sz i = idx; i > 0; i--)
 			{
 				Node* n = stack[i - 1];
 				if (n.kind == FN_DECL || n.kind == MACRO_DECL) return cursor::instance_name(return_type(n)) ?? "";
+				if (n.kind == LAMBDA_EXPR) return cursor::instance_name(n.as(LambdaExpr).return_type.get()) ?? "";
 			}
 			return "";
 		default:
@@ -1956,7 +2191,7 @@ fn String initializer_slot_type(AnalyzerContext* context, SourceFile* sf, Locati
 	switch
 	{
 		case node.kind == INITIALIZER_LIST_EXPR:
-			return initializer_list_type(context, sf, view, top);
+			return expected_type(context, sf, view, top);
 		case node.kind == DESIGNATED_INITIALIZER_EXPR:
 			return designated_value_type(context, sf, view, top);
 		case node.kind == DESIGNATOR_EXPR:
@@ -1964,14 +2199,14 @@ fn String initializer_slot_type(AnalyzerContext* context, SourceFile* sf, Locati
 			while (i > 0 && stack[i - 1].kind == DESIGNATOR_EXPR) i--;
 			if (i > 0 && stack[i - 1].kind == DESIGNATED_INITIALIZER_EXPR) i--;
 			if (i < 1 || stack[i - 1].kind != INITIALIZER_LIST_EXPR) return "";
-			String owner = initializer_list_type(context, sf, view, i - 1);
+			String owner = expected_type(context, sf, view, i - 1);
 			return designator_chain_type(context, sf, owner, node.as(DesignatorExpr).path.get()) ?? owner;
 		case !parent:
 			return "";
 		case parent.kind == DESIGNATED_INITIALIZER_EXPR && parent.as(DesignatedInitializerExpr).value == node:
 			return designated_value_type(context, sf, view, top - 1);
 		case parent.kind == INITIALIZER_LIST_EXPR:
-			return initializer_list_type(context, sf, view, top - 1);
+			return expected_type(context, sf, view, top - 1);
 		default:
 			return "";
 	}
@@ -2013,7 +2248,7 @@ fn Node*? resolve_designator_field(AnalyzerContext* context, SourceFile* sf, Nod
 	if (i < 1 || stack[i - 1].kind != INITIALIZER_LIST_EXPR) return NOT_FOUND~;
 
 	Node*[] view = stack.array_view();
-	String owner = initializer_list_type(context, sf, view, i - 1);
+	String owner = expected_type(context, sf, view, i - 1);
 	String base = designator_chain_type(context, sf, owner, d.path.get()) ?? owner;
 	if (base.len == 0) return NOT_FOUND~;
 	return find_member_in_type(context, base, target.as(IdentExpr).ident.text, sf);
@@ -3165,6 +3400,25 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 		return NOT_FOUND~;
 	}
 
+	List{Node*} chain;
+	if (target_node.kind == IDENT_EXPR)
+	{
+		chain = ancestors_of(sf, target_node);
+		// `Enum::lookup_field(name, value)` names an associated value of `Enum`, whatever else is named so.
+		if (chain.len() >= 2 && chain[^2].kind == CALL_EXPR)
+		{
+			CallExpr* call = chain[^2].as(CallExpr);
+			if (call.args.len && call.args[0] == target_node && call.callee.kind == ACCESS_EXPR)
+			{
+				AccessExpr* acc = call.callee.as(AccessExpr);
+				if (acc.access_kind == STATIC && acc.member.spelling() == TypeProperty.LOOKUP_FIELD.name)
+				{
+					return enum_member(context, sf, cursor::spelling(acc.left, tmem), symbol_name, loc, true);
+				}
+			}
+		}
+	}
+
 	Node*? enclosing_decl = enclosing_top_level(sf, loc);
 	if (try enclosing_decl && enclosing_decl.kind == ENUM_DECL)
 	{
@@ -3185,14 +3439,14 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 	{
 		if (try enclosing_decl)
 		{
-			LocalSearchContext loc_search = {.context = context,.sf = sf,.name = symbol_name,.found_decl = null,.found_type = "", .loc = loc };
-			cursor::visit(enclosing_decl, null, {.on_enter = &find_local_decl_callback }, &loc_search);
-			if (loc_search.found_decl) return loc_search.found_decl;
+			if (try binding = find_local(locals_in_scope(enclosing_decl, loc), symbol_name)) return binding.node;
 		}
-		else if (try local_decl = find_local_decl_in_file(sf, symbol_name, null, context))
-		{
-			return local_decl;
-		}
+	}
+
+	// A bare enum value names a value of the enum it is used as, before any constant of the same name.
+	if (target_node.kind == IDENT_EXPR)
+	{
+		if (try value = enum_value_by_target(context, sf, chain.array_view(), symbol_name, loc)) return value;
 	}
 
 	if (target_node.kind == TYPE_EXPR)

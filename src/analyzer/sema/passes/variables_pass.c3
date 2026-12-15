@@ -292,7 +292,7 @@ fn ChildVisitResult sema_on_enter(Node* node, Node* parent, void* user_data) @lo
 				else if (try init = te.init.get())
 				{
 					String itype = query::type_of(ctx.context, ctx.context.current_source_file, init);
-					node.resolved_type = ast::@nullable(type_named(ctx, itype.trim_right("?*& \t")));
+					node.resolved_type = ast::@nullable(type_named(ctx, itype.trim_right("? \t")));
 				}
 				scope::add_variable(ctx.scope, ctx.allocator, ie.ident.text, node);
 			}

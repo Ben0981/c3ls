@@ -135,12 +135,17 @@ fn LspLocation[]? goto_type_definition(LspProject* project, Uri uri, LspPosition
 	}
 	else
 	{
-		// A callee stands for its call, typed by what it returns.
+		// A member stands for its access, `l.a` for `a`, and a callee for its call, typed by what it returns.
 		List{Node*} stack = query::ancestors_of(sf, node);
-		sz n = stack.len();
-		Node* parent = n >= 2 ? stack[n - 2] : null;
-		bool callee = parent && parent.kind == CALL_EXPR && parent.as(CallExpr).callee == node;
-		type = query::type_of(context, sf, callee ? parent : node, loc);
+		sz n = stack.len() - 1;
+		Node* expr = node;
+		if (n >= 1 && stack[n - 1].kind == ACCESS_EXPR && stack[n - 1].as(AccessExpr).member.is(node))
+		{
+			expr = stack[n - 1];
+			n--;
+		}
+		if (n >= 1 && stack[n - 1].kind == CALL_EXPR && stack[n - 1].as(CallExpr).callee == expr) expr = stack[n - 1];
+		type = query::type_of(context, sf, expr, loc);
 	}
 	String name = query::bare_type_name(type);
 	name = query::bare_type_name(name[:name.index_of_char('[') ?? name.len]);

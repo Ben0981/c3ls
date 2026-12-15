@@ -66,15 +66,6 @@ struct Context
 	bool is_stmt;
 }
 
-struct LocalCollectorContext
-{
-	Context* ctx;
-	Location loc;
-	List{CompletionItem}* items;
-	HashSet{String} seen;
-	bool skip_try_bindings;
-}
-
 // ---------------------------------------------------------------------------
 // Matching & Common Helpers
 // ---------------------------------------------------------------------------
@@ -860,97 +851,6 @@ fn void provide_module_paths(Context* ctx, List{CompletionItem}* items, SourceFi
 }
 
 <*
- Offers the local `name` of `type`, once, ranked first when `type` is the expected one.
-*>
-fn void add_local(LocalCollectorContext* lctx, String name, String type) @local
-{
-	if (name.len == 0 || !fuzzy_match(name, lctx.ctx.prefix) || !lctx.seen.add(name)) return;
-	String sort_prefix = "0001";
-	if (lctx.ctx.expected_type.len > 0) sort_prefix = type == lctx.ctx.expected_type ? "0000" : "0003";
-	lctx.items.push({
-		.label = name,
-		.kind = VARIABLE,
-		.detail = type,
-		.insertText = name,
-		.filterText = name,
-		.sortText = string::tformat("%s_%s", sort_prefix, name),
-		.data = string::tformat("local:%s", name)
-	});
-}
-
-<*
- Whether `loc` is in the initializer of `vd`, where c3c rejects reading `vd`
- ("initialization of the variable was circular").
-*>
-fn bool in_own_initializer(VarDecl* vd, Location loc) @local
-{
-	Ident*? name = vd.name.get();
-	if (catch name) return false;
-	if (!name.range.end.before(loc)) return false;
-	// A missing value is an error at the token after `=`; the cursor is before it.
-	Node*? init = vd.init_expr.get();
-	if (try init && init.kind == ERROR && !init.range.start.before(loc)) return true;
-	return vd.range.touches(loc);
-}
-
-fn ChildVisitResult collect_locals_callback(Node* c, Node* p, void* user_data)
-{
-	if (!c || c.kind == ERROR) return CONTINUE;
-	LocalCollectorContext* lctx = (LocalCollectorContext*)user_data;
-
-	// Parameters are in scope in the whole declaration, its contract included.
-	bool is_param = c.kind == VAR_DECL && c.as(VarDecl).var_kind >= VAR_PARAM;
-	if (!is_param && lctx.loc.before(c.range.start)) return CONTINUE;
-	if (query::opens_scope(c.kind) && !c.range.contains(lctx.loc)) return CONTINUE;
-	if (c.kind == IF_STMT && c.as(IfStmt).else_body.contains(lctx.loc))
-	{
-		// The `else` branch sees `catch` bindings of the condition, not `try` ones.
-		IfStmt* if_stmt = c.as(IfStmt);
-		lctx.skip_try_bindings = true;
-		cursor::visit(if_stmt.condition, c, {.on_enter = &collect_locals_callback }, lctx);
-		lctx.skip_try_bindings = false;
-		cursor::visit(if_stmt.else_body.get()!!, c, {.on_enter = &collect_locals_callback }, lctx);
-		return CONTINUE;
-	}
-
-	switch (c.kind)
-	{
-		case VAR_DECL:
-			VarDecl* vd = c.as(VarDecl);
-			if (in_own_initializer(vd, lctx.loc)) break;
-			add_local(lctx, vd.name.text(), declaration::type_text(lctx.ctx.ws.ctx, vd.type) ?: "var");
-		case TRY_EXPR:
-			TryExpr* te = c.as(TryExpr);
-			if (lctx.skip_try_bindings || te.variable.kind != IDENT_EXPR) break;
-			String vtype = declaration::type_text(lctx.ctx.ws.ctx, te.type) ?: "var";
-			if (try init = te.init.get() && vtype == "var" && lctx.ctx.ws && lctx.ctx.ws.ctx)
-			{
-				String itype = query::type_of(lctx.ctx.ws.ctx, lctx.ctx.sf, init, lctx.loc).trim_right("?*& \t");
-				if (itype.len > 0) vtype = itype;
-			}
-			add_local(lctx, te.variable.as(IdentExpr).ident.text, vtype);
-		case CATCH_EXPR:
-			CatchExpr* ce = c.as(CatchExpr);
-			if (try variable = ce.variable.get() && variable.kind == IDENT_EXPR)
-			{
-				add_local(lctx, variable.as(IdentExpr).ident.text, declaration::type_text(lctx.ctx.ws.ctx, ce.type) ?: "fault");
-			}
-		case FOREACH_STMT:
-			ForeachStmt* fst = c.as(ForeachStmt);
-			if (try index = fst.index.get() && index.kind == VAR_DECL) add_local(lctx, index.as(VarDecl).name.text(), "sz");
-			if (fst.variable.kind == VAR_DECL)
-			{
-				VarDecl* value = fst.variable.as(VarDecl);
-				add_local(lctx, value.name.text(), declaration::type_text(lctx.ctx.ws.ctx, value.type) ?: "var");
-			}
-		default:
-			break;
-	}
-
-	return RECURSE;
-}
-
-<*
  Generic parameters in scope at the cursor.
  @param [&in] ctx
 *>
@@ -975,32 +875,37 @@ fn void provide_generic_params(Context* ctx, List{CompletionItem}* items) @local
 fn void provide_locals(Context* ctx, List{CompletionItem}* items)
 {
 	if (ctx.access != NONE || !ctx.sf) return;
-
-	Location loc = {
-		.line = (int)ctx.position.line,
-		.column = (int)ctx.position.character
-	};
-
-	Node* enclosing_fn = null;
-	foreach (stmt : ctx.sf.ast.statements)
+	Node*? enclosing = query::enclosing_top_level(ctx.sf, ctx.loc);
+	if (catch enclosing) return;
+	HashSet{String} seen;
+	seen.tinit();
+	foreach (binding : query::locals_in_scope(enclosing, ctx.loc))
 	{
-		if (stmt && stmt.range.contains(loc))
+		String name = binding.name();
+		if (!name.len || !fuzzy_match(name, ctx.prefix) || !seen.add(name)) continue;
+		// A written type shows as written, `char[lengthof(ARR)]`; the inferred one as the analyzer spells it.
+		String type;
+		if (try written = binding.type_node())
 		{
-			enclosing_fn = stmt;
-			break;
+			type = declaration::node_text(ctx.ws.ctx, written);
 		}
+		else
+		{
+			type = binding.type(ctx.ws.ctx, ctx.sf);
+		}
+		type = type ?: "var";
+		String sort_prefix = "0001";
+		if (ctx.expected_type.len > 0) sort_prefix = type == ctx.expected_type ? "0000" : "0003";
+		items.push({
+			.label = name,
+			.kind = VARIABLE,
+			.detail = type,
+			.insertText = name,
+			.filterText = name,
+			.sortText = string::tformat("%s_%s", sort_prefix, name),
+			.data = string::tformat("local:%s", name)
+		});
 	}
-
-	if (!enclosing_fn) return;
-
-	LocalCollectorContext lctx = {
-		.ctx = ctx,
-		.loc = loc,
-		.items = items
-	};
-	lctx.seen.tinit();
-
-	cursor::visit(enclosing_fn, null, {.on_enter = &collect_locals_callback }, &lctx);
 }
 
 fn void provide_named_args(Context* ctx, List{CompletionItem}* items)
@@ -1352,7 +1257,7 @@ fn void provide_global(Context* ctx, List{CompletionItem}* items)
 
 					String sname = cursor::spelling(stmt, tmem);
 					bool needs_path = stmt.kind == VAR_DECL;
-					if (needs_path && sf == ctx.sf && in_own_initializer(stmt.as(VarDecl), ctx.loc)) continue;
+					if (needs_path && sf == ctx.sf && query::in_own_initializer(stmt.as(VarDecl), ctx.loc)) continue;
 					matches.@add(ctx, sname, stmt, stmt_mod, needs_path ? string::tformat("%s::%s", mod_ident, sname) : sname, mod_ident, needs_path ? stmt_mod : "");
 				}
 			}
@@ -2767,8 +2672,6 @@ fn ScopeKind detect_completion_scope(Context* ctx, String* out_expected_type, Lo
 			Node*? switch_node = query::enclosing_switch(ctx.sf, loc);
 			Node*? cond = NOT_FOUND~;
 			if (try sw = switch_node) cond = sw.kind == SWITCH_STMT ? sw.as(SwitchStmt).cond.get() : sw.as(CtSwitchStmt).cond.get();
-			// `switch (a, b)` switches on its last expression.
-			if (try c = cond && c.kind == COND_EXPR) cond = c.as(CondExpr).exprs.len ? c.as(CondExpr).exprs[^1] : NOT_FOUND~;
 			String switch_type = ctx.ws && ctx.ws.ctx ? (query::type_of(ctx.ws.ctx, ctx.sf, cond, loc) ?? "") : "";
 			if (switch_type.len > 0)
 			{
