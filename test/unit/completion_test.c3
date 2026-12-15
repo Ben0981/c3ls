@@ -3401,3 +3401,68 @@ fn void typing_a_colon_offers_only_double_colons() @test
 	};
 	foreach (src : paths) assert(count_triggered_at(src, ":") > 0, "%s", src);
 }
+
+macro String enum_items_at(String marked)
+{
+	sz cut = marked.index_of_char('|')!!;
+	String src = string::tformat("%s%s", marked[:cut], marked[cut + 1..]);
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file("/virtual/enum_items.c3", src);
+	String before = marked[:cut];
+	uint line = (uint)before.count("\n");
+	uint col = (uint)(before.len - (before.rindex_of_char('\n') ?? -1) - 1);
+	DString out;
+	out.tinit();
+	foreach (item : completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/enum_items.c3"), { line, col }, { .triggerKind = INVOKED })!!)
+	{
+		if (item.kind != ENUMMEMBER) continue;
+		out.appendf("%s|%s|%s|%s|%s ", item.label, item.detail, item.insertText, item.sortText, item.data);
+	}
+	return out.str_view();
+}
+
+fn void enum_values_complete_by_expected_type_and_access() @test
+{
+	String head = "module t;\nenum Color { RED, GREEN, BLUE }\nfn void f(Color k)\n{\n";
+	test::eq(enum_items_at(string::tformat("%s\tColor c = |\n}\n", head)),
+		"RED|enum Color|RED|0000_RED|enum_variant:Color:RED GREEN|enum Color|GREEN|0000_GREEN|enum_variant:Color:GREEN BLUE|enum Color|BLUE|0000_BLUE|enum_variant:Color:BLUE ");
+	test::eq(enum_items_at(string::tformat("%s\tColor c = Color.|\n}\n", head)),
+		"RED|enum Color|RED|0000_RED|enum_variant:Color:RED GREEN|enum Color|GREEN|0000_GREEN|enum_variant:Color:GREEN BLUE|enum Color|BLUE|0000_BLUE|enum_variant:Color:BLUE ");
+	// Cases already handled are left out.
+	test::eq(enum_items_at(string::tformat("%s\tswitch (k)\n\t{\n\t\tcase RED: break;\n\t\tcase |\n\t}\n}\n", head)),
+		"GREEN|enum Color|GREEN|0000_GREEN|enum_variant:Color:GREEN BLUE|enum Color|BLUE|0000_BLUE|enum_variant:Color:BLUE ");
+}
+
+fn void resolved_enum_value_documents_its_own_enum() @test
+{
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file("/virtual/enum_docs.c3", "module t;\nenum Color\n{\n\t<* Red paint. *>\n\tRED,\n\tGREEN\n}\nenum Light\n{\n\t<* Red light, stop. *>\n\tRED,\n\tAMBER\n}\n");
+	foreach (enum_name : (String[]){ "Color", "Light" })
+	{
+		CompletionItem item = { .label = "RED", .kind = ENUMMEMBER, .data = string::tformat("enum_variant:%s:RED", enum_name) };
+		completion::resolve_item(&proj, &item);
+		String doc = enum_name == "Color" ? "Red paint." : "Red light, stop.";
+		assert(item.documentation.value.contains(doc), "%s: %s", enum_name, item.documentation.value);
+	}
+}
+
+fn void field_of_qualified_type_resolves_its_docs() @test
+{
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file("/virtual/qualified_field.c3", "module t::other;\nstruct Other\n{\n\t<* Some other x. *>\n\tint x;\n}\nmodule t::geo;\nstruct Point\n{\n\t<* Horizontal coordinate. *>\n\tint x;\n}\nmodule t;\nimport t::geo;\nfn int f(geo::Point* p)\n{\n\treturn p.\n}\n");
+	foreach (item : completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/qualified_field.c3"), { 16, 10 }, { .triggerKind = INVOKED })!!)
+	{
+		if (item.label != "x") continue;
+		CompletionItem resolved = item;
+		completion::resolve_item(&proj, &resolved);
+		assert(resolved.documentation.value.contains("Horizontal coordinate."), "%s -> %s", item.data, resolved.documentation.value);
+		return;
+	}
+	assert(false, "no `x` item");
+}

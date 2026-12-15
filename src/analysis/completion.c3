@@ -1717,7 +1717,10 @@ fn void provide_methods_for_type(Context* ctx, List{CompletionItem}* items, Stri
 	}
 }
 
-fn void provide_enum_variants(List{CompletionItem}* items, Node* enum_node, String type_name, String prefix)
+<*
+ The values of the enum `enum_node` matching `prefix`, but those in `excluded`, such as cases a `switch` already handles.
+*>
+fn void provide_enum_variants(List{CompletionItem}* items, Node* enum_node, String type_name, String prefix, HashSet{String}* excluded = null)
 {
 	if (!enum_node || enum_node.kind != ENUM_DECL) return;
 	EnumDecl* enum_decl = enum_node.as(EnumDecl);
@@ -1727,6 +1730,7 @@ fn void provide_enum_variants(List{CompletionItem}* items, Node* enum_node, Stri
 		if (!variant || variant.kind != VAR_DECL) continue;
 		VarDecl* var_decl = variant.as(VarDecl);
 		String vname = var_decl.name.text();
+		if (excluded && excluded.contains(vname)) continue;
 		if (vname.len > 0 && fuzzy_match(vname, prefix))
 		{
 			items.push(
@@ -2884,32 +2888,7 @@ fn ScopeKind detect_completion_scope(Context* ctx, String* out_expected_type, Lo
 fn void provide_expected_type_completions(Context* ctx, List{CompletionItem}* items, String type_name, HashSet{String}* excluded_names = null)
 {
 	if (!ctx.ws || type_name.len == 0) return;
-
-	if (try node = type_or_symbol(ctx, type_name) && node.kind == ENUM_DECL)
-	{
-		EnumDecl* ed = node.as(EnumDecl);
-		foreach (variant : ed.variants)
-		{
-			if (!variant || variant.kind != VAR_DECL) continue;
-			VarDecl* vd = variant.as(VarDecl);
-			String vname = vd.name.text();
-			if (excluded_names && excluded_names.contains(vname)) continue;
-			if (vname.len > 0 && fuzzy_match(vname, ctx.prefix))
-			{
-				items.push(
-				{
-					.label = vname,
-					.kind = ENUMMEMBER,
-					.detail = string::tformat("enum %s", type_name),
-					.insertText = vname,
-					.filterText = vname,
-					.sortText = string::tformat("0000_%s", vname),
-					.data = string::tformat("enum_variant:%s:%s", type_name, vname)
-				}
-				);
-			}
-		}
-	}
+	if (try node = type_or_symbol(ctx, type_name)) provide_enum_variants(items, node, type_name, ctx.prefix, excluded_names);
 }
 
 // ---------------------------------------------------------------------------
@@ -2973,46 +2952,15 @@ fn void resolve_item(LspProject* project, CompletionItem* item)
 			return;
 		}
 
-		if (item.data.starts_with("enum_variant:"))
+		if (item.data.starts_with("enum_variant:") || item.data.starts_with("field:"))
 		{
-			String payload = item.data.strip_prefix("enum_variant:");
-			if (try colon_idx = payload.index_of_char(':'))
+			// `kind:Type:member`, where `Type` may be qualified, `io::File*`, but a member has no colon.
+			String payload = item.data[item.data.index_of_char(':')!! + 1..];
+			if (try member_at = payload.rindex_of_char(':'))
 			{
-				String enum_name = payload[:colon_idx];
-				String variant_name = payload[colon_idx + 1..];
-
-				List{SymbolEntry} syms = project.workspace.find_symbol_by_name(enum_name);
-				if (syms.len() > 0 && syms.get(0).node && syms.get(0).node.kind == ENUM_DECL)
-				{
-					foreach (v : syms.get(0).node.as(EnumDecl).variants)
-					{
-						if (v && v.kind == VAR_DECL && v.as(VarDecl).name.is(variant_name))
-						{
-							target_node = v;
-							break;
-						}
-					}
-				}
-			}
-		}
-		else if (item.data.starts_with("method:"))
-		{
-			String payload = item.data.strip_prefix("method:");
-			if (try colon_idx = payload.index_of_char(':'))
-			{
-				String type_name = payload[:colon_idx];
-				String method_name = payload[colon_idx + 1..];
-				target_node = query::find_method_in_type(project.workspace.ctx, type_name, method_name);
-			}
-		}
-		else if (item.data.starts_with("field:"))
-		{
-			String payload = item.data.strip_prefix("field:");
-			if (try colon_idx = payload.index_of_char(':'))
-			{
-				String type_name = payload[:colon_idx];
-				String field_name = payload[colon_idx + 1..];
-				target_node = query::find_member_in_type(project.workspace.ctx, type_name, field_name);
+				String type_name = payload[:member_at];
+				String member_name = payload[member_at + 1..];
+				target_node = query::find_member_in_type(project.workspace.ctx, type_name, member_name);
 			}
 		}
 		else if (item.data.starts_with("symbol:"))
