@@ -18,7 +18,7 @@ macro @with_stdlib_project(; @body(LspProject* proj))
 		}
 		else
 		{
-			server::setup_stdlib_path();
+			server::setup_stdlib_path(tmem);
 		}
 	}
 	defer server::set_std_path("");

@@ -107,3 +107,46 @@ fn void request_with_invalid_uri_fails()
 	IoDecodeResult res = translator::decode(tmem, `{"id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"not a uri"},"position":{"line":0,"character":0}}}`)!!;
 	assert(@catch(server::on_hover(&res.message, &res.message.params.hover)));
 }
+
+fn void stdlib_detection_reports_unstartable_compiler()
+{
+	String old_compiler = server::compiler_path.copy(tmem);
+	String old_std = server::std_path.copy(tmem);
+	server::set_compiler_path("/nonexistent/c3c");
+	server::set_std_path("");
+	defer
+	{
+		server::set_compiler_path(old_compiler);
+		server::set_std_path(old_std);
+	}
+	String problem = server::setup_stdlib_path(tmem);
+	assert(!server::std_path);
+	assert(problem.contains("`/nonexistent/c3c`"), "%s", problem);
+	assert(problem.contains("compiler-path"), "%s", problem);
+}
+
+fn void stdlib_detection_reports_compiler_without_stdlib()
+{
+	$if env::POSIX:
+		Path dir = path::temp_directory(tmem)!!.tappend("c3_ls_no_stdlib_test")!!;
+		(void)path::rmtree(dir);
+		(void)path::mkdir(dir, true);
+		defer (void)path::rmtree(dir);
+		String script = string::tformat("%s/c3c", dir);
+		file::save(script, "#!/bin/sh\necho 'Stdlib            : (null)'\n")!!;
+		file::chmod(script, USER_READ | USER_WRITE | USER_EXEC)!!;
+		String old_compiler = server::compiler_path.copy(tmem);
+		String old_std = server::std_path.copy(tmem);
+		server::set_compiler_path(script);
+		server::set_std_path("");
+		defer
+		{
+			server::set_compiler_path(old_compiler);
+			server::set_std_path(old_std);
+		}
+		String problem = server::setup_stdlib_path(tmem);
+		assert(!server::std_path, "%s", server::std_path);
+		assert(problem.contains(script), "%s", problem);
+		assert(problem.contains("stdlib-path"), "%s", problem);
+	$endif
+}

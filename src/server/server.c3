@@ -1,6 +1,6 @@
 module lsp::server;
 
-import lsp, uri, std::io, std::thread, std::os::process, std::collections::object, std::collections::list, std::collections::set, std::encoding::json;
+import lsp, uri, std::io, std::thread, std::os::process, std::os::env, std::collections::object, std::collections::list, std::collections::set, std::encoding::json;
 
 bool is_ready;
 bool cli_std_path_set;
@@ -300,7 +300,7 @@ fn void start(CliArgs args)
 
 		log_path = args.log_path;
 		set_std_path(args.stdlib_path);
-		set_compiler_path(args.compiler_path.len > 0 ? args.compiler_path : "c3c");
+		set_compiler_path(args.compiler_path ?: "c3c");
 		defer
 		{
 			set_std_path("");
@@ -323,8 +323,6 @@ fn void start(CliArgs args)
 		defer project_manager.free();
 
 		running = true;
-
-		if (std_path.len == 0) setup_stdlib_path();
 
 		cli_std_path_set = args.stdlib_path.len > 0;
 		cli_compiler_path_set = args.compiler_path.len > 0;
@@ -605,12 +603,16 @@ fn void? on_initialize(LspMessage* message, InitializeParams* params)
 		{
 			set_compiler_path(init_opts.compiler_path);
 			log::info("Updated compiler_path from initializationOptions: %s", compiler_path);
-			if (!cli_std_path_set && init_opts.stdlib_path.len == 0) setup_stdlib_path();
 		}
 		if (!cli_std_path_set && init_opts.stdlib_path.len > 0)
 		{
 			set_std_path(init_opts.stdlib_path);
 			log::info("Updated std_path from initializationOptions: %s", std_path);
+		}
+		if (!std_path)
+		{
+			String problem = setup_stdlib_path(tmem);
+			if (problem) show_message(ERROR, problem);
 		}
 	}
 
@@ -1055,47 +1057,40 @@ fn bool is_stdlib_file(String path)
 	return path.starts_with(r) && (path.len == r.len || path[r.len] == '/');
 }
 
-fn void setup_stdlib_path() => @pool()
+<*
+ Sets `std_path` from c3c's output.
+ @return "what to tell the user when the stdlib can't be found, otherwise empty"
+*>
+fn String setup_stdlib_path(Allocator alloc)
 {
 	char[4096] buf;
-	String comp = compiler_path.len > 0 ? compiler_path : "c3c";
+	String comp = compiler_path ?: "c3c";
 
-	// stdlib path from `c3c compile --build-env`
-	if (try out = process::run_capture_stdout(&buf, { comp, "compile", "--build-env" }, INHERIT_ENV))
+	String? build_env = process::run_capture_stdout(&buf, { comp, "compile", "--build-env" }, INHERIT_ENV);
+	if (catch failure = build_env)
 	{
-		foreach (line : out.trim().tsplit("\n"))
+		log::error("c3ls could not run `%s compile --build-env` (%s). PATH seen by c3ls: %s", comp, failure, env::tget_var("PATH") ?? "");
+		return string::format(alloc, "c3ls can't start `%s`. Set \"compiler-path\" in your settings, or add c3c's directory to the PATH your editor starts with.", comp);
+	}
+	foreach (line : build_env.trim().tsplit("\n"))
+	{
+		if (line.starts_with("Stdlib"))
 		{
-			if (line.starts_with("Stdlib"))
+			if (try idx = line.index_of(":"))
 			{
-				if (try idx = (int)line.index_of(":"))
+				String raw_path = line[idx + 1..].trim();
+				// c3c prints a stdlib it did not find as `(null)`.
+				if (raw_path != "(null)")
 				{
-					String raw_path = line[idx + 1..].trim().trim_right("/\\");
-					if (raw_path.len > 0)
-					{
-						set_std_path(raw_path);
-						log::info("Set std-lib path: %s", std_path);
-						return;
-					}
+					set_std_path(raw_path);
+					log::info("Set std-lib path: %s", std_path);
+					return "";
 				}
 			}
 		}
 	}
-
-	// Fallback to `c3c --version`
-	if (try out = process::run_capture_stdout(&buf, { comp, "--version" }, INHERIT_ENV))
-	{
-		String[] split_lines = out.trim().tsplit("\n");
-		if (split_lines.len >= 2)
-		{
-			if (try idx = (int)split_lines[1].index_of(":"))
-			{
-				String raw_path = split_lines[1][idx + 1..].trim().trim_right("/\\");
-				set_std_path(raw_path.ends_with("/lib") || raw_path.ends_with("/std") ? raw_path : string::tformat("%s/lib", raw_path));
-				log::info("Set std-lib path: %s", std_path);
-				return;
-			}
-		}
-	}
-
-	log::error("Failed to detect standard library path from %s", comp);
+	String problem = string::format(alloc,
+		"`%s compile --build-env` reported no standard library. Set its path in your editor's c3ls settings (stdlib-path).", comp);
+	log::error("%s", problem);
+	return problem;
 }

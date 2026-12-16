@@ -695,7 +695,7 @@ fn void LspProject.run_c3c_diagnostics(&self, String user_file_path) => @pool()
 	List{String} cmd;
 	cmd.tinit();
 
-	String comp = server::compiler_path.len > 0 ? server::compiler_path : "c3c";
+	String comp = server::compiler_path ?: "c3c";
 	cmd.push(comp);
 
 	// Without a project, c3c checks the whole stdlib even for empty source, read here from the closed stdin.

@@ -128,7 +128,7 @@ fn void test_standalone_file_initializes_stdlib()
 {
 	if (server::std_path.len == 0)
 	{
-		server::setup_stdlib_path();
+		server::setup_stdlib_path(tmem);
 	}
 	defer server::set_std_path("");
 
