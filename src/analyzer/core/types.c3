@@ -98,15 +98,6 @@ struct DeclInfo
 
 alias DeclMap = HashMap{String, DeclInfo*};
 
-enum TypeModifierKind : char
-{
-	NONE,
-	POINTER,
-	SLICE,
-	ARRAY,
-	CONST,
-}
-
 struct ImportInfo
 {
 	String path;

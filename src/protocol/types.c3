@@ -47,12 +47,6 @@ struct Diagnostic
 	DiagnosticTag[] tags;
 }
 
-struct MarkedString
-{
-	String language;
-	String value;
-}
-
 struct MarkupContent
 {
 	MarkupKind kind;

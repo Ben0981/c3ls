@@ -1,16 +1,6 @@
 module analyzer::core;
 import analyzer::lexer;
 
-faultdef UNKNOWN_OP_OVERLOAD;
-
-bitstruct TypeFlags : uint
-{
-	bool is_none;
-	bool is_vector;
-	bool is_comptime;
-	bool is_optional;
-}
-
 bitstruct VarDeclFlags : uint
 {
 	bool is_const;
@@ -25,11 +15,6 @@ bitstruct VarDeclFlags : uint
 	bool is_self_by_ref;
 	bool is_variadic;
 	bool is_macro_optional_ellipsis;
-}
-
-bitstruct ContractFlags : char
-{
-	bool is_pure;
 }
 
 enum OverloadKind : char

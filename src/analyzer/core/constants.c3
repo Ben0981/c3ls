@@ -188,13 +188,6 @@ fn bool keyword_has_type_colon(String name)
 	return false;
 }
 
-fn bool is_valid_name(String name)
-{
-	if (is_primitive(name)) return false;
-	if (is_keyword(name)) return false;
-	return true;
-}
-
 <* Type Property Metadata *>
 enum TypeProperty : int (String name, String type_desc, String doc)
 {
