@@ -103,15 +103,6 @@ fn void run_variable_pass(SemaContext* ctx) => @pool()
 
 		switch (root_node.kind)
 		{
-			case STRUCT_DECL:
-			case ENUM_DECL:
-			case TYPEDEF_DECL:
-			case ALIAS_DECL:
-				String type_name = cursor::decl_name(root_node).text ?? "";
-				if (type_name.len > 0 && ctx.context.lookup)
-				{
-					lookup::register_type(ctx.context.lookup, ctx.context.allocator, type_name);
-				}
 			case CT_IF_STMT:
 			case VAR_DECL:
 			case FN_DECL:

@@ -25,22 +25,6 @@ fn void free(AnalyzerContext* context, Lookup* lookup)
 	alloc::free(context.allocator, lookup);
 }
 
-fn void register_type(Lookup* lookup, Allocator alloc, String name)
-{
-	if (try old_type = lookup.types.get(name))
-	{
-		old_type.status = UNRESOLVED;
-		return;
-	}
-
-	Type* type = alloc::new(&lookup.arena, Type);
-
-	type.name = name.copy(&lookup.arena);
-	type.status = UNRESOLVED;
-
-	lookup.types.set(type.name, type);
-}
-
 fn void init_builtin_types(Lookup* lookup)
 {
 	foreach (pt : PrimitiveType::values)
@@ -52,7 +36,6 @@ fn void init_builtin_types(Lookup* lookup)
 		Type* type = alloc::new(&lookup.arena, Type);
 		type.name = pt.name.copy(&lookup.arena);
 		type.kind = pt.type_kind;
-		type.status = RESOLVED;
 		type.data.builtin.bitsize = bits.ordinal;
 		type.data.builtin.bytesize = bytes;
 

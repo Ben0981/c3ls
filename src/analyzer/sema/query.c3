@@ -2762,7 +2762,6 @@ fn void operator_overloads_at(AnalyzerContext* context, SourceFile* sf, Location
 fn Type*? numeric(AnalyzerContext* context, String name) @local
 {
 	Type* t = lookup::get_type_by_name(context.lookup, name)!;
-	if (t.status != RESOLVED) return NOT_FOUND~;
 	switch (t.kind)
 	{
 		case TYPE_I8: case TYPE_I16: case TYPE_I32: case TYPE_I64: case TYPE_I128:

@@ -139,16 +139,9 @@ struct Scope
 	HashMap{String, VariableInfo*} variables;
 }
 
-enum ResolveStatus : char
-{
-	UNRESOLVED,
-	RESOLVED
-}
-
 struct Type
 {
 	TypeKind kind;
-	ResolveStatus status;
 	uint size;
 	String name;
 

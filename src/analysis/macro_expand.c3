@@ -217,7 +217,7 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 					{
 						if (ctx && ctx.lookup)
 						{
-							if (try ty = lookup::get_type_by_name(ctx.lookup, left_name) && ty.status == RESOLVED)
+							if (try ty = lookup::get_type_by_name(ctx.lookup, left_name))
 							{
 								if (member_name == "size")
 								{

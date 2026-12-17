@@ -92,29 +92,26 @@ fn void register_and_dispatch(AnalyzerContext* context, SourceFile* sf, Module* 
 }
 
 <*
- Adds `node` of `mod` to the front of its `mod::name` list in `map`.
- @return "The qualified name, or \"\" when the declaration has no name"
+ Adds `node` of `mod` to the front of its `mod::name` list in `map`, if it has a name.
 *>
-fn String register_named(AnalyzerContext* context, DeclMap* map, SourceFile* sf, Module* mod, Node* node) @local
+fn void register_named(AnalyzerContext* context, DeclMap* map, SourceFile* sf, Module* mod, Node* node) @local
 {
 	Ident*? name = cursor::decl_name(node);
-	if (catch name) return "";
-	return index(context, map, sf, mod, node, string::tformat("%s::%s", mod.name, name.text));
+	if (catch name) return;
+	index(context, map, sf, mod, node, string::tformat("%s::%s", mod.name, name.text));
 }
 
 <*
  Adds `node` of `mod` to the front of the `key` list in `map`.
  @param [&in] context
- @return "The copy of `key` in the registrations of `sf`"
 *>
-fn String index(AnalyzerContext* context, DeclMap* map, SourceFile* sf, Module* mod, Node* node, String key) @local
+fn void index(AnalyzerContext* context, DeclMap* map, SourceFile* sf, Module* mod, Node* node, String key) @local
 {
 	String owned_key = key.copy(context.allocator);
 	DeclInfo* info = alloc::new(context.allocator, DeclInfo);
 	*info = { .next = map.get(owned_key) ?? null, .mod = mod.name, .node = node };
 	map.set(owned_key, info);
 	context::file_state(context, sf).registrations.push({ map, owned_key });
-	return owned_key;
 }
 
 fn void register_type(AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node)
@@ -131,8 +128,7 @@ fn void register_type(AnalyzerContext* context, SourceFile* sf, Module* mod, Nod
 			return;
 	}
 
-	String qname = register_named(context, &context.registry.types, sf, mod, node);
-	if (qname.len) lookup::register_type(context.lookup, context.allocator, qname);
+	register_named(context, &context.registry.types, sf, mod, node);
 }
 
 fn void register_function(AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node)
