@@ -228,3 +228,18 @@ fn void hover_shows_foreach_binding_types() @test
 		assert(hover_at(proj, u, "copy : vs").contains("Vec2 copy"));
 	};
 }
+
+fn void members_of_compound_literals_resolve() @test
+{
+	String source = "module demo;\nstruct Point { int x; }\nfn int Point.twice(self) => self.x * 2;\nfn int f() => (Point){ .x = 1 }.twice();\nfn int g() => (Point){ 1 }.x;\n";
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	Uri u = uri::from_file_path(mem, "/virtual/literal.c3");
+	defer u.free();
+	proj.workspace.process_file("/virtual/literal.c3", source);
+	String method = hover::hover(&proj, u, { .line = 3, .character = 33 }) ?? "";
+	assert(method.contains("fn int Point.twice(self)"), "%s", method);
+	String field = hover::hover(&proj, u, { .line = 4, .character = 27 }) ?? "";
+	assert(field.contains("int x"), "%s", field);
+}

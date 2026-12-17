@@ -1243,7 +1243,7 @@ fn Node* parse_group_expr(ContextScope scope)
 	if ((inner.kind == TYPE_EXPR || inner.kind == COMPOUND_LITERAL_EXPR) && can_start_expression(ctx.current.kind))
 	{
 		diagnostics::log_debug("parse_cast_expr");
-		Node* operand = parse_expr(scope, UNARY);
+		Node* operand = ctx.is(LBRACE) ? parse_initializer_list_expr(scope) : parse_expr(scope, UNARY);
 
 		CastExpr* cast = ctx.ast.alloc_node(CastExpr, { start.start, ctx.peek(-1).end() });
 		cast.inner = inner;
