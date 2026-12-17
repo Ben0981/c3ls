@@ -32,8 +32,8 @@ fn AnalyzerContext* create(Allocator alloc, Target target = {})
 	ctx.target = target;
 	ctx.features = arch::features(alloc, target);
 
-	ctx.lookup = lookup::create(ctx, alloc);
-	ctx.registry = registry::create(alloc);
+	ctx.lookup.init(alloc, target);
+	ctx.registry.init(alloc);
 
 	return ctx;
 }<*
@@ -55,8 +55,8 @@ fn void free(AnalyzerContext* ctx)
 	ctx.modules.free();
 	ctx.file_states.free();
 
-	if (ctx.lookup) lookup::free(ctx, ctx.lookup);
-	if (ctx.registry) registry::free(ctx, ctx.registry);
+	ctx.lookup.free();
+	ctx.registry.free();
 	alloc::free(ctx.allocator, ctx.features.ptr);
 
 	alloc::free(ctx.allocator, ctx);

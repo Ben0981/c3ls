@@ -4,26 +4,16 @@ import analyzer::core;
 import analyzer::core::arch;
 import analyzer::core::constants;
 
-fn Lookup* create(AnalyzerContext* context, Allocator alloc)
+fn void Lookup.init(&self, Allocator alloc, Target target)
 {
-	Lookup* lookup = alloc::new(alloc, Lookup);
+	self.arena.init(alloc, 4096);
+	self.types.init(&self.arena);
+	self.target = target;
 
-	lookup.arena.init(alloc, 4096);
-	lookup.types.init(&lookup.arena);
-	lookup.alloc = alloc;
-	lookup.target = context.target;
-
-	init_builtin_types(lookup);
-
-	return lookup;
+	init_builtin_types(self);
 }
 
-fn void free(AnalyzerContext* context, Lookup* lookup)
-{
-	if (!lookup) return;
-	lookup.arena.free();
-	alloc::free(context.allocator, lookup);
-}
+fn void Lookup.free(&self) => self.arena.free();
 
 fn void init_builtin_types(Lookup* lookup)
 {
@@ -49,6 +39,6 @@ fn void init_builtin_types(Lookup* lookup)
 
 fn Type*? get_type_by_name(Lookup* lookup, String name)
 {
-	if (!lookup || name.len == 0) return NOT_FOUND~;
+	if (name.len == 0) return NOT_FOUND~;
 	return lookup.types.get(name);
 }

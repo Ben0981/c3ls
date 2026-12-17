@@ -66,7 +66,6 @@ fn String? hover(LspProject* project, Uri uri, LspPosition pos)
 	if (!project.workspace.ctx) return "";
 
 	String shown = code_hover(project, sf, loc)!;
-	if (!sf.lexer) return shown;
 	sz i = sf.lexer.token_at(loc);
 	if (i < 0) return shown;
 	Keyword? kw = Keyword::lookup_field(name, sf.lexer.tokens[i].value());
@@ -116,7 +115,6 @@ fn TypeExpr*? suffix_type_at(SourceFile* sf, Location loc) @local
 
 fn bool on_question(SourceFile* sf, Location loc) @local
 {
-	if (!sf.lexer) return false;
 	sz i = sf.lexer.token_at(loc);
 	return i >= 0 && sf.lexer.tokens[i].kind == QUESTION;
 }
@@ -129,7 +127,6 @@ fn bool on_question(SourceFile* sf, Location loc) @local
 fn LspRange? hover_range(LspProject* project, Uri uri, LspPosition pos)
 {
 	SourceFile* sf = project.workspace.get_source_file_by_path(uri.path)!;
-	if (!sf.lexer) return NOT_FOUND~;
 	Location loc = { .line = (int)pos.line, .column = (int)pos.character };
 	if (try t = suffix_type_at(sf, loc)) return analysis::to_lsp_range(t.range);
 	Node* n = query::node_at(sf, loc)!;
@@ -145,21 +142,18 @@ fn LspRange? hover_range(LspProject* project, Uri uri, LspPosition pos)
 fn String? code_hover(LspProject* project, SourceFile* sf, Location loc) @local
 {
 	// A tag of a doc contract, such as `@param`.
-	if (sf.lexer)
+	Token[] tokens = sf.lexer.tokens.array_view();
+	sz index = sf.lexer.token_at(loc);
+	if (index >= 0 && tokens[index].kind == AT_IDENT)
 	{
-		Token[] tokens = sf.lexer.tokens.array_view();
-		sz i = sf.lexer.token_at(loc);
-		if (i >= 0 && tokens[i].kind == AT_IDENT)
+		sz j = index - 1;
+		while (j >= 0 && tokens[j].kind != DOCS_START && tokens[j].kind != DOCS_END) j--;
+		if (j >= 0 && tokens[j].kind == DOCS_START)
 		{
-			sz j = i - 1;
-			while (j >= 0 && tokens[j].kind != DOCS_START && tokens[j].kind != DOCS_END) j--;
-			if (j >= 0 && tokens[j].kind == DOCS_START)
-			{
-				String tag = tokens[i].value().strip_prefix("@");
-				bool optional = i + 1 < tokens.len && tokens[i + 1].kind == QUESTION && tokens[i + 1].start == tokens[i].end();
-				if (optional) tag = string::tformat("%s?", tag);
-				if (try t = DocTag::lookup_field(name, tag)) return string::tformat("```c3\n%s\n```\n\n%s", t.syntax, t.doc);
-			}
+			String tag = tokens[index].value().strip_prefix("@");
+			bool optional = index + 1 < tokens.len && tokens[index + 1].kind == QUESTION && tokens[index + 1].start == tokens[index].end();
+			if (optional) tag = string::tformat("%s?", tag);
+			if (try t = DocTag::lookup_field(name, tag)) return string::tformat("```c3\n%s\n```\n\n%s", t.syntax, t.doc);
 		}
 	}
 

@@ -144,7 +144,7 @@ fn FoldingRange[]? get_folding_ranges(LspProject* project, Uri uri)
 		cursor::visit(stmt, null, {.on_enter = &collect_folding_callback }, &folds);
 	}
 
-	collect_comment_folds(sf.lexer, &folds);
+	collect_comment_folds(&sf.lexer, &folds);
 
 	return folds.ranges.array_view();
 }

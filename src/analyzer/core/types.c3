@@ -8,7 +8,7 @@ import analyzer::lexer;
 struct SourceFile
 {
 	DynamicArenaAllocator arena;
-	Lexer* lexer;
+	Lexer lexer;
 	String path;
 	String content;
 	Ast ast;
@@ -55,7 +55,6 @@ struct Lookup
 {
 	DynamicArenaAllocator arena;
 	HashMap{String, Type*} types;
-	Allocator alloc;
 	Target target;
 }
 
@@ -66,8 +65,8 @@ struct AnalyzerContext
 	HashMap{String, Module*} modules;
 	<* Keyed by file path, like `files`. *>
 	HashMap{String, FileState} file_states;
-	Lookup* lookup;
-	Registry* registry;
+	Lookup lookup;
+	Registry registry;
 	Allocator allocator;
 	SourceFile* current_source_file;
 	Target target;

@@ -698,7 +698,7 @@ fn void provide_contract_tags(Context* ctx, List{CompletionItem}* items) @local
 
 fn void provide_attrmacros(Context* ctx, List{CompletionItem}* items)
 {
-	if (!ctx.ws || !ctx.ws.ctx || !ctx.ws.ctx.registry) return;
+	if (!ctx.ws || !ctx.ws.ctx) return;
 
 	String sort_prefix = "0002";
 
@@ -1203,13 +1203,10 @@ fn void provide_global(Context* ctx, List{CompletionItem}* items)
 	GlobalMatches matches;
 	matches.init(items);
 
-	if (ctx.ws.ctx.registry)
-	{
-		Registry* reg = ctx.ws.ctx.registry;
-		matches.@add_callables(ctx, reg.functions, FN_DECL, FnDecl);
-		matches.add_types(ctx, false);
-		matches.@add_callables(ctx, reg.macros, MACRO_DECL, MacroDecl);
-	}
+	Registry* reg = &ctx.ws.ctx.registry;
+	matches.@add_callables(ctx, reg.functions, FN_DECL, FnDecl);
+	matches.add_types(ctx, false);
+	matches.@add_callables(ctx, reg.macros, MACRO_DECL, MacroDecl);
 
 	ctx.ws.ctx.files.@each(; file_path, sf)
 	{
@@ -1340,7 +1337,7 @@ fn void provide_global_types_only(Context* ctx, List{CompletionItem}* items)
 
 	GlobalMatches matches;
 	matches.init(items);
-	if (ctx.ws.ctx.registry) matches.add_types(ctx, true);
+	matches.add_types(ctx, true);
 	add_best_matches(ctx, items, matches.list.array_view());
 }
 
@@ -1592,7 +1589,7 @@ fn void provide_interface_methods(Context* ctx, List{CompletionItem}* items, Nod
 
 fn void provide_methods_for_type(Context* ctx, List{CompletionItem}* items, String type_name, HashSet{String}* seen_methods)
 {
-	if (!ctx.ws || !ctx.ws.ctx || !ctx.ws.ctx.registry || type_name.len == 0) return;
+	if (!ctx.ws || !ctx.ws.ctx || type_name.len == 0) return;
 	AnalyzerContext* actx = ctx.ws.ctx;
 	String[][] platforms;
 	foreach (source : query::method_sources(actx, ctx.sf, ctx.loc, type_name))
@@ -2883,20 +2880,17 @@ fn void resolve_item(LspProject* project, CompletionItem* item)
 				if (try mod = analysis::find_module_by_identifier(&project.workspace, "", base))
 				{
 					String qname = string::tformat("%s::%s", mod.name, sym);
-					if (actx.registry)
+					if (try fn_info = actx.registry.functions.get(qname))
 					{
-						if (try fn_info = actx.registry.functions.get(qname))
-						{
-							target_node = fn_info.node;
-						}
-						else if (try mac_info = actx.registry.macros.get(qname))
-						{
-							target_node = mac_info.node;
-						}
-						else if (try ty_info = actx.registry.types.get(qname))
-						{
-							target_node = ty_info.node;
-						}
+						target_node = fn_info.node;
+					}
+					else if (try mac_info = actx.registry.macros.get(qname))
+					{
+						target_node = mac_info.node;
+					}
+					else if (try ty_info = actx.registry.types.get(qname))
+					{
+						target_node = ty_info.node;
 					}
 					if (catch target_node)
 					{
@@ -3049,7 +3043,6 @@ fn int ranked_before(CompletionItem* a, CompletionItem* b) @local
 *>
 fn bool in_feature_list(Context* ctx) @local
 {
-	if (!ctx.sf.lexer) return false;
 	Token[] tokens = ctx.sf.lexer.tokens.array_view();
 	int depth;
 	for (sz i = utils::tokens_before(ctx.sf, ctx.offset); i > 0; i--)
@@ -3130,7 +3123,7 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 		.line = (int)pos.line,
 		.column = (int)pos.character
 	};
-	if (sf.lexer && (sf.lexer.in_comment(loc) || in_literal(sf, offset))) return items.array_view();
+	if (sf.lexer.in_comment(loc) || in_literal(sf, offset)) return items.array_view();
 
 	String caller_mod = query::get_module_name_at_location(sf, loc);
 
@@ -3231,7 +3224,7 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 
 	detect_access_context(&ctx, sf);
 
-	sz word_start = sf.lexer ? sf.lexer.first_token_at({ loc.line, loc.column - (int)ctx.prefix.len }) : 0;
+	sz word_start = sf.lexer.first_token_at({ loc.line, loc.column - (int)ctx.prefix.len });
 	TokenKind jump = word_start ? sf.lexer.tokens[word_start - 1].kind : EOF;
 	bool space_triggered = context.triggerKind == TRIGGER_CHARACTER && context.triggerCharacter == " ";
 	if (space_triggered && ctx.scope != IMPORT && !expected_type.len && jump != BREAK && jump != CONTINUE && jump != NEXTCASE)

@@ -787,69 +787,66 @@ fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, St
 		return NOT_FOUND~;
 	}
 
-	if (context.registry)
+	if (clean_type.contains("::"))
 	{
-		if (clean_type.contains("::"))
-		{
-			if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(clean_type) ?? (DeclInfo*)null)) return accessible;
-		}
-
-		String caller_mod = caller_module(sf, loc);
-		if (caller_mod.len > 0)
-		{
-			String local_qname = string::tformat("%s::%s", caller_mod, clean_type);
-			if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(local_qname) ?? (DeclInfo*)null)) return accessible;
-		}
-
-		if (sf)
-		{
-			foreach (imp : explicit_imports_at(sf, loc))
-			{
-				String imp_qname = string::tformat("%s::%s", imp, clean_type);
-				// A generic module's type yields to any other, which the search below finds.
-				if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (DeclInfo*)null) && !in_generic_module(context, accessible, imp)) return accessible;
-			}
-		}
-
-		// c3c takes the one visible type of that name: an imported one before one of the implicit imports, and one
-		// of a generic module only when there is no other. Two equally visible ones are ambiguous: none.
-		String suffix = string::tformat("::%s", clean_type);
-		Node* plain;
-		Node* implicit;
-		Node* generic;
-		bool plain_ambiguous;
-		bool implicit_ambiguous;
-		bool generic_ambiguous;
-		context.registry.types.@each(; qname, tinfo)
-		{
-			if (qname == clean_type || qname.ends_with(suffix))
-			{
-				foreach (curr : ranked(context, sf, loc, tinfo))
-				{
-					if (!curr.node || (sf && !(is_module_visible_at(context, sf, loc, curr.mod) && is_symbol_accessible_at(context, sf, loc, curr.node, curr.mod)))) continue;
-					if (in_generic_module(context, curr.node, curr.mod))
-					{
-						generic_ambiguous = generic_ambiguous || (generic && generic != curr.node);
-						generic = curr.node;
-					}
-					else if (sf && implicitly_imported_only(sf, loc, curr.mod))
-					{
-						implicit_ambiguous = implicit_ambiguous || (implicit && implicit != curr.node);
-						implicit = curr.node;
-					}
-					else
-					{
-						plain_ambiguous = plain_ambiguous || (plain && plain != curr.node);
-						plain = curr.node;
-					}
-					break;
-				}
-			}
-		};
-		if (plain) return plain_ambiguous ? NOT_FOUND~ : plain;
-		if (implicit) return implicit_ambiguous ? NOT_FOUND~ : implicit;
-		if (generic) return generic_ambiguous ? NOT_FOUND~ : generic;
+		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(clean_type) ?? (DeclInfo*)null)) return accessible;
 	}
+
+	String caller_mod = caller_module(sf, loc);
+	if (caller_mod.len > 0)
+	{
+		String local_qname = string::tformat("%s::%s", caller_mod, clean_type);
+		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(local_qname) ?? (DeclInfo*)null)) return accessible;
+	}
+
+	if (sf)
+	{
+		foreach (imp : explicit_imports_at(sf, loc))
+		{
+			String imp_qname = string::tformat("%s::%s", imp, clean_type);
+			// A generic module's type yields to any other, which the search below finds.
+			if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (DeclInfo*)null) && !in_generic_module(context, accessible, imp)) return accessible;
+		}
+	}
+
+	// c3c takes the one visible type of that name: an imported one before one of the implicit imports, and one
+	// of a generic module only when there is no other. Two equally visible ones are ambiguous: none.
+	String suffix = string::tformat("::%s", clean_type);
+	Node* plain;
+	Node* implicit;
+	Node* generic;
+	bool plain_ambiguous;
+	bool implicit_ambiguous;
+	bool generic_ambiguous;
+	context.registry.types.@each(; qname, tinfo)
+	{
+		if (qname == clean_type || qname.ends_with(suffix))
+		{
+			foreach (curr : ranked(context, sf, loc, tinfo))
+			{
+				if (!curr.node || (sf && !(is_module_visible_at(context, sf, loc, curr.mod) && is_symbol_accessible_at(context, sf, loc, curr.node, curr.mod)))) continue;
+				if (in_generic_module(context, curr.node, curr.mod))
+				{
+					generic_ambiguous = generic_ambiguous || (generic && generic != curr.node);
+					generic = curr.node;
+				}
+				else if (sf && implicitly_imported_only(sf, loc, curr.mod))
+				{
+					implicit_ambiguous = implicit_ambiguous || (implicit && implicit != curr.node);
+					implicit = curr.node;
+				}
+				else
+				{
+					plain_ambiguous = plain_ambiguous || (plain && plain != curr.node);
+					plain = curr.node;
+				}
+				break;
+			}
+		}
+	};
+	if (plain) return plain_ambiguous ? NOT_FOUND~ : plain;
+	if (implicit) return implicit_ambiguous ? NOT_FOUND~ : implicit;
+	if (generic) return generic_ambiguous ? NOT_FOUND~ : generic;
 
 	return NOT_FOUND~;
 }
@@ -949,7 +946,7 @@ fn Node*? first_callable(AnalyzerContext* context, DeclInfo* head, SourceFile* s
 
 fn Node*? find_attrmacro_in_scope(AnalyzerContext* context, SourceFile* sf, String name, String caller_mod = "", Location loc = { -1, -1 })
 {
-	if (!context || !context.registry || name.len == 0) return NOT_FOUND~;
+	if (!context || name.len == 0) return NOT_FOUND~;
 
 	if (caller_mod.len > 0)
 	{
@@ -997,16 +994,13 @@ fn Node*? find_callable_in_module(AnalyzerContext* context, Module* mod, String 
 {
 	if (!context || !mod) return NOT_FOUND~;
 	String qname = string::tformat("%s::%s", mod.name, name);
-	if (context.registry)
+	if (try fn_info = context.registry.functions.get(qname))
 	{
-		if (try fn_info = context.registry.functions.get(qname))
-		{
-			if (try n = first_callable(context, fn_info, sf, loc)) return n;
-		}
-		if (try mac_info = context.registry.macros.get(qname))
-		{
-			if (try n = first_callable(context, mac_info, sf, loc)) return n;
-		}
+		if (try n = first_callable(context, fn_info, sf, loc)) return n;
+	}
+	if (try mac_info = context.registry.macros.get(qname))
+	{
+		if (try n = first_callable(context, mac_info, sf, loc)) return n;
 	}
 	foreach (stmt : mod.nodes)
 	{
@@ -1034,10 +1028,7 @@ fn Node*? find_symbol_in_module(AnalyzerContext* context, Module* mod, String sy
 	if (try c = find_callable_in_module(context, mod, symbol_name, sf, loc)) return c;
 
 	String qname = string::tformat("%s::%s", mod.name, symbol_name);
-	if (context.registry)
-	{
-		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(qname) ?? (DeclInfo*)null)) return accessible;
-	}
+	if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(qname) ?? (DeclInfo*)null)) return accessible;
 
 	foreach (stmt : mod.nodes)
 	{
@@ -1066,7 +1057,7 @@ fn Node*? find_symbol_in_module(AnalyzerContext* context, Module* mod, String sy
 
 fn Node*? find_callable_in_scope(AnalyzerContext* context, SourceFile* sf, String name, String caller_mod = "", Location loc = { -1, -1 })
 {
-	if (!context || !context.registry || name.len == 0) return NOT_FOUND~;
+	if (!context || name.len == 0) return NOT_FOUND~;
 
 	String effective_mod = caller_mod;
 	if (effective_mod.len == 0 && sf)
@@ -1230,13 +1221,10 @@ fn Node*? find_method_in_type(AnalyzerContext* context, String type_name, String
 	foreach (source : method_sources(context, sf, loc, type_name))
 	{
 		String clean_type = generic_base(source).trim_right("*&? \t");
-		if (context.registry)
+		if (Node* m = pick_method(context, method_key(clean_type), name, clean_type, sf, loc, caller_mod)) return m;
+		if (is_vector_type(clean_type))
 		{
-			if (Node* m = pick_method(context, method_key(clean_type), name, clean_type, sf, loc, caller_mod)) return m;
-			if (is_vector_type(clean_type))
-			{
-				if (Node* m = pick_method(context, ANY_VECTOR, name, clean_type, sf, loc, caller_mod, overloads, has_unknown_element(context, sf, clean_type, loc))) return m;
-			}
+			if (Node* m = pick_method(context, ANY_VECTOR, name, clean_type, sf, loc, caller_mod, overloads, has_unknown_element(context, sf, clean_type, loc))) return m;
 		}
 		if (try decl = find_type_node_in_context(context, sf, clean_type, loc) && decl.kind == INTERFACE_DECL)
 		{
@@ -2575,7 +2563,7 @@ fn OperatorMatch operator_method(AnalyzerContext* context, SourceFile* sf, Strin
 fn OperatorMatch declared_operator_method(AnalyzerContext* context, SourceFile* sf, String t, OverloadKind kind, bool reverse, String other, Location loc) @local
 {
 	OperatorMatch found;
-	if (!context.registry || !t.len || t.ends_with("*") || t.ends_with("]")) return found;
+	if (!t.len || t.ends_with("*") || t.ends_with("]")) return found;
 	String base = generic_base(t);
 	foreach (op : ranked(context, sf, loc, context.registry.methods_by_type.get(method_key(base)) ?? (DeclInfo*)null))
 	{
@@ -2688,7 +2676,7 @@ fn OverloadCall binary_overload(AnalyzerContext* context, SourceFile* sf, Overlo
 *>
 fn void operator_overloads_at(AnalyzerContext* context, SourceFile* sf, Location loc, List{OverloadCall}* out)
 {
-	if (!sf || !sf.lexer) return;
+	if (!sf) return;
 	sz token = sf.lexer.token_at(loc);
 	if (token < 0) return;
 	Location at = sf.lexer.tokens[token].start;
@@ -2761,7 +2749,7 @@ fn void operator_overloads_at(AnalyzerContext* context, SourceFile* sf, Location
 *>
 fn Type*? numeric(AnalyzerContext* context, String name) @local
 {
-	Type* t = lookup::get_type_by_name(context.lookup, name)!;
+	Type* t = lookup::get_type_by_name(&context.lookup, name)!;
 	switch (t.kind)
 	{
 		case TYPE_I8: case TYPE_I16: case TYPE_I32: case TYPE_I64: case TYPE_I128:
@@ -3453,7 +3441,7 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 		if (try ty_node = find_type_node_in_context(context, sf, symbol_name, loc)) return ty_node;
 	}
 
-	if (context && context.registry)
+	if (context)
 	{
 		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(symbol_name) ?? (DeclInfo*)null)) return accessible;
 

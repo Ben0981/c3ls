@@ -6,8 +6,9 @@ fn void every_token_text_is_in_the_buffer() @test
 	AnalyzerContext* context = context::create(tmem);
 	foreach (src : (String[]){ "", "module t;", "module t;\nint x = 1 § 2;\n<* @param [out{] x *>" })
 	{
-		Lexer* lx = lexer::create(context, src);
-		lexer::tokenize(lx);
+		Lexer lx;
+		lx.init(context, src);
+		lexer::tokenize(&lx);
 		foreach (t : lx.tokens)
 		{
 			assert(src.ptr <= t.value().ptr && t.value().ptr + t.value().len <= src.ptr + src.len, "%s '%s' outside '%s'", t.kind, t.value(), src);

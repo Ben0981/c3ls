@@ -71,7 +71,6 @@ fn String[] get_token_modifiers() => TOKEN_MODIFIERS;
 fn SemanticTokensResult? compute_semantic_tokens(LspProject* project, Uri uri, bool multiline_tokens = false)
 {
 	SourceFile* sf = project.workspace.get_source_file_by_path(uri.path)!;
-	if (!sf.lexer) return {.data = {} };
 
 	List{uint} encoded_data;
 	encoded_data.tinit();

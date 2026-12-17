@@ -438,7 +438,7 @@ macro @each_declaration(#map, String name; @body(entry))
 *>
 fn void platform_variants(AnalyzerContext* context, Node* decl, List{Node*}* out)
 {
-	if (!context.registry || !decl) return;
+	if (!decl) return;
 	SourceFile*? sf = source_file::file_of(context, decl);
 	if (catch sf) return;
 	String name = cursor::spelling(decl, tmem);

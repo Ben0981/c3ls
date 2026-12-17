@@ -6,25 +6,17 @@ import std::io;
 import std::collections::list;
 import std::sort;
 
-fn Lexer* create(AnalyzerContext* ctx, String buffer, bool emit_comments = false)
+fn void Lexer.init(&self, AnalyzerContext* ctx, String buffer, bool emit_comments = false)
 {
-	Lexer* lexer = alloc::new(ctx.allocator, Lexer);
-
-	lexer.ctx = ctx;
-	lexer.tokens.init(ctx.allocator);
-	lexer.comments.init(ctx.allocator);
-	lexer.buffer = buffer;
-	lexer.current = buffer.len > 0 ? buffer[0] : 0;
-	lexer.emit_comments = emit_comments;
-
-	return lexer;
+	*self = { .ctx = ctx, .buffer = buffer, .current = buffer.len > 0 ? buffer[0] : 0, .emit_comments = emit_comments };
+	self.tokens.init(ctx.allocator);
+	self.comments.init(ctx.allocator);
 }
 
-fn void free(AnalyzerContext* ctx, Lexer* lexer)
+fn void Lexer.free(&self)
 {
-	lexer.tokens.free();
-	lexer.comments.free();
-	alloc::free(ctx.allocator, lexer);
+	self.tokens.free();
+	self.comments.free();
 }
 
 struct Token

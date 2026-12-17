@@ -20,7 +20,7 @@ fn String? expand_macro(AnalyzerContext* ctx, SourceFile* sf, CallExpr* call, Ma
 {
 	SourceFile* mf = source_file::file_of(ctx, (Node*)mac)!;
 	Node* body = mac.body.get()!;
-	if (!call || !mf.lexer) return NOT_FOUND~;
+	if (!call) return NOT_FOUND~;
 
 	HashMap{String, String} args;
 	args.tinit();
@@ -215,9 +215,9 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 
 					if (member_name == "size" || member_name == "alignment")
 					{
-						if (ctx && ctx.lookup)
+						if (ctx)
 						{
-							if (try ty = lookup::get_type_by_name(ctx.lookup, left_name))
+							if (try ty = lookup::get_type_by_name(&ctx.lookup, left_name))
 							{
 								if (member_name == "size")
 								{
@@ -256,7 +256,7 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 					{
 						if (try pt = PrimitiveType::lookup_field(name, left_name))
 						{
-							Type*? ty = ctx && ctx.lookup ? lookup::get_type_by_name(ctx.lookup, left_name) : NOT_FOUND~;
+							Type*? ty = ctx ? lookup::get_type_by_name(&ctx.lookup, left_name) : NOT_FOUND~;
 							if (try ty && pt.kind == INT)
 							{
 								uint bits = ty.data.builtin.bytesize * 8u;
@@ -272,12 +272,9 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 					Node* type_node = null;
 					if (ctx)
 					{
-						if (ctx.registry)
+						if (try ty_info = ctx.registry.types.get(left_name))
 						{
-							if (try ty_info = ctx.registry.types.get(left_name))
-							{
-								type_node = ty_info.node;
-							}
+							type_node = ty_info.node;
 						}
 						if (!type_node)
 						{

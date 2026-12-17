@@ -227,7 +227,6 @@ fn void synchronize(ParseContext* ctx, SyncTarget target)
 *>
 fn Node* parse_expression(AnalyzerContext* context, SourceFile* sf, Range range)
 {
-	if (!sf.lexer) return null;
 	Token[] tokens = sf.lexer.tokens.array_view();
 	sz first = sf.lexer.first_token_at(range.start);
 	sz end = first;
@@ -373,7 +372,7 @@ fn bool consume(ParseContext* ctx, TokenKind kind)
 fn void parse(ParseContext* ctx, SourceFile* source_file) => @pool()
 {
 	ctx.allocator = &source_file.arena;
-	ctx.lexer = source_file.lexer;
+	ctx.lexer = &source_file.lexer;
 	ctx.ast = &source_file.ast;
 	ctx.context.current_source_file = source_file;
 	ctx.current_section_visibility = Visibility.PUBLIC;

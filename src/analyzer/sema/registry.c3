@@ -1,31 +1,24 @@
 module analyzer::sema::registry;
 import analyzer, std::collections, std::io;
 
-fn Registry* create(Allocator alloc)
+fn void Registry.init(&self, Allocator alloc)
 {
-	Registry* registry = alloc::new(alloc, Registry);
-
-	registry.functions.init(alloc);
-	registry.types.init(alloc);
-	registry.macros.init(alloc);
-	registry.attrmacros.init(alloc);
-	registry.methods_by_type.init(alloc);
-	registry.features.init(alloc);
-
-	return registry;
+	self.functions.init(alloc);
+	self.types.init(alloc);
+	self.macros.init(alloc);
+	self.attrmacros.init(alloc);
+	self.methods_by_type.init(alloc);
+	self.features.init(alloc);
 }
 
-fn void free(AnalyzerContext* context, Registry* reg)
+fn void Registry.free(&self)
 {
-	if (!reg) return;
-	reg.functions.free();
-	reg.types.free();
-	reg.macros.free();
-	reg.attrmacros.free();
-	reg.methods_by_type.free();
-	reg.features.free();
-
-	alloc::free(context.allocator, reg);
+	self.functions.free();
+	self.types.free();
+	self.macros.free();
+	self.attrmacros.free();
+	self.methods_by_type.free();
+	self.features.free();
 }
 
 fn void register(AnalyzerContext* context, SourceFile* sf) => @pool()

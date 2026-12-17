@@ -1508,13 +1508,13 @@ faultdef SYNTAX_ERROR, CODE_CHANGED;
 struct ParsedSource
 {
 	AnalyzerContext* ctx;
-	Lexer* lexer;
+	Lexer lexer;
 	TokenSyntax syntax;
 }
 
 fn void ParsedSource.free(&self)
 {
-	lexer::free(self.ctx, self.lexer);
+	self.lexer.free();
 	context::free(self.ctx);
 }
 
@@ -1535,8 +1535,9 @@ fn ParsedSource? parse_source(String source) @local
 		context::free(ctx);
 		return SYNTAX_ERROR~;
 	}
-	Lexer* lexer = lexer::create(ctx, source, true);
-	lexer::tokenize(lexer);
+	Lexer lexer;
+	lexer.init(ctx, source, true);
+	lexer::tokenize(&lexer);
 	return { ctx, lexer, token_syntax(tmem, ctx.files.get("<format>")!!, lexer.tokens.array_view()) };
 }
 
@@ -1584,9 +1585,10 @@ fn String joined_strings(Token[] tokens, sz* index) @local
 *>
 fn bool same_code(AnalyzerContext* ctx, Token[] tokens, String formatted) @local
 {
-	Lexer* lexer = lexer::create(ctx, formatted);
-	defer lexer::free(ctx, lexer);
-	lexer::tokenize(lexer);
+	Lexer lexer;
+	lexer.init(ctx, formatted);
+	defer lexer.free();
+	lexer::tokenize(&lexer);
 	Token[] result = lexer.tokens.array_view();
 	sz r = 0;
 	for (sz t = 0; t < tokens.len; t++)
@@ -1699,9 +1701,10 @@ fn TextEdit[]? format_range(LspProject* project, Uri uri, LspRange range, Format
 	ParsedSource parsed = parse_source(sf.content)!;
 	defer parsed.free();
 	String formatted = format_parsed(tmem, sf.content, &parsed, config)!;
-	Lexer* after_lexer = lexer::create(parsed.ctx, formatted, true);
-	defer lexer::free(parsed.ctx, after_lexer);
-	lexer::tokenize(after_lexer);
+	Lexer after_lexer;
+	after_lexer.init(parsed.ctx, formatted, true);
+	defer after_lexer.free();
+	lexer::tokenize(&after_lexer);
 	Token[] before = parsed.tokens();
 	Token[] after = after_lexer.tokens.array_view();
 	if (before.len != after.len) return CODE_CHANGED~;

@@ -629,7 +629,6 @@ fn bool LspProject.checks_alone(&self, String path)
 {
 	SourceFile*? sf = self.workspace.get_source_file_by_path(path);
 	if (catch sf) return false;
-	if (!sf.lexer) return false;
 	foreach (token : sf.lexer.tokens)
 	{
 		switch (token.kind)

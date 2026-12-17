@@ -499,7 +499,7 @@ fn ChildVisitResult tag_syntax(Node* node, Node* parent, void* data) @local
 fn TokenSyntax token_syntax(Allocator allocator, SourceFile* sf, Token[] tokens)
 {
 	sz code_len = sf.lexer.tokens.len();
-	SyntaxTagger tagger = { sf.lexer, new_syntax(tmem, 0, code_len), {} };
+	SyntaxTagger tagger = { &sf.lexer, new_syntax(tmem, 0, code_len), {} };
 	tagger.chain_roots.tinit();
 	foreach (stmt : sf.ast.statements)
 	{
@@ -522,7 +522,7 @@ fn TokenSyntax token_syntax(Allocator allocator, SourceFile* sf, Token[] tokens)
 *>
 fn TokenSyntax node_syntax(Allocator allocator, SourceFile* sf, Node* node, sz first, sz last)
 {
-	SyntaxTagger tagger = { sf.lexer, new_syntax(allocator, first, last - first + 1), {} };
+	SyntaxTagger tagger = { &sf.lexer, new_syntax(allocator, first, last - first + 1), {} };
 	tagger.chain_roots.tinit();
 	cursor::visit(node, null, { .on_enter = &tag_syntax }, &tagger);
 	tag_concatenations(&tagger, first, last);

@@ -151,7 +151,6 @@ fn String node_text(AnalyzerContext* ctx, Node* node)
 	if (node.flags.is_synthetic) return cursor::spelling(node);
 	SourceFile*? sf = source_file::file_of(ctx, node);
 	if (catch sf) return cursor::spelling(node);
-	if (!sf.lexer) return cursor::spelling(node);
 	Token[] tokens = sf.lexer.tokens.array_view();
 	sz first = sf.lexer.first_token_at(node.range.start);
 	if (first >= tokens.len) return cursor::spelling(node);
@@ -169,7 +168,6 @@ fn String text(AnalyzerContext* ctx, Node* decl, bool single_line = false)
 {
 	SourceFile*? sf = source_file::file_of(ctx, decl);
 	if (catch sf) return "";
-	if (!sf.lexer) return "";
 	Token[] tokens = sf.lexer.tokens.array_view();
 
 	Location start = decl.range.start;

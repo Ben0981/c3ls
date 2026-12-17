@@ -23,12 +23,11 @@ fn SourceFile* create(AnalyzerContext* context, String buffer, String path, Allo
 	context.files.set(path, source_file);
 	context.current_source_file = source_file;
 
-	Lexer* lexer = lexer::create(context, source_file.content);
-	lexer::tokenize(lexer);
-	source_file.lexer = lexer;
+	source_file.lexer.init(context, source_file.content);
+	lexer::tokenize(&source_file.lexer);
 
 	source_file.identifiers.init(&source_file.arena);
-	foreach (tok : lexer.tokens)
+	foreach (tok : source_file.lexer.tokens)
 	{
 		if (tok.kind.is_identifier()) source_file.identifiers.add(tok.value());
 	}
@@ -127,7 +126,7 @@ fn void free(AnalyzerContext* context, SourceFile* sf)
 	(void)context.files.remove(sf.path);
 	context.files_by_id.remove_first_item(sf);
 	if (borrowed) return;
-	if (sf.lexer) lexer::free(context, sf.lexer);
+	sf.lexer.free();
 	sf.ast.idents.free();
 	sf.arena.free();
 	alloc::free(context.allocator, sf);

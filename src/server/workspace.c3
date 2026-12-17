@@ -136,19 +136,16 @@ fn List{SymbolEntry} LspWorkspace.find_symbol_by_name(&self, String name, Source
 
 	if (!self.ctx || name.len == 0) return results;
 
-	if (self.ctx.registry)
+	self.ctx.modules.@each(; mod_name, mod)
 	{
-		self.ctx.modules.@each(; mod_name, mod)
+		if (!sf || query::is_module_visible_at(self.ctx, sf, loc, mod_name))
 		{
-			if (!sf || query::is_module_visible_at(self.ctx, sf, loc, mod_name))
-			{
-				String qname = string::tformat("%s::%s", mod_name, name);
-				self.@add_accessible(&results, self.ctx.registry.functions, qname, mod_name, sf, loc);
-				self.@add_accessible(&results, self.ctx.registry.types, qname, mod_name, sf, loc);
-				self.@add_accessible(&results, self.ctx.registry.macros, qname, mod_name, sf, loc);
-			}
-		};
-	}
+			String qname = string::tformat("%s::%s", mod_name, name);
+			self.@add_accessible(&results, self.ctx.registry.functions, qname, mod_name, sf, loc);
+			self.@add_accessible(&results, self.ctx.registry.types, qname, mod_name, sf, loc);
+			self.@add_accessible(&results, self.ctx.registry.macros, qname, mod_name, sf, loc);
+		}
+	};
 
 	self.ctx.modules.@each(; mod_name, mod)
 	{
@@ -446,7 +443,7 @@ fn void LspWorkspace.parse_c3c_lsp_output(&self, String output, String root_path
 			range.start.character = (uint)core::utf16_units(line_text[:min((sz)c_0, line_text.len)]);
 			range.end.character = (uint)core::utf16_units(line_text[:min((sz)c_0 + (span_len ?: 1), line_text.len)]);
 			// Without a length, as from a c3c without `--lsp2`, the range is the token where the error starts.
-			if (!span_len && sf.lexer)
+			if (!span_len)
 			{
 				sz i = sf.lexer.token_at({ .line = (int)l_0, .column = (int)range.start.character });
 				if (i >= 0) range = analysis::to_lsp_range(sf.lexer.tokens[i].range());
