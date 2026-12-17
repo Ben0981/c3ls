@@ -28,7 +28,7 @@ fn SourceFile* create(AnalyzerContext* context, String buffer, String path, Allo
 	source_file.identifiers.init(&source_file.arena);
 	foreach (tok : lexer.tokens)
 	{
-		if (tok.kind.is_identifier()) source_file.identifiers.add(tok.value);
+		if (tok.kind.is_identifier()) source_file.identifiers.add(tok.value());
 	}
 
 	source_file.ast.allocator = &source_file.arena;

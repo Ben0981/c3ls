@@ -10,7 +10,7 @@ fn Node* parse_asm_block_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
 	ParseFlags flags = scope.flags;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	diagnostics::log_debug("parse_macro");
 	AsmBlockStmt* node = ctx.ast.alloc_node(AsmBlockStmt, start);
@@ -52,21 +52,21 @@ fn void parse_asm_attributes(ParseContext* ctx, bool before_block) @local
 	while (ctx.is(AT_IDENT))
 	{
 		Token t = ctx.current;
-		switch (AttributeKind::lookup_field(str, t.value) ?? AttributeKind.NONE)
+		switch (AttributeKind::lookup_field(str, t.value()) ?? AttributeKind.NONE)
 		{
 			case PURE:
-				if (pure) diagnostics::error(ctx.context, t.range, "'@pure' should only appear once.");
+				if (pure) diagnostics::error(ctx.context, t.range(), "'@pure' should only appear once.");
 				pure = true;
 			case ALIGN:
-				if (aligned) diagnostics::error(ctx.context, t.range, "'@align' should only appear once.");
+				if (aligned) diagnostics::error(ctx.context, t.range(), "'@align' should only appear once.");
 				aligned = true;
 			default:
-				diagnostics::error(ctx.context, t.range, "Only '@pure' and '@align' attributes are allowed.");
+				diagnostics::error(ctx.context, t.range(), "Only '@pure' and '@align' attributes are allowed.");
 		}
 		advance(ctx);
 		if (before_block && !ctx.is(AT_IDENT) && !ctx.is(LBRACE))
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Expected '{' after the attribute.");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected '{' after the attribute.");
 		}
 	}
 }

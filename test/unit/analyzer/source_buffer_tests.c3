@@ -16,9 +16,9 @@ fn void tokens_point_into_source_file_content() @test
 	foreach (tok : sf.lexer.tokens)
 	{
 		if (!tok.kind.is_identifier()) continue;
-		assert(tok.value.ptr >= sf.content.ptr && tok.value.ptr + tok.value.len <= sf.content.ptr + sf.content.len, "%s", tok.value);
+		assert(tok.value().ptr >= sf.content.ptr && tok.value().ptr + tok.value().len <= sf.content.ptr + sf.content.len, "%s", tok.value());
 	}
-	assert(sf.lexer.tokens[1].value == "app");
+	assert(sf.lexer.tokens[1].value() == "app");
 }
 
 fn void file_of_skips_file_without_nodes() @test

@@ -34,18 +34,18 @@ fn String? expand_macro(AnalyzerContext* ctx, SourceFile* sf, CallExpr* call, Ma
 	DString out;
 	out.tinit();
 	sz previous_end = offsets.at(body.range.start);
-	for (sz i = mf.lexer.first_token_at(body.range.start); i < tokens.len && tokens[i].range.start.before(body.range.end); i++)
+	for (sz i = mf.lexer.first_token_at(body.range.start); i < tokens.len && tokens[i].start.before(body.range.end); i++)
 	{
 		Token token = tokens[i];
-		sz start = offsets.at(token.range.start);
+		sz start = offsets.at(token.start);
 		out.append(mf.content[previous_end:start - previous_end]);
-		previous_end = offsets.at(token.range.end);
+		previous_end = offsets.at(token.end());
 		String text = mf.content[start:previous_end - start];
 		if (body_name.len && text == body_name && i + 1 < tokens.len && tokens[i + 1].kind == LPAREN)
 		{
 			i = min(formatting::matching_close(tokens, i + 1), tokens.len - 1);
 			if (i + 1 < tokens.len && tokens[i + 1].kind == EOS) i++;
-			previous_end = offsets.at(tokens[i].range.end);
+			previous_end = offsets.at(tokens[i].end());
 			out.append(block);
 			continue;
 		}

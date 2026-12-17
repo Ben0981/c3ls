@@ -664,7 +664,7 @@ fn void provide_contract_tags(Context* ctx, List{CompletionItem}* items) @local
 	}
 	// A member, enum value or fault: the contract is inside its declaration.
 	bool element;
-	if (try top = query::enclosing_top_level(ctx.sf, ctx.loc) && top.range.start.before(tokens[start].range.start))
+	if (try top = query::enclosing_top_level(ctx.sf, ctx.loc) && top.range.start.before(tokens[start].start))
 	{
 		element = top.kind == STRUCT_DECL || top.kind == ENUM_DECL || top.kind == FAULTDEF_DECL;
 	}
@@ -948,7 +948,7 @@ fn void provide_named_args(Context* ctx, List{CompletionItem}* items)
 				{
 					if (i > arg_first + 1 && tokens[arg_first].kind.is_identifier() && tokens[arg_first + 1].kind == COLON)
 					{
-						used_names.push(tokens[arg_first].value.strip_prefix("#").strip_prefix("$"));
+						used_names.push(tokens[arg_first].value().strip_prefix("#").strip_prefix("$"));
 					}
 					else
 					{
@@ -1754,7 +1754,7 @@ fn void collect_already_set_fields(SourceFile* sf, sz offset, HashSet{String}* o
 				if (nested != 0 || i + 1 >= end || !tokens[i + 1].kind.is_identifier()) break;
 				// `.a.b` sets a member of `a`, not a field of this type.
 				if (i + 2 < tokens.len && tokens[i + 2].kind == DOT) break;
-				out_set.add(tokens[i + 1].value);
+				out_set.add(tokens[i + 1].value());
 			default:
 				break;
 		}
@@ -2338,7 +2338,7 @@ fn bool detect_attribute_context(Context* ctx, Location loc, AttributeTargetKind
 	if (docs >= 0 && tokens[docs].kind == DOCS_START)
 	{
 		Token prev = tokens[at - 1];
-		if (prev.kind == DOCS_START || prev.kind == DOCS_TEXT || prev.range.end.line < tokens[at].range.start.line)
+		if (prev.kind == DOCS_START || prev.kind == DOCS_TEXT || prev.end().line < tokens[at].start.line)
 		{
 			*out_target = CONTRACT;
 			return true;
@@ -2362,7 +2362,7 @@ fn bool is_generic_args(Token[] tokens, sz open) @local
 	if (before != TYPE_IDENT && before != IDENT) return false;
 	if (open == 1) return true;
 	Token head = tokens[open - 2];
-	return head.kind != COLON && !constants::is_type_decl_keyword(head.value);
+	return head.kind != COLON && !constants::is_type_decl_keyword(head.value());
 }
 
 <*
@@ -2426,7 +2426,7 @@ fn AttributeTargetKind attribute_target(Context* ctx, Location loc, Token[] toke
 				break LOOP;
 			case COLON:
 				// The base type of `enum Ex : int` continues the declaration.
-				if (i >= 2 && tokens[i - 1].kind == TYPE_IDENT && constants::is_type_decl_keyword(tokens[i - 2].value)) break;
+				if (i >= 2 && tokens[i - 1].kind == TYPE_IDENT && constants::is_type_decl_keyword(tokens[i - 2].value())) break;
 				head = i + 1;
 				break LOOP;
 			case EQ:
@@ -2440,13 +2440,13 @@ fn AttributeTargetKind attribute_target(Context* ctx, Location loc, Token[] toke
 				break LOOP;
 			default:
 				// These start a statement even when the one before lacks its `;`; `fn` also starts lambdas.
-				if (t.kind == FN || !(Keyword::lookup_field(name, t.value).flags.is_top_level ?? false)) break;
+				if (t.kind == FN || !(Keyword::lookup_field(name, t.value()).flags.is_top_level ?? false)) break;
 				head = i;
 				break LOOP;
 		}
 	}
 	if (head < at && tokens[head].kind == EXTERN) head++;
-	String head_word = head < at ? tokens[head].value : "";
+	String head_word = head < at ? tokens[head].value() : "";
 	if (open < 0 && head_word == "attrdef") return ATTRDEF;
 	if (at == 0) return NONE;
 
@@ -2480,7 +2480,7 @@ fn AttributeTargetKind attribute_target(Context* ctx, Location loc, Token[] toke
 			{
 				Token len = tokens[lvec + 1];
 				if (len.kind == ASTERISK) return NONE;
-				if (try n = len.value.to_long() && (n <= 0 || (n & (n - 1)) != 0)) return NONE;
+				if (try n = len.value().to_long() && (n <= 0 || (n & (n - 1)) != 0)) return NONE;
 			}
 			return VECTOR_TYPE;
 		case RPAREN:
@@ -2521,7 +2521,7 @@ fn AttributeTargetKind attribute_target(Context* ctx, Location loc, Token[] toke
 	}
 	if (decl_target != NONE) return decl_target;
 	// A guess from `Type name`, which incomplete lines without `;` would fake across lines.
-	if (!is_name || prev.range.end.line != tokens[at].range.start.line) return NONE;
+	if (!is_name || prev.end().line != tokens[at].start.line) return NONE;
 
 	if (loc.line >= 0)
 	{
@@ -2577,10 +2577,10 @@ fn String[] assignment_words(SourceFile* sf, sz offset) @local
 	if (eq == 0) return {};
 	eq--;
 
-	int line = tokens[eq].range.start.line;
+	int line = tokens[eq].start.line;
 	sz first = eq;
 	int depth = 0;
-	while LOOP: (first > 0 && tokens[first - 1].range.start.line == line)
+	while LOOP: (first > 0 && tokens[first - 1].start.line == line)
 	{
 		switch (tokens[first - 1].kind)
 		{
@@ -2608,9 +2608,9 @@ fn String[] assignment_words(SourceFile* sf, sz offset) @local
 	{
 		sz start = utils::token_offset(sf.content, tokens[i]);
 		sz j = i + 1;
-		while (j < eq && utils::token_offset(sf.content, tokens[j]) == utils::token_offset(sf.content, tokens[j - 1]) + tokens[j - 1].value.len) j++;
+		while (j < eq && utils::token_offset(sf.content, tokens[j]) == utils::token_offset(sf.content, tokens[j - 1]) + tokens[j - 1].value().len) j++;
 		Token last = tokens[j - 1];
-		words.push(sf.content[start : utils::token_offset(sf.content, last) + last.value.len - start]);
+		words.push(sf.content[start : utils::token_offset(sf.content, last) + last.value().len - start]);
 		i = j;
 	}
 	return words.array_view();
@@ -2993,7 +2993,7 @@ fn bool in_literal(SourceFile* sf, sz offset) @local
 	sz count = utils::tokens_before(sf, offset);
 	if (count == 0) return false;
 	Token token = sf.lexer.tokens[count - 1];
-	sz end = utils::token_offset(sf.content, token) + token.value.len;
+	sz end = utils::token_offset(sf.content, token) + token.value().len;
 	switch (token.kind)
 	{
 		case STRING_LITERAL:
@@ -3002,7 +3002,7 @@ fn bool in_literal(SourceFile* sf, sz offset) @local
 			return offset < end;
 		case ERROR:
 			// An unterminated literal is still being typed at its end.
-			return token.value.len > 0 && (token.value[0] == '"' || token.value[0] == '\'' || token.value[0] == '`') && offset <= end;
+			return token.value().len > 0 && (token.value()[0] == '"' || token.value()[0] == '\'' || token.value()[0] == '`') && offset <= end;
 		default:
 			return false;
 	}
@@ -3070,7 +3070,7 @@ fn bool in_feature_list(Context* ctx) @local
 				if (depth-- > 0) continue;
 				if (i < 2) return false;
 				Token before = tokens[i - 2];
-				return before.kind == CT_FEATURE || (before.kind == AT_IDENT && (AttributeKind::lookup_field(str, before.value) ?? AttributeKind.NONE) == FEAT);
+				return before.kind == CT_FEATURE || (before.kind == AT_IDENT && (AttributeKind::lookup_field(str, before.value()) ?? AttributeKind.NONE) == FEAT);
 			case EQ:
 				return depth == 0 && i >= 3 && tokens[i - 2].kind == CONST_IDENT && tokens[i - 3].kind == CT_FEATDEF;
 			default:
@@ -3171,7 +3171,7 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 	{
 		Token last = sf.lexer.tokens[before - 1];
 		bool is_number = last.kind.is_int_literal() || last.kind.is_float_literal();
-		if (is_number && utils::token_offset(sf.content, last) + last.value.len >= ctx.offset) return items.array_view();
+		if (is_number && utils::token_offset(sf.content, last) + last.value().len >= ctx.offset) return items.array_view();
 	}
 
 	// After `$$` only the compiler's builtins fit.
@@ -3272,7 +3272,7 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 	{
 		provide_module_paths(&ctx, &items, sf, offset);
 	}
-	else if ((jump == IDENT || jump == CONST_IDENT || jump == CT_IDENT) && sf.lexer.tokens[word_start - 1].range.end.line == loc.line)
+	else if ((jump == IDENT || jump == CONST_IDENT || jump == CT_IDENT) && sf.lexer.tokens[word_start - 1].end().line == loc.line)
 	{
 		// No identifier follows an identifier on its line; a declared name takes only attributes.
 		return items.array_view();

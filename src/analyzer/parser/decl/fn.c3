@@ -32,13 +32,13 @@ fn Node* parse_fn_decl(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
 	ParseFlags flags = scope.flags;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 
 	advance(ctx);  // Consume 'fn'
 	diagnostics::log_debug("parse_fn");
 
 	FnDecl* node = scope.ctx.ast.alloc_node(FnDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (!parse_fn_name_and_type(scope, node))
 	{
@@ -91,11 +91,11 @@ fn bool parse_fn_name_and_type(ContextScope scope, FnDecl* func) @local
 		case true:
 			if (flags.is_interface)
 			{
-				diagnostics::error(ctx.context, ctx.current.range, "Interfaces cannot be methods");
+				diagnostics::error(ctx.context, ctx.current.range(), "Interfaces cannot be methods");
 				return false;
 			}
 
-			diagnostics::log_debug("parse_fn - set associated: %s", ctx.current.value);
+			diagnostics::log_debug("parse_fn - set associated: %s", ctx.current.value());
 
 			Node* associated_type = parse_type_expr(scope);
 			if (!associated_type) return false;
@@ -119,7 +119,7 @@ fn bool parse_fn_body(ContextScope scope, FnDecl* func)
 {
 	ParseContext* ctx = scope.ctx;
 	ParseFlags flags = scope.flags;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 
 	switch (ctx.current.kind)
 	{
@@ -156,15 +156,15 @@ fn bool parse_fn_body(ContextScope scope, FnDecl* func)
 			func.body.set(body);
 			if (body) func.range.end = body.range.end;
 		case EOS:
-			func.range.end = ctx.current.range.end;
+			func.range.end = ctx.current.end();
 			advance(ctx);
 		default:
 			if (is_token_start_of_decl(ctx.current.kind))
 			{
-				diagnostics::error(ctx.context, ctx.current.range, "Expected function body or ';'");
+				diagnostics::error(ctx.context, ctx.current.range(), "Expected function body or ';'");
 				return false;
 			}
-			func.range.end = ctx.current.range.end;
+			func.range.end = ctx.current.end();
 			expect(ctx, func, EOS);
 	}
 

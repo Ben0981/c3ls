@@ -72,9 +72,9 @@ fn void collect_comment_folds(Lexer* lexer, Folds* folds)
 		switch (tok.kind)
 		{
 			case DOCS_START:
-				docs_start = tok.range.start.line;
+				docs_start = tok.start.line;
 			case DOCS_END:
-				if (docs_start >= 0 && tok.range.end.line > docs_start) folds.add((uint)docs_start, (uint)tok.range.end.line, "comment");
+				if (docs_start >= 0 && tok.end().line > docs_start) folds.add((uint)docs_start, (uint)tok.end().line, "comment");
 				docs_start = -1;
 			default:
 				break;

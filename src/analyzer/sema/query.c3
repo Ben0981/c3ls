@@ -2691,7 +2691,7 @@ fn void operator_overloads_at(AnalyzerContext* context, SourceFile* sf, Location
 	if (!sf || !sf.lexer) return;
 	sz token = sf.lexer.token_at(loc);
 	if (token < 0) return;
-	Location at = sf.lexer.tokens[token].range.start;
+	Location at = sf.lexer.tokens[token].start;
 	Node*? at_node = node_at(sf, loc);
 	if (catch at_node) return;
 	List{Node*} stack = ancestors_of(sf, at_node);

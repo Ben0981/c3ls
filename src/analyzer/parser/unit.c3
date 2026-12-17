@@ -15,7 +15,7 @@ fn NodeArray parse_parameter_list(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
 	ParseFlags flags = scope.flags;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 
 	List{Node*} temp_params; temp_params.init(tmem, 4);
 
@@ -44,14 +44,14 @@ fn NodeArray parse_parameter_list(ContextScope scope) => @pool()
 					break;
 				}
 
-				Range param_start = ctx.current.range;
+				Range param_start = ctx.current.range();
 
 				Node* param = parse_param_decl(scope);
 				temp_params.push(param);
 
-				if (ctx.current.range == param_start)
+				if (ctx.current.range() == param_start)
 				{
-					diagnostics::error(ctx.context, ctx.current.range, "Invalid parameter declaration");
+					diagnostics::error(ctx.context, ctx.current.range(), "Invalid parameter declaration");
 					skip_until(ctx, { COMMA, RPAREN, LBRACE, EOS });
 					break;
 				}
@@ -103,13 +103,13 @@ fn void parse_macro_params(ContextScope scope, Node* macro_node)
 		Token at_tok = ctx.current;
 		expect(ctx, mac, AT_IDENT);
 
-		BodyParamDecl* body_param_node = ctx.ast.alloc_node(BodyParamDecl, at_tok.range);
+		BodyParamDecl* body_param_node = ctx.ast.alloc_node(BodyParamDecl, at_tok.range());
 		if (at_tok.kind == AT_IDENT) body_param_node.name.set(ctx.ident(at_tok));
 
 		if (ctx.is(LPAREN))
 		{
 			body_param_node.params = parse_parameter_list(scope);
-			body_param_node.range.end = ctx.peek(-1).range.end;
+			body_param_node.range.end = ctx.peek(-1).end();
 		}
 
 		mac.body_params.set(body_param_node);
@@ -138,7 +138,7 @@ fn NodeArray parse_generics_list(ContextScope scope)
 
 	if (!consume(ctx, RBRACE))
 	{
-		diagnostics::error(ctx.context, ctx.current.range, "Expected closing '}' after generic parameter list");
+		diagnostics::error(ctx.context, ctx.current.range(), "Expected closing '}' after generic parameter list");
 	}
 
 	return alloc::clone_slice(ctx.allocator, params.array_view());
@@ -147,14 +147,14 @@ fn NodeArray parse_generics_list(ContextScope scope)
 fn Node* parse_contract_param(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	ContractParam* node = ctx.ast.alloc_node(ContractParam, ctx.current.range);
-	defer node.range.end = ctx.peek(-1).range.end;
+	ContractParam* node = ctx.ast.alloc_node(ContractParam, ctx.current.range());
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (consume(ctx, LBRACKET))
 	{
 		node.by_ref = consume(ctx, AMP);
 
-		String modifier_name = ctx.current.value;
+		String modifier_name = ctx.current.value();
 		switch (modifier_name)
 		{
 			case "in":
@@ -170,7 +170,7 @@ fn Node* parse_contract_param(ContextScope scope)
 			case "init":
 				node.modifier = INIT;
 			default:
-				diagnostics::error(ctx.context, ctx.current.range, "Expected 'in', 'out', 'inout', 'own', 'drop', or 'init'");
+				diagnostics::error(ctx.context, ctx.current.range(), "Expected 'in', 'out', 'inout', 'own', 'drop', or 'init'");
 				node.flags.has_error = true;
 		}
 
@@ -194,7 +194,7 @@ fn Node* parse_contract_param(ContextScope scope)
 		case ELLIPSIS:
 			break;
 		default:
-			diagnostics::error(ctx.context, ctx.current.range, "Expected parameter name or type");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected parameter name or type");
 			node.flags.has_error = true;
 			break;
 	}
@@ -214,7 +214,7 @@ fn Node* parse_contract_param(ContextScope scope)
 		}
 		else
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Expected string description after ':'");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected string description after ':'");
 			node.flags.has_error = true;
 		}
 	}
@@ -243,10 +243,10 @@ fn NodeArray parse_arg_list(ContextScope scope) => @pool()
 	{
 		int pos_before = ctx.pos;
 		Node* expr = null;
-		Range start_pos = ctx.current.range;
+		Range start_pos = ctx.current.range();
 		if (ctx.is(RPAREN)) break;
 
-		diagnostics::log_debug("parse arg - %s", ctx.current.value);
+		diagnostics::log_debug("parse arg - %s", ctx.current.value());
 
 		if (ctx.is(ELLIPSIS) && ctx.peek(1).kind == CT_VAARG)
 		{
@@ -258,7 +258,7 @@ fn NodeArray parse_arg_list(ContextScope scope) => @pool()
 			named.name = ctx.ident(ctx.current);
 			advance(ctx, 2);
 			named.value = parse_expr(scope.with_only_flags({ .type_as_expression }));
-			named.range.end = ctx.peek(-1).range.end;
+			named.range.end = ctx.peek(-1).end();
 			expr = named;
 		}
 		else
@@ -277,17 +277,17 @@ fn NodeArray parse_arg_list(ContextScope scope) => @pool()
 
 				eval_named.name = inner;
 				eval_named.value = parse_expr(scope);
-				eval_named.range.end = ctx.peek(-1).range.end;
+				eval_named.range.end = ctx.peek(-1).end();
 			}
 		}
 
-		diagnostics::log_debug("parse arg AFTER - %s", ctx.current.value);
+		diagnostics::log_debug("parse arg AFTER - %s", ctx.current.value());
 
 		args.push(expr);
 
 		if (ctx.pos == pos_before)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Unexpected '%s' in the argument list.", ctx.current.value);
+			diagnostics::error(ctx.context, ctx.current.range(), "Unexpected '%s' in the argument list.", ctx.current.value());
 			advance(ctx);
 		}
 
@@ -305,14 +305,14 @@ fn NodeArray parse_arg_list(ContextScope scope) => @pool()
 fn Node* parse_short_body(ContextScope scope, bool is_regular)
 {
 	ParseContext* ctx = scope.ctx;
-	Range pos = ctx.current.range;
+	Range pos = ctx.current.range();
 
 	Node* expr = parse_expr(scope);
 	Node* stmt = null;
 
 	Range full_range = {
 		.start = pos.start,
-		.end = expr ? expr.range.end : ctx.peek(-1).range.end
+		.end = expr ? expr.range.end : ctx.peek(-1).end()
 	};
 
 	bool is_macro_call = expr.kind == CALL_EXPR && @ok(expr.as(CallExpr).macro_body_expr.get());
@@ -377,7 +377,7 @@ fn NodeArray parse_interface_type_list(ContextScope scope) => @pool()
 		}
 		else
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Expected valid interface type");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected valid interface type");
 			skip_until(ctx, { COMMA, RPAREN });
 		}
 
@@ -385,7 +385,7 @@ fn NodeArray parse_interface_type_list(ContextScope scope) => @pool()
 		{
 			if (ctx.is(RPAREN))
 			{
-				diagnostics::error(ctx.context, ctx.current.range, "Unexpected trailing comma in interface list");
+				diagnostics::error(ctx.context, ctx.current.range(), "Unexpected trailing comma in interface list");
 				break;
 			}
 		}

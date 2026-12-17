@@ -9,7 +9,7 @@ fn Node* parse_stmt(ContextScope scope)
 	ParseContext* ctx = scope.ctx;
 	Token t = ctx.current;
 
-	diagnostics::log_debug("parse_stmt: current = %s (%s)", t.value, t.kind.description);
+	diagnostics::log_debug("parse_stmt: current = %s (%s)", t.value(), t.kind.description);
 
 	if (is_type(ctx))
 	{
@@ -57,8 +57,8 @@ fn Node* parse_stmt(ContextScope scope)
 		case CT_ECHO:
 			return parse_ct_echo_stmt(scope);
 		case CT_FEATDEF:
-			diagnostics::error(ctx.context, ctx.current.range, "$featdef is only valid at the top level.");
-			Node* misplaced = ctx.ast.error(ctx.current.range);
+			diagnostics::error(ctx.context, ctx.current.range(), "$featdef is only valid at the top level.");
+			Node* misplaced = ctx.ast.error(ctx.current.range());
 			advance(ctx);
 			skip_until(ctx, { EOS, RBRACE });
 			consume(ctx, EOS);
@@ -75,21 +75,21 @@ fn Node* parse_stmt(ContextScope scope)
 			{
 				.is_const,.is_local
 			}
-			), null), t.range.start);
+			), null), t.start);
 		case STATIC:
 			advance(ctx);
 			return starting_at(parse_var_decl(scope.with_flags(
 			{
 				.is_static,.is_local
 			}
-			), null), t.range.start);
+			), null), t.start);
 		case TLOCAL:
 			advance(ctx);
 			return starting_at(parse_var_decl(scope.with_flags(
 			{
 				.is_tlocal,.is_local
 			}
-			), null), t.range.start);
+			), null), t.start);
 		case ASSERT:
 			return parse_assert_stmt(scope);
 		case CT_EXPAND:
@@ -98,13 +98,13 @@ fn Node* parse_stmt(ContextScope scope)
 			return parse_asm_block_stmt(scope);
 		case EOS:
 			advance(ctx);
-			return (Node*)ctx.ast.alloc_node(NopStmt, t.range);
+			return (Node*)ctx.ast.alloc_node(NopStmt, t.range());
 		default:
 			if (starts_expression_statement(t.kind)) return parse_decl_or_expr_stmt(scope);
 	}
 
-	diagnostics::error(ctx.context, t.range, "Unexpected '%s' found when expecting a statement.", t.value);
-	Node* error = ctx.ast.error(t.range);
+	diagnostics::error(ctx.context, t.range(), "Unexpected '%s' found when expecting a statement.", t.value());
+	Node* error = ctx.ast.error(t.range());
 	synchronize(ctx, STATEMENT);
 	return error;
 }
@@ -116,7 +116,7 @@ fn Node* parse_decl_or_expr_stmt(ContextScope scope)
 
 	Node* expr = parse_expr(scope);
 
-	Range start = t.range;
+	Range start = t.range();
 	if (expr.kind == TYPE_EXPR)
 	{
 		Node* decl = parse_var_decl(scope.with_flags(
@@ -131,7 +131,7 @@ fn Node* parse_decl_or_expr_stmt(ContextScope scope)
 
 	ExprStmt* node = ctx.ast.alloc_node(ExprStmt, start);
 	node.expr_stmt = expr;
-	node.range.end = ctx.current.range.end;
+	node.range.end = ctx.current.end();
 
 	if (!consume(ctx, EOS))
 	{
@@ -174,8 +174,8 @@ fn Node* parse_decl_stmt(ContextScope scope)
 fn Node* parse_compound_stmt(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	CompoundStmt* node = ctx.ast.alloc_node(CompoundStmt, ctx.current.range);
-	defer node.range.end = ctx.peek(-1).range.end;
+	CompoundStmt* node = ctx.ast.alloc_node(CompoundStmt, ctx.current.range());
+	defer node.range.end = ctx.peek(-1).end();
 	advance(ctx);
 
 	List{Node*} temp_stmts;
@@ -193,7 +193,7 @@ fn Node* parse_compound_stmt(ContextScope scope) => @pool()
 		Node* stmt = parse_stmt(stmt_scope);
 		if (ctx.pos == start_pos)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Unexpected token in block");
+			diagnostics::error(ctx.context, ctx.current.range(), "Unexpected token in block");
 			node.flags.has_error = true;
 			advance(ctx);
 			continue;
@@ -230,7 +230,7 @@ fn bool parse_switch_body(ContextScope scope, List{Node*} * cases)
 			case NEXTCASE:
 				break;
 			default:
-				diagnostics::error(ctx.context, ctx.current.range, "Expected 'case', 'nextcase', or 'default' inside switch body");
+				diagnostics::error(ctx.context, ctx.current.range(), "Expected 'case', 'nextcase', or 'default' inside switch body");
 				skip_until(ctx, { CASE, DEFAULT, NEXTCASE, RBRACE });
 				if (ctx.is(RBRACE) || ctx.eof() || is_token_start_of_decl(ctx.current.kind)) return true;
 		}
@@ -265,18 +265,18 @@ fn Node* parse_case_stmts(ContextScope scope, int row) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
 	ParseFlags flags = scope.flags;
-	CompoundStmt* compound_node = ctx.ast.alloc_node(CompoundStmt, ctx.current.range);
-	defer compound_node.range.end = ctx.peek(-1).range.end;
+	CompoundStmt* compound_node = ctx.ast.alloc_node(CompoundStmt, ctx.current.range());
+	defer compound_node.range.end = ctx.peek(-1).end();
 
 	if (!flags.is_comptime && token_type_ends_case(ctx.current.kind))
 	{
-		Location next_loc = ctx.current.range.start;
+		Location next_loc = ctx.current.start;
 
 		if (next_loc.line > row + 1 && ctx.current.kind != RBRACE)
 		{
 			diagnostics::error(
 			ctx.context,
-			ctx.current.range,
+			ctx.current.range(),
 			"Fallthrough cases with empty rows/comments need explicit 'break'/'nextcase' or remove spacing."
 			);
 			compound_node.flags.has_error = true;
@@ -293,7 +293,7 @@ fn Node* parse_case_stmts(ContextScope scope, int row) => @pool()
 
 		if (ctx.pos == start_index)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Unexpected token in case body; skipping to next case boundary");
+			diagnostics::error(ctx.context, ctx.current.range(), "Unexpected token in case body; skipping to next case boundary");
 			compound_node.flags.has_error = true;
 			skip_until(ctx, { CASE, DEFAULT, NEXTCASE, RBRACE, CT_CASE, CT_DEFAULT, CT_ENDSWITCH });
 			if (ctx.pos == start_index)
@@ -320,16 +320,16 @@ fn Node* parse_case_stmt(ContextScope scope) => @pool()
 	ParseContext* ctx = scope.ctx;
 	ParseFlags flags = scope.flags;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	TokenKind expected = flags.is_comptime ? CT_CASE : CASE;
 	if (!ctx.is(expected))
 	{
-		return (Node*)ctx.ast.error(ctx.current.range);
+		return (Node*)ctx.ast.error(ctx.current.range());
 	}
 	advance(ctx);
 
 	CaseStmt* node = ctx.ast.alloc_node(CaseStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	node.expr = parse_expr(scope);
 	if (consume(ctx, DOTDOT))
@@ -337,7 +337,7 @@ fn Node* parse_case_stmt(ContextScope scope) => @pool()
 		node.to_expr.set(parse_expr(scope));
 	}
 
-	int colon_line = ctx.current.range.start.line;
+	int colon_line = ctx.current.start.line;
 	if (!consume(ctx, COLON))
 	{
 		diagnostics::error(ctx.context, ctx.missing_token_range(), "Expected ':' after case expression");
@@ -359,16 +359,16 @@ fn Node* parse_default_stmt(ContextScope scope)
 	ParseContext* ctx = scope.ctx;
 	ParseFlags flags = scope.flags;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	TokenKind expected = flags.is_comptime ? CT_DEFAULT : DEFAULT;
 	if (!ctx.is(expected))
 	{
-		return (Node*)ctx.ast.error(ctx.current.range);
+		return (Node*)ctx.ast.error(ctx.current.range());
 	}
 	advance(ctx);
 
 	DefaultStmt* node = ctx.ast.alloc_node(DefaultStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (!consume(ctx, COLON))
 	{
@@ -390,11 +390,11 @@ fn Node* parse_nextcase_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 
 	NextcaseStmt* node = ctx.ast.alloc_node(NextcaseStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (consume(ctx, EOS))
 	{
@@ -422,12 +422,12 @@ fn Node* parse_continue_break_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	bool is_continue = consume(ctx, CONTINUE);
 	if (!is_continue) consume(ctx, BREAK);
 
 	ContinueBreakStmt* node = ctx.ast.alloc_node(ContinueBreakStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	node.is_continue = is_continue;
 
@@ -439,7 +439,7 @@ fn Node* parse_continue_break_stmt(ContextScope scope)
 
 	if (!consume(ctx, EOS))
 	{
-		diagnostics::error(ctx.context, ctx.current.range,
+		diagnostics::error(ctx.context, ctx.current.range(),
 		"Expected ';' after '%s' statement", is_continue ? "continue" : "break");
 
 		node.flags.has_error = true;
@@ -451,11 +451,11 @@ fn Node* parse_continue_break_stmt(ContextScope scope)
 fn Node* parse_switch_stmt(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 
 	SwitchStmt* node = ctx.ast.alloc_node(SwitchStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	parse_label(ctx, (Node*)node, &node.label);
 
@@ -499,11 +499,11 @@ fn Node* parse_return_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 
 	ReturnStmt* node = ctx.ast.alloc_node(ReturnStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (!ctx.is(EOS))
 	{
@@ -523,11 +523,11 @@ fn Node* parse_ct_switch_stmt(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 
 	CtSwitchStmt* node = ctx.ast.alloc_node(CtSwitchStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (!ctx.is(COLON))
 	{
@@ -553,7 +553,7 @@ fn Node* parse_ct_switch_stmt(ContextScope scope) => @pool()
 				break;
 			default:
 				{
-					diagnostics::error(ctx.context, ctx.current.range, "Expected '$case' or '$default' in $switch");
+					diagnostics::error(ctx.context, ctx.current.range(), "Expected '$case' or '$default' in $switch");
 					node.flags.has_error = true;
 					int pos_before = ctx.pos;
 					skip_until(ctx, { CT_CASE, CT_DEFAULT, CT_ENDSWITCH });
@@ -611,10 +611,10 @@ fn Node* parse_if_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	IfStmt* node = ctx.ast.alloc_node(IfStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	parse_label(ctx, (Node*)node, &node.label);
 
@@ -671,7 +671,7 @@ fn Node*[] parse_ct_body(ContextScope scope, Node* node, TokenKind[] ends, Strin
 		Node* stmt = parse_stmt(scope);
 		if (ctx.pos == start_pos)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Unexpected token in %s body", body_name);
+			diagnostics::error(ctx.context, ctx.current.range(), "Unexpected token in %s body", body_name);
 			node.flags.has_error = true;
 			skip_until(ctx, ends);
 			break;
@@ -687,11 +687,11 @@ fn Node* parse_ct_if_stmt(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 
 	CtIfStmt* node = ctx.ast.alloc_node(CtIfStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	node.expr = parse_expr(scope);
 	if (node.expr.flags.has_error)
@@ -721,11 +721,11 @@ fn Node* parse_for_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 
 	ForStmt* node = ctx.ast.alloc_node(ForStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	parse_label(ctx, (Node*)node, &node.label);
 
@@ -765,7 +765,7 @@ fn Node* parse_for_stmt(ContextScope scope)
 		node.flags.has_error = true;
 	}
 
-	Location prev_loc = ctx.current.range.start;
+	Location prev_loc = ctx.current.start;
 	node.body = parse_stmt(scope);
 
 	if (node.body.kind != COMPOUND_STMT)
@@ -786,11 +786,11 @@ fn Node* parse_ct_for_stmt(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 
 	CtForStmt* node = ctx.ast.alloc_node(CtForStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (!ctx.is(EOS))
 	{
@@ -834,12 +834,12 @@ fn Node* parse_ct_for_stmt(ContextScope scope) => @pool()
 		node.flags.has_error = true;
 	}
 
-	CompoundStmt* comp_node = ctx.ast.alloc_node(CompoundStmt, ctx.current.range);
+	CompoundStmt* comp_node = ctx.ast.alloc_node(CompoundStmt, ctx.current.range());
 	node.body = comp_node;
 
 	comp_node.statements = parse_ct_body(scope, (Node*)node, { CT_ENDFOR }, "$for");
 
-	comp_node.range.end = ctx.peek(-1).range.end;
+	comp_node.range.end = ctx.peek(-1).end();
 	if (!consume(ctx, CT_ENDFOR))
 	{
 		diagnostics::error(ctx.context, ctx.missing_token_range(), "Expected '$endfor' to terminate loop");
@@ -854,11 +854,11 @@ fn Node* parse_while_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 
 	WhileStmt* node = ctx.ast.alloc_node(WhileStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	parse_label(ctx, (Node*)node, &node.label);
 
@@ -876,7 +876,7 @@ fn Node* parse_while_stmt(ContextScope scope)
 		node.flags.has_error = true;
 	}
 
-	Location prev_loc = ctx.current.range.start;
+	Location prev_loc = ctx.current.start;
 
 	node.body = parse_stmt(scope);
 
@@ -895,11 +895,11 @@ fn Node* parse_do_while_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 
 	DoWhileStmt* node = ctx.ast.alloc_node(DoWhileStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	parse_label(ctx, (Node*)node, &node.label);
 
@@ -934,9 +934,9 @@ fn Node* parse_do_while_stmt(ContextScope scope)
 fn Node* parse_foreach_var(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	Range start  = ctx.current.range;
+	Range start  = ctx.current.range();
 	VarDecl* var_node = ctx.ast.alloc_node(VarDecl, start);
-	defer var_node.range.end = ctx.peek(-1).range.end;
+	defer var_node.range.end = ctx.peek(-1).end();
 	var_node.var_kind = VAR_LOCAL;
 
 	bool is_name = ctx.is(IDENT) && ctx.peek(1).kind != SCOPE;
@@ -955,11 +955,11 @@ fn Node* parse_foreach_var(ContextScope scope)
 	{
 		if (@ok(var_node.type.get()))
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Expected an identifier after the type.");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected an identifier after the type.");
 		}
 		else
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Expected an identifier or type.");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected an identifier or type.");
 		}
 		var_node.node.flags.has_error = true;
 		skip_until(ctx, { COMMA, COLON, RPAREN });
@@ -976,12 +976,12 @@ fn Node* parse_foreach_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
 
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	bool is_reverse = ctx.is(FOREACH_R);
 	advance(ctx);
 
 	ForeachStmt* node = ctx.ast.alloc_node(ForeachStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 	node.is_reverse = is_reverse;
 
 	parse_label(ctx, (Node*)node, &node.label);
@@ -1041,10 +1041,10 @@ fn Node* parse_foreach_stmt(ContextScope scope)
 fn Node* parse_ct_assert_stmt(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	CtAssertStmt* node = ctx.ast.alloc_node(CtAssertStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	node.expr = parse_constant_expr(scope);
 	if (consume(ctx, COLON))
@@ -1073,10 +1073,10 @@ fn Node* parse_ct_assert_stmt(ContextScope scope) => @pool()
 fn Node* parse_ct_error_stmt(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	CtErrorStmt* node = ctx.ast.alloc_node(CtErrorStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	node.expr = parse_constant_expr(scope);
 
@@ -1092,10 +1092,10 @@ fn Node* parse_ct_error_stmt(ContextScope scope) => @pool()
 fn Node* parse_ct_echo_stmt(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	CtEchoStmt* node = ctx.ast.alloc_node(CtEchoStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	node.expr = parse_constant_expr(scope);
 
@@ -1116,10 +1116,10 @@ fn Node* parse_ct_echo_stmt(ContextScope scope) => @pool()
 fn Node* parse_defer_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	DeferStmt* node = ctx.ast.alloc_node(DeferStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 	DeferKind kind = NORMAL;
 
 	diagnostics::log_debug("parse_defer");
@@ -1143,7 +1143,7 @@ fn Node* parse_defer_stmt(ContextScope scope)
 
 				if (ident.kind != IDENT_EXPR)
 				{
-					diagnostics::error(ctx.context, ctx.current.range, "Expected identifier after 'catch'");
+					diagnostics::error(ctx.context, ctx.current.range(), "Expected identifier after 'catch'");
 					node.flags.has_error = true;
 				}
 
@@ -1173,10 +1173,10 @@ fn Node* parse_defer_stmt(ContextScope scope)
 fn Node* parse_assert_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	AssertStmt* node = ctx.ast.alloc_node(AssertStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	expect(ctx, node, LPAREN);
 
@@ -1223,8 +1223,8 @@ fn Node* parse_assert_stmt(ContextScope scope)
 fn Node* parse_ct_foreach_stmt(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	CtForeachStmt* node = ctx.ast.alloc_node(CtForeachStmt, ctx.current.range);
-	defer node.range.end = ctx.peek(-1).range.end;
+	CtForeachStmt* node = ctx.ast.alloc_node(CtForeachStmt, ctx.current.range());
+	defer node.range.end = ctx.peek(-1).end();
 	advance(ctx);
 
 	Node* idx_or_variable = parse_ct_foreach_var(scope);
@@ -1262,10 +1262,10 @@ fn Node* parse_ct_foreach_stmt(ContextScope scope) => @pool()
 		node.flags.has_error = true;
 	}
 
-	CompoundStmt* body = ctx.ast.alloc_node(CompoundStmt, ctx.current.range);
+	CompoundStmt* body = ctx.ast.alloc_node(CompoundStmt, ctx.current.range());
 	body.statements = parse_ct_body(scope, (Node*)node, { CT_ENDFOREACH }, "$foreach");
 
-	body.range.end = ctx.peek(-1).range.end;
+	body.range.end = ctx.peek(-1).end();
 	if (!consume(ctx, CT_ENDFOREACH))
 	{
 		diagnostics::error(ctx.context, ctx.missing_token_range(), "Expected '$endforeach' to terminate loop");
@@ -1280,8 +1280,8 @@ fn Node* parse_ct_foreach_stmt(ContextScope scope) => @pool()
 fn Node* parse_ct_foreach_var(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	VarDecl* node = ctx.ast.alloc_node(VarDecl, ctx.current.range);
-	defer node.range.end = ctx.peek(-1).range.end;
+	VarDecl* node = ctx.ast.alloc_node(VarDecl, ctx.current.range());
+	defer node.range.end = ctx.peek(-1).end();
 	node.var_kind = VAR_LOCAL;
 
 	if (ctx.is(CT_IDENT))
@@ -1291,7 +1291,7 @@ fn Node* parse_ct_foreach_var(ContextScope scope)
 	}
 	else
 	{
-		diagnostics::error(ctx.context, ctx.current.range, "$foreach must have a 'IDENT' identifier");
+		diagnostics::error(ctx.context, ctx.current.range(), "$foreach must have a 'IDENT' identifier");
 		node.node.flags.has_error = true;
 	}
 
@@ -1301,10 +1301,10 @@ fn Node* parse_ct_foreach_var(ContextScope scope)
 fn Node* parse_ct_expand_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	CtExpandStmt* node = ctx.ast.alloc_node(CtExpandStmt, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (!consume(ctx, LPAREN))
 	{

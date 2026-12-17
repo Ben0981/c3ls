@@ -178,8 +178,8 @@ fn Node* parse_value_expr(ContextScope scope)
 	TokenKind kind = ctx.current.kind;
 	bool starts_statement_only = kind != LBRACE && is_token_start_of_stmt(kind) && !starts_expression_statement(kind);
 	if (!starts_statement_only && !starts_declaration(ctx)) return parse_expr(scope);
-	diagnostics::error(ctx.context, ctx.current.range, "Expected an expression");
-	return ctx.ast.error(ctx.current.range);
+	diagnostics::error(ctx.context, ctx.current.range(), "Expected an expression");
+	return ctx.ast.error(ctx.current.range());
 }
 
 <*
@@ -257,8 +257,8 @@ fn Node* parse_prefix_expr(ContextScope scope)
 			return parse_group_expr(scope);
 		default:
 			// The lexer has reported its error tokens.
-			if (!ctx.is(ERROR)) diagnostics::error(ctx.context, ctx.current.range, "An expression was expected.");
-			Node* error = ctx.ast.error(ctx.current.range);
+			if (!ctx.is(ERROR)) diagnostics::error(ctx.context, ctx.current.range(), "An expression was expected.");
+			Node* error = ctx.ast.error(ctx.current.range());
 			// A closing token, as in `if (c == )`, ends the enclosing construct, which consumes it.
 			switch (t.kind)
 			{
@@ -354,8 +354,8 @@ fn Node* parse_infix(ContextScope scope, Node* left, Precedence rbp)
 			advance(ctx);  // Consume the '[' token
 			return parse_range_expr(scope, left, left.range);
 		default:
-			diagnostics::error(ctx.context, ctx.current.range, "Expected expression");
-			Node* error = ctx.ast.error(ctx.current.range);
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected expression");
+			Node* error = ctx.ast.error(ctx.current.range());
 			advance(ctx);
 			return error;
 	}

@@ -69,7 +69,7 @@ fn String? hover(LspProject* project, Uri uri, LspPosition pos)
 	if (!sf.lexer) return shown;
 	sz i = sf.lexer.token_at(loc);
 	if (i < 0) return shown;
-	Keyword? kw = Keyword::lookup_field(name, sf.lexer.tokens[i].value);
+	Keyword? kw = Keyword::lookup_field(name, sf.lexer.tokens[i].value());
 	if (catch kw) return shown;
 	if (!kw.docs.len) return shown;
 	if (shown.len) return string::tformat("%s\n\n%s", shown, kw.docs);
@@ -139,7 +139,7 @@ fn LspRange? hover_range(LspProject* project, Uri uri, LspPosition pos)
 	if (name.range.touches(loc)) return analysis::to_lsp_range(name.range);
 	sz i = sf.lexer.token_at(loc);
 	if (i < 0) return NOT_FOUND~;
-	return analysis::to_lsp_range(sf.lexer.tokens[i].range);
+	return analysis::to_lsp_range(sf.lexer.tokens[i].range());
 }
 
 fn String? code_hover(LspProject* project, SourceFile* sf, Location loc) @local
@@ -155,8 +155,8 @@ fn String? code_hover(LspProject* project, SourceFile* sf, Location loc) @local
 			while (j >= 0 && tokens[j].kind != DOCS_START && tokens[j].kind != DOCS_END) j--;
 			if (j >= 0 && tokens[j].kind == DOCS_START)
 			{
-				String tag = tokens[i].value.strip_prefix("@");
-				bool optional = i + 1 < tokens.len && tokens[i + 1].kind == QUESTION && tokens[i + 1].range.start == tokens[i].range.end;
+				String tag = tokens[i].value().strip_prefix("@");
+				bool optional = i + 1 < tokens.len && tokens[i + 1].kind == QUESTION && tokens[i + 1].start == tokens[i].end();
 				if (optional) tag = string::tformat("%s?", tag);
 				if (try t = DocTag::lookup_field(name, tag)) return string::tformat("```c3\n%s\n```\n\n%s", t.syntax, t.doc);
 			}

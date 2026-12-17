@@ -449,7 +449,7 @@ fn void LspWorkspace.parse_c3c_lsp_output(&self, String output, String root_path
 			if (!span_len && sf.lexer)
 			{
 				sz i = sf.lexer.token_at({ .line = (int)l_0, .column = (int)range.start.character });
-				if (i >= 0) range = analysis::to_lsp_range(sf.lexer.tokens[i].range);
+				if (i >= 0) range = analysis::to_lsp_range(sf.lexer.tokens[i].range());
 			}
 		}
 

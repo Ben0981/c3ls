@@ -156,7 +156,7 @@ fn String node_text(AnalyzerContext* ctx, Node* node)
 	sz first = sf.lexer.first_token_at(node.range.start);
 	if (first >= tokens.len) return cursor::spelling(node);
 	sz last = first;
-	while (last + 1 < tokens.len && tokens[last + 1].range.start.before(node.range.end)) last++;
+	while (last + 1 < tokens.len && tokens[last + 1].start.before(node.range.end)) last++;
 	return formatting::format_tokens_range(tmem, sf.content, tokens, first, last, formatting::SNIPPET_CONFIG, true, formatting::node_syntax(tmem, sf, node, first, last), keep_lines: true).trim();
 }
 
@@ -210,7 +210,7 @@ fn sz last_header_token(Token[] tokens, sz first, Node* decl) @local
 		case ENUM_DECL:
 		case INTERFACE_DECL:
 			int depth = 0;
-			for (sz i = first; i < tokens.len && tokens[i].range.start.before(end); i++)
+			for (sz i = first; i < tokens.len && tokens[i].start.before(end); i++)
 			{
 				switch (tokens[i].kind)
 				{
@@ -226,6 +226,6 @@ fn sz last_header_token(Token[] tokens, sz first, Node* decl) @local
 			break;
 	}
 	sz i = first;
-	while (i + 1 < tokens.len && tokens[i + 1].range.start.before(end)) i++;
+	while (i + 1 < tokens.len && tokens[i + 1].start.before(end)) i++;
 	return i;
 }

@@ -94,8 +94,8 @@ fn String extract_line_prefix(String text, sz offset)
 *>
 fn bool is_name_token(Token token) @local
 {
-	if (token.value.len == 0) return false;
-	foreach (c : token.value)
+	if (token.value().len == 0) return false;
+	foreach (c : token.value())
 	{
 		if (!lexer::is_name(c)) return false;
 	}
@@ -137,7 +137,7 @@ fn sz scan_base_expression_start(SourceFile* sf, sz end)
 		first = i;
 
 		// The separator before a piece must be on the piece's line.
-		if (i == 0 || tokens[i - 1].range.end.line != tokens[i].range.start.line) break;
+		if (i == 0 || tokens[i - 1].end().line != tokens[i].start.line) break;
 		if (tokens[i - 1].kind == SCOPE)
 		{
 			i--;
@@ -272,7 +272,7 @@ fn CallTargetInfo parse_call_context(SourceFile* sf, sz offset)
 	{
 		Token last = tokens[paren - 1];
 		sz start = token_offset(text, tokens[first]);
-		info.callee_name = text[start : token_offset(text, last) + last.value.len - start];
+		info.callee_name = text[start : token_offset(text, last) + last.value().len - start];
 		info.is_valid = !constants::is_keyword(info.callee_name);
 	}
 	return info;
@@ -281,7 +281,7 @@ fn CallTargetInfo parse_call_context(SourceFile* sf, sz offset)
 <*
  Byte offset of `token` in `text`, the content it was lexed from.
 *>
-fn sz token_offset(String text, Token token) => token.value.ptr - text.ptr;
+fn sz token_offset(String text, Token token) => token.value().ptr - text.ptr;
 
 <*
  Number of tokens of `sf`, before its EOF, that start before `offset`.

@@ -94,9 +94,9 @@ fn SemanticTokensResult? compute_semantic_tokens(LspProject* project, Uri uri, b
 			default: break;
 		}
 
-		uint line = tok.range.start.line >= 0 ? (uint)tok.range.start.line : 0;
-		uint col = tok.range.start.column >= 0 ? (uint)tok.range.start.column : 0;
-		uint len = (uint)core::utf16_units(tok.value);
+		uint line = tok.start.line >= 0 ? (uint)tok.start.line : 0;
+		uint col = tok.start.column >= 0 ? (uint)tok.start.column : 0;
+		uint len = (uint)core::utf16_units(tok.value());
 		if (len == 0) continue;
 
 		SemanticTokenType t_type = KEYWORD;
@@ -145,14 +145,14 @@ fn SemanticTokensResult? compute_semantic_tokens(LspProject* project, Uri uri, b
 				{
 					if (i + 1 >= sf.lexer.tokens.len()) continue;
 					Token name = sf.lexer.tokens[i + 1];
-					if (name.range.start.line != tok.range.start.line || name.range.start.column != tok.range.start.column + 2) continue;
+					if (name.start.line != tok.start.line || name.start.column != tok.start.column + 2) continue;
 					switch (name.kind)
 					{
 						case IDENT: t_type = FUNCTION;
 						case CONST_IDENT: t_type = ENUM_MEMBER;
 						default: continue;
 					}
-					len += (uint)name.value.len;
+					len += (uint)name.value().len;
 					t_mods |= 1 << SemanticTokenModifier.DEFAULT_LIBRARY.ordinal;
 					i++;
 					break;
@@ -239,7 +239,7 @@ fn SemanticTokensResult? compute_semantic_tokens(LspProject* project, Uri uri, b
 		}
 
 		// Without client multiline support, a token spanning lines goes out as one token per line.
-		String rest = tok.value;
+		String rest = tok.value();
 		while (true)
 		{
 			sz end = rest.len;

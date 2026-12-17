@@ -27,11 +27,41 @@ fn void free(AnalyzerContext* ctx, Lexer* lexer)
 	alloc::free(ctx.allocator, lexer);
 }
 
+<*
+ Text in the lexed buffer. Its end is computed, not stored, as every loaded file keeps all its tokens.
+*>
 struct Token
 {
+	char* text;
+	Location start;
+	uint len;
 	TokenKind kind;
-	String value;
-	Range range;
+}
+
+fn Token new_token(TokenKind kind, String value, Location start) @inline
+{
+	return { .text = value.ptr, .start = start, .len = value.len, .kind = kind };
+}
+
+fn String Token.value(&self) @inline => (String)self.text[:self.len];
+fn Range Token.range(&self) @inline => { self.start, self.end() };
+
+fn Location Token.end(&self)
+{
+	Location end = self.start;
+	foreach (c : self.value())
+	{
+		if (c == '\n')
+		{
+			end.line++;
+			end.column = 0;
+		}
+		else
+		{
+			end.column += core::utf16_units_of_byte(c);
+		}
+	}
+	return end;
 }
 
 struct Comment
@@ -73,14 +103,14 @@ fn sz Lexer.first_token_at(&self, Location loc)
 fn sz Lexer.token_at(&self, Location loc)
 {
 	sz i = self.first_token_at(loc);
-	if (i >= self.tokens.len() || loc.before(self.tokens[i].range.start)) i--;
-	return i >= 0 && self.tokens[i].range.contains(loc) ? i : -1;
+	if (i >= self.tokens.len() || loc.before(self.tokens[i].start)) i--;
+	return i >= 0 && self.tokens[i].range().contains(loc) ? i : -1;
 }
 
 <*
  Never equal, so a binary search ends at the first token starting at or after `loc`.
 *>
-fn int token_starts_before(Token token, Token unused, Location* loc) @local => token.range.start.before(*loc) ? -1 : 1;
+fn int token_starts_before(Token token, Token unused, Location* loc) @local => token.start.before(*loc) ? -1 : 1;
 
 <*
  Whether `loc` is inside a comment or the prose of a doc block of the lexed text.
@@ -136,7 +166,7 @@ fn char Lexer.peek(&self, sz ahead = 1) @inline
 *>
 fn Token Lexer.token_since(&self, TokenKind kind, int start_index, Location start)
 {
-	return { .kind = kind, .value = self.get_string(start_index, self.index - start_index), .range = { start, self.location } };
+	return new_token(kind, self.get_string(start_index, self.index - start_index), start);
 }
 
 fn String Lexer.get_string(&self, int start, int len)
@@ -320,21 +350,13 @@ fn Token lex_identifier(Lexer* self)
 		diagnostics::error(self.ctx,
 		{ start, self.location },
 		"Length of identifier was less or eq to 0");
-		return {
-			.kind = ERROR,
-			.value = "",
-			.range = {.start = start,.end = self.location }
-		};
+		return new_token(ERROR, "", start);
 	}
 
 	String text = self.get_string(start_index, length);
 	TokenKind kind = categorize_identifier(self, text);
 
-	return {
-		.kind = kind,
-		.value = text,
-		.range = {.start = start,.end = self.location }
-	};
+	return new_token(kind, text, start);
 }
 
 fn Token lex_number(Lexer* self)
@@ -520,7 +542,7 @@ fn void lex_contract(Lexer* self)
 		Token t = self.token_since(DOCS_TEXT, start_index, start_loc);
 		self.tokens.push(t);
 		// Only the prose is a comment; contract clauses are code.
-		self.comments.push({ t.range, DOCS_TEXT });
+		self.comments.push({ t.range(), DOCS_TEXT });
 	}
 
 	while (self.current != 0)
@@ -581,14 +603,7 @@ fn Token Lexer.emit(&self, TokenKind kind, String value)
 	value = self.get_string(self.index, value.len);
 	advance(self, value.len);
 
-	return {
-		.kind = kind,
-		.range = {
-			.start = start,
-			.end = self.location
-		},
-		.value = value
-	};
+	return new_token(kind, value, start);
 }
 
 fn void tokenize(Lexer* lexer)
@@ -598,7 +613,7 @@ fn void tokenize(Lexer* lexer)
 		Token t = next(lexer);
 		if (t.kind == LINE_COMMENT || t.kind == BLOCK_COMMENT)
 		{
-			lexer.comments.push({ t.range, t.kind });
+			lexer.comments.push({ t.range(), t.kind });
 			if (!lexer.emit_comments) continue;
 		}
 		lexer.tokens.push(t);
@@ -808,14 +823,7 @@ fn Token next(Lexer* lexer)
 					if (lexer.current == quote_char)
 					{
 						advance(lexer);
-						return {
-							.kind = BYTES_LITERAL,
-							.range = {
-								.start = start,
-								.end = lexer.location
-							},
-							.value = lexer.get_string(start_index, lexer.index - start_index)
-						};
+						return new_token(BYTES_LITERAL, lexer.get_string(start_index, lexer.index - start_index), start);
 					}
 					advance(lexer);
 				}
@@ -846,20 +854,13 @@ fn Token next(Lexer* lexer)
 				int len = 1;
 				while ((lexer.peek(len) & 0xC0) == 0x80) len++;
 				Token err = lexer.emit(ERROR, lexer.get_string(lexer.index, len));
-				diagnostics::error(lexer.ctx, err.range, "Unexpected character: %s", err.value);
+				diagnostics::error(lexer.ctx, err.range(), "Unexpected character: %s", err.value());
 				return err;
 			}
 			break;
 	}
 
-	return {
-		.kind = EOF,
-		.range = {
-			.start = lexer.location,
-			.end = lexer.location
-		},
-		.value = lexer.get_string(lexer.index, 0)
-	};
+	return new_token(EOF, lexer.get_string(lexer.index, 0), lexer.location);
 }
 
 fn TokenKind categorize_identifier(Lexer* self, String text)

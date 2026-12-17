@@ -231,13 +231,13 @@ fn Node* parse_expression(AnalyzerContext* context, SourceFile* sf, Range range)
 	Token[] tokens = sf.lexer.tokens.array_view();
 	sz first = sf.lexer.first_token_at(range.start);
 	sz end = first;
-	while (end < tokens.len && tokens[end].range.start.before(range.end)) end++;
+	while (end < tokens.len && tokens[end].start.before(range.end)) end++;
 	if (end == first) return null;
 
 	Lexer fragment = { .ctx = context, .buffer = sf.content };
 	fragment.tokens.init(tmem, end - first + 1);
 	fragment.tokens.push_all(tokens[first:end - first]);
-	fragment.tokens.push({ .kind = EOF, .range = { range.end, range.end } });
+	fragment.tokens.push({ .kind = EOF, .start = range.end });
 	Ast ast = { .allocator = tmem };
 	ast.nodes.init(tmem);
 	ast.statements.init(tmem);
@@ -271,14 +271,14 @@ fn Token ParseContext.peek(&self, int pos) @inline
 
 <*
  Ident for `t`, whose text stays in the source buffer the AST is parsed from.
- @require self.lexer.buffer.ptr <= t.value.ptr && t.value.ptr + t.value.len <= self.lexer.buffer.ptr + self.lexer.buffer.len : "Token text must be in the parsed buffer"
+ @require self.lexer.buffer.ptr <= t.value().ptr && t.value().ptr + t.value().len <= self.lexer.buffer.ptr + self.lexer.buffer.len : "Token text must be in the parsed buffer"
 *>
 fn Ident* ParseContext.ident(&self, Token t) @inline
 {
 	Ident* ident = alloc::new(self.allocator, Ident);
 	*ident = {
-		.range = t.range,
-		.text = t.value
+		.range = t.range(),
+		.text = t.value()
 	};
 
 	return ident;
@@ -313,8 +313,8 @@ fn void advance(ParseContext* ctx, int len = 1)
 *>
 fn Range ParseContext.missing_token_range(&self)
 {
-	if (self.pos == 0) return self.current.range;
-	Location end = self.peek(-1).range.end;
+	if (self.pos == 0) return self.current.range();
+	Location end = self.peek(-1).end();
 	return { end, end };
 }
 
@@ -355,11 +355,7 @@ macro Token expect(ParseContext* ctx, Node* node, TokenKind kind)
 
 	diagnostics::error(ctx.context, ctx.missing_token_range(), "Expected %s.", expected_text(kind));
 	node.flags.has_error = true;
-	return {
-		.kind = ERROR,
-		.range = ctx.current.range,
-		.value = "<error>"
-	};
+	return lexer::new_token(ERROR, "<error>", ctx.current.start);
 }
 
 fn bool consume(ParseContext* ctx, TokenKind kind)
@@ -473,7 +469,7 @@ fn Node* parse_top_level_statement(ParseContext* ctx)
 	ContextScope scope = {
 		.ctx = ctx
 	};
-	Location decl_start = ctx.current.range.start;
+	Location decl_start = ctx.current.start;
 
 	while (true)
 	{
@@ -515,8 +511,8 @@ fn Node* parse_top_level_statement(ParseContext* ctx)
 		case DOCS_START:
 			if (ctx.contract)
 			{
-				diagnostics::error(ctx.context, ctx.current.range, "Multiple doc comments in sequence are not allowed.");
-				node = ctx.ast.error(ctx.current.range);
+				diagnostics::error(ctx.context, ctx.current.range(), "Multiple doc comments in sequence are not allowed.");
+				node = ctx.ast.error(ctx.current.range());
 				skip_until(ctx, { DOCS_END, EOF });
 				advance(ctx);
 				break;
@@ -570,10 +566,10 @@ fn Node* parse_top_level_statement(ParseContext* ctx)
 		case CT_FEATDEF:
 			node = parse_featdef_decl(scope);
 		case CT_ASSERT:
-			Range start = ctx.peek(0).range;
+			Range start = ctx.peek(0).range();
 			Node* stmt = parse_ct_assert_stmt(scope);
 			node = (Node*)ctx.ast.alloc_node(CtAssertDecl, start);
-			node.range.end = ctx.peek(-1).range.end;
+			node.range.end = ctx.peek(-1).end();
 			CtAssertDecl* ctassert = node.as(CtAssertDecl);
 			ctassert.stmt = stmt;
 		case CT_ECHO:
@@ -582,16 +578,16 @@ fn Node* parse_top_level_statement(ParseContext* ctx)
 			node = parse_ct_error_stmt(scope);
 		case CT_INCLUDE:
 		case CT_EXEC:
-			CtIncludeDecl* include = ctx.ast.alloc_node(CtIncludeDecl, ctx.current.range);
+			CtIncludeDecl* include = ctx.ast.alloc_node(CtIncludeDecl, ctx.current.range());
 			advance(ctx);
 			expect(ctx, include, LPAREN);
 			include.args = parse_arg_list(scope);
 			expect(ctx, include, RPAREN);
 			expect(ctx, include, EOS);
-			include.range.end = ctx.peek(-1).range.end;
+			include.range.end = ctx.peek(-1).end();
 			node = include;
 		default:
-			diagnostics::error(ctx.context, ctx.current.range, "Expected the start of a global declaration here");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected the start of a global declaration here");
 			synchronize(ctx, DECLARATION);
 			break;
 	}
@@ -661,7 +657,7 @@ fn void parse_label(ParseContext* ctx, Node* node, NullableIdent* label)
 	label.set(ctx.ident(ctx.current));
 	advance(ctx);
 	if (consume(ctx, COLON)) return;
-	diagnostics::error(ctx.context, ctx.current.range, "The name must be followed by a ':', did you forget it?");
+	diagnostics::error(ctx.context, ctx.current.range(), "The name must be followed by a ':', did you forget it?");
 	error_node(ctx, node);
 }
 

@@ -641,7 +641,7 @@ fn bool LspProject.checks_alone(&self, String path)
 			case CT_FEATDEF:
 				return false;
 			case AT_IDENT:
-				if ((AttributeKind::lookup_field(str, token.value) ?? AttributeKind.NONE) == FEAT) return false;
+				if ((AttributeKind::lookup_field(str, token.value()) ?? AttributeKind.NONE) == FEAT) return false;
 			default:
 				break;
 		}

@@ -10,7 +10,7 @@ fn void every_token_text_is_in_the_buffer() @test
 		lexer::tokenize(lx);
 		foreach (t : lx.tokens)
 		{
-			assert(src.ptr <= t.value.ptr && t.value.ptr + t.value.len <= src.ptr + src.len, "%s '%s' outside '%s'", t.kind, t.value, src);
+			assert(src.ptr <= t.value().ptr && t.value().ptr + t.value().len <= src.ptr + src.len, "%s '%s' outside '%s'", t.kind, t.value(), src);
 		}
 	}
 }

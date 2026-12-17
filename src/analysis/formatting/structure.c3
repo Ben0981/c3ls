@@ -235,7 +235,7 @@ fn void tag_alignable(SyntaxTagger* tagger, Node* node, VarDecl* decl) @local
 	sz last = tagger.index_at(node.range.end);
 	if (first >= tokens.len || last == 0 || last > tokens.len) return;
 	tagger.syntax.at(last - 1).align.end = true;
-	while (first > 0 && tokens[first - 1].range.start.line == tokens[first].range.start.line)
+	while (first > 0 && tokens[first - 1].start.line == tokens[first].start.line)
 	{
 		switch (tokens[first - 1].kind)
 		{
@@ -304,7 +304,7 @@ fn void tag_concatenations(SyntaxTagger* tagger, sz first, sz last) @local
 fn void tag_reference_amps(SyntaxTagger* tagger, Node* node) @local
 {
 	Token[] tokens = tagger.lexer.tokens.array_view();
-	for (sz i = tagger.index_at(node.range.start); i + 1 < tokens.len && tokens[i].range.start.before(node.range.end); i++)
+	for (sz i = tagger.index_at(node.range.start); i + 1 < tokens.len && tokens[i].start.before(node.range.end); i++)
 	{
 		if (tokens[i].kind == EQ || tokens[i].kind == AT_IDENT) return;
 		if (tokens[i].kind == AMP && tokens[i + 1].kind == IDENT) tagger.syntax.at(i).role = UNARY_OP;
@@ -354,7 +354,7 @@ fn ChildVisitResult tag_syntax(Node* node, Node* parent, void* data) @local
 			if (is_variant || decl.var_kind == VAR_LOCAL || decl.var_kind == VAR_GLOBAL) tag_alignable(tagger, node, decl);
 			if (!parent || parent.kind != STRUCT_DECL || !parent.as(StructDecl).is_bitstruct) break;
 			Token[] tokens = tagger.lexer.tokens.array_view();
-			for (sz i = tagger.index_at(node.range.start); i < tokens.len && tokens[i].range.start.before(node.range.end); i++)
+			for (sz i = tagger.index_at(node.range.start); i < tokens.len && tokens[i].start.before(node.range.end); i++)
 			{
 				if (tokens[i].kind != COLON) continue;
 				tagger.syntax.at(i).role = BIT_RANGE_COLON;
@@ -367,7 +367,7 @@ fn ChildVisitResult tag_syntax(Node* node, Node* parent, void* data) @local
 			if (type.type_kind == TYPE_GENERIC) tag_generic_braces(tagger, tagger.index_at(type.generic.base.range.end));
 			Token[] tokens = tagger.lexer.tokens.array_view();
 			int depth = 0;
-			for (sz i = tagger.index_at(node.range.start); i < tokens.len && tokens[i].range.start.before(node.range.end); i++)
+			for (sz i = tagger.index_at(node.range.start); i < tokens.len && tokens[i].start.before(node.range.end); i++)
 			{
 				switch (tokens[i].kind)
 				{

@@ -12,16 +12,16 @@ fn Node* parse_module_decl(ContextScope scope)
 	diagnostics::log_debug("parse_mod");
 
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 
 	advance(ctx);
 
 	ModuleDecl* node = ctx.ast.alloc_node(ModuleDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 	Node* path = parse_path_expr(scope);
 	if (!path || path.kind != PATH_EXPR)
 	{
-		diagnostics::error(ctx.context, ctx.current.range, "Expected a valid path");
+		diagnostics::error(ctx.context, ctx.current.range(), "Expected a valid path");
 		node.flags.has_error = true;
 		synchronize(ctx, DECLARATION);
 		return (Node*)node;
@@ -41,8 +41,8 @@ fn Node* parse_module_decl(ContextScope scope)
 fn Node* parse_contract_decl(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	ContractDecl* node = ctx.ast.alloc_node(ContractDecl, ctx.current.range);
-	defer node.range.end = ctx.peek(-1).range.end;
+	ContractDecl* node = ctx.ast.alloc_node(ContractDecl, ctx.current.range());
+	defer node.range.end = ctx.peek(-1).end();
 
 	List{Node*} ensures;  ensures.tinit();
 	List{Node*} requires; requires.tinit();
@@ -59,7 +59,7 @@ fn Node* parse_contract_decl(ContextScope scope) => @pool()
 
 	while (!ctx.eof() && !ctx.is(DOCS_END))
 	{
-		String attr = ctx.current.value;
+		String attr = ctx.current.value();
 		diagnostics::log_debug("parse_contract - attribute = %s", attr);
 
 		if (consume(ctx, AT_IDENT))
@@ -82,7 +82,7 @@ fn Node* parse_contract_decl(ContextScope scope) => @pool()
 					params.push(parse_contract_param(scope));
 				case DEPRECATED:
 					diagnostics::log_debug("parse_contract_decl - @deprecated");
-					AttributeDecl* n = ctx.ast.alloc_node(AttributeDecl, ctx.current.range);
+					AttributeDecl* n = ctx.ast.alloc_node(AttributeDecl, ctx.current.range());
 					node.deprecated.set(n);
 					n.name.set(ctx.ident_string(attr));
 					n.attribute_kind = DEPRECATED;
@@ -143,10 +143,10 @@ fn Node* parse_contract_decl(ContextScope scope) => @pool()
 fn Node* parse_import_decl(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	ImportDecl* node = ctx.ast.alloc_node(ImportDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 	List{Node*} temp_paths;
 	temp_paths.init(tmem, 4);
 	List{Node*} temp_attrs;
@@ -179,7 +179,7 @@ fn Node* parse_import_decl(ContextScope scope) => @pool()
 		if (!consume(ctx, COMMA)) break;
 		if (ctx.is(EOS))
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Expected another path after ','");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected another path after ','");
 			node.flags.has_error = true;
 			break;
 		}
@@ -205,10 +205,10 @@ fn Node* parse_import_decl(ContextScope scope) => @pool()
 fn Node* parse_alias_decl(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	AliasDecl* node = ctx.ast.alloc_node(AliasDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	Token t = ctx.current;
 	switch (t.kind)
@@ -222,7 +222,7 @@ fn Node* parse_alias_decl(ContextScope scope)
 			advance(ctx);
 			break;
 		default:
-			diagnostics::error(ctx.context, ctx.current.range, "Expected alias name");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected alias name");
 			node.flags.has_error = true;
 			synchronize(ctx, STATEMENT);
 			break;
@@ -271,21 +271,21 @@ fn Node* parse_typedef_decl(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
 	ParseFlags flags = scope.flags;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	TypedefDecl* node = ctx.ast.alloc_node(TypedefDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	Token name = ctx.current;
 	if (name.kind != TYPE_IDENT)
 	{
 		if (name.kind == IDENT)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Names of types must start with an uppercase letter.");
+			diagnostics::error(ctx.context, ctx.current.range(), "Names of types must start with an uppercase letter.");
 		}
 		else
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "'typedef' should be followed by the name of the type.");
+			diagnostics::error(ctx.context, ctx.current.range(), "'typedef' should be followed by the name of the type.");
 		}
 		node.flags.has_error = true;
 		if (!ctx.is(LESS) && !ctx.is(LPAREN) && !ctx.is(EQ))
@@ -320,7 +320,7 @@ fn Node* parse_typedef_decl(ContextScope scope)
 
 		if (ctx.is(FN))
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Cannot define a new function type in typedef");
+			diagnostics::error(ctx.context, ctx.current.range(), "Cannot define a new function type in typedef");
 			node.flags.has_error = true;
 			advance(ctx);
 		}
@@ -347,14 +347,14 @@ fn Node* parse_macro_decl(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
 	ParseFlags flags = scope.flags;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 
 	advance(ctx);
 
 	diagnostics::log_debug("parse_macro");
 
 	MacroDecl* node = ctx.ast.alloc_node(MacroDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (is_type(ctx))
 	{
@@ -387,7 +387,7 @@ fn Node* parse_macro_decl(ContextScope scope)
 	}
 	else
 	{
-		diagnostics::error(ctx.context, ctx.current.range, "Expected macro name identifier");
+		diagnostics::error(ctx.context, ctx.current.range(), "Expected macro name identifier");
 		node.flags.has_error = true;
 	}
 
@@ -407,7 +407,7 @@ fn Node* parse_macro_decl(ContextScope scope)
 	{
 		if (flags.is_extern)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Extern macros cannot have a structural block body");
+			diagnostics::error(ctx.context, ctx.current.range(), "Extern macros cannot have a structural block body");
 			node.flags.has_error = true;
 			return (Node*)node;
 		}
@@ -417,7 +417,7 @@ fn Node* parse_macro_decl(ContextScope scope)
 	{
 		if (flags.is_extern)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Extern macros cannot have an expression body");
+			diagnostics::error(ctx.context, ctx.current.range(), "Extern macros cannot have an expression body");
 			node.flags.has_error = true;
 			return (Node*)node;
 		}
@@ -448,10 +448,10 @@ fn Node* parse_macro_decl(ContextScope scope)
 fn Node* parse_param_decl(ContextScope scope, ParamParseFlags flags = {})
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 
 	VarDecl* node = ctx.ast.alloc_node(VarDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (consume(ctx, ELLIPSIS))
 	{
@@ -500,7 +500,7 @@ fn Node* parse_param_decl(ContextScope scope, ParamParseFlags flags = {})
 			advance(ctx);
 			if (consume(ctx, ELLIPSIS))
 			{
-				diagnostics::error(ctx.context, ctx.current.range, "Untyped constant vaargs are not supported.");
+				diagnostics::error(ctx.context, ctx.current.range(), "Untyped constant vaargs are not supported.");
 				node.flags.has_error = true;
 			}
 			break;
@@ -515,7 +515,7 @@ fn Node* parse_param_decl(ContextScope scope, ParamParseFlags flags = {})
 			{
 				if (has_ellipsis_after_type || parsed_type)
 				{
-					diagnostics::error(ctx.context, ctx.current.range, "Invalid variadic usage.");
+					diagnostics::error(ctx.context, ctx.current.range(), "Invalid variadic usage.");
 					node.flags.has_error = true;
 				}
 				node.var_flags.is_variadic = true;
@@ -537,7 +537,7 @@ fn Node* parse_param_decl(ContextScope scope, ParamParseFlags flags = {})
 		default:
 			if (!parsed_type)
 			{
-				diagnostics::error(ctx.context, ctx.current.range, "Expected parameter name or type.");
+				diagnostics::error(ctx.context, ctx.current.range(), "Expected parameter name or type.");
 				node.flags.has_error = true;
 				skip_until(ctx, { COMMA, RPAREN });
 			}
@@ -568,7 +568,7 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 {
 	ParseContext* ctx = scope.ctx;
 	ParseFlags flags = scope.flags;
-	Range start = (type != null) ? type.range : ctx.current.range;
+	Range start = (type != null) ? type.range : ctx.current.range();
 
 	Node* contract;
 	if (ctx.is(DOCS_START))
@@ -585,11 +585,11 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 	{
 		if (flags.is_extern)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Local variable cannot be 'extern'");
+			diagnostics::error(ctx.context, ctx.current.range(), "Local variable cannot be 'extern'");
 		}
 		if (flags.is_inline)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Local variable cannot be 'inline'");
+			diagnostics::error(ctx.context, ctx.current.range(), "Local variable cannot be 'inline'");
 		}
 	}
 
@@ -612,7 +612,7 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 		}
 		else if (!flags.is_const)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Expected type or 'var'");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected type or 'var'");
 		}
 	}
 
@@ -625,17 +625,17 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 
 		if (t.kind != IDENT && t.kind != CONST_IDENT && t.kind != CT_IDENT && t.kind != CT_TYPE_IDENT)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Expected variable name");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected variable name");
 			skip_until(ctx, { COMMA, EOS });
 			if (!consume(ctx, COMMA)) break;
 			continue;
 		}
 
 		Ident* name = ctx.ident(t);
-		diagnostics::log_debug("var name: %s", t.value);
+		diagnostics::log_debug("var name: %s", t.value());
 		advance(ctx);
 
-		Range var_start = (head_node == null) ? start : t.range;
+		Range var_start = (head_node == null) ? start : t.range();
 		VarDecl* var_node    = ctx.ast.alloc_node(VarDecl, var_start);
 		var_node.name.set(name);
 		if (flags.is_local)
@@ -651,18 +651,18 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 		{
 			if (head_node != null)
 			{
-				diagnostics::error(ctx.context, ctx.current.range, "Initializers not allowed in multi-decl");
+				diagnostics::error(ctx.context, ctx.current.range(), "Initializers not allowed in multi-decl");
 			}
 			if (flags.is_extern)
 			{
-				diagnostics::error(ctx.context, ctx.current.range, "Extern cannot have initializer");
+				diagnostics::error(ctx.context, ctx.current.range(), "Extern cannot have initializer");
 			}
 
 			var_node.init_expr.set(parse_value_expr(scope));
 		}
 		else if (flags.is_const && !flags.is_extern)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Constants must be initialized");
+			diagnostics::error(ctx.context, ctx.current.range(), "Constants must be initialized");
 			var_node.flags.has_error = true;
 		}
 
@@ -703,7 +703,7 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 		}
 		tail_node = var_node;
 
-		tail_node.range.end = ctx.peek(-1).range.end;
+		tail_node.range.end = ctx.peek(-1).end();
 
 		if (flags.is_expr) break;
 		if (!consume(ctx, COMMA)) break;
@@ -721,7 +721,7 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 		}
 	}
 
-	if (!head_node) return ctx.ast.error({ start.start, ctx.peek(-1).range.end });
+	if (!head_node) return ctx.ast.error({ start.start, ctx.peek(-1).end() });
 	return (Node*)head_node;
 }
 
@@ -737,7 +737,7 @@ fn sz callable_param_count(Node* node) @local
 
 fn Node* make_overload(ParseContext* ctx, Token t)
 {
-	OverloadExpr* expr = ctx.ast.alloc_node(OverloadExpr, t.range);
+	OverloadExpr* expr = ctx.ast.alloc_node(OverloadExpr, t.range());
 	expr.overload_kind = core::get_overload_kind(t.kind);
 	advance(ctx);
 	return expr;
@@ -758,10 +758,10 @@ fn NodeArray parse_attributes(ContextScope scope, Node* parent_node, AttributePa
 		Token t = ctx.current;
 		advance(ctx);
 
-		AttributeDecl* attr_node = ctx.ast.alloc_node(AttributeDecl, t.range);
-		defer attr_node.range.end = ctx.peek(-1).range.end;
+		AttributeDecl* attr_node = ctx.ast.alloc_node(AttributeDecl, t.range());
+		defer attr_node.range.end = ctx.peek(-1).end();
 		attr_node.name.set(ctx.ident(t));
-		attr_node.attribute_kind = AttributeKind::lookup_field(str, t.value) ?? AttributeKind.NONE;
+		attr_node.attribute_kind = AttributeKind::lookup_field(str, t.value()) ?? AttributeKind.NONE;
 
 		if (parent_node)
 		{
@@ -825,44 +825,44 @@ fn NodeArray parse_attributes(ContextScope scope, Node* parent_node, AttributePa
 							expr = make_overload(ctx, ctx.current);
 							break;
 						}
-						expr = (Node*)ctx.ast.alloc_node(OverloadExpr, t.range);
+						expr = (Node*)ctx.ast.alloc_node(OverloadExpr, t.range());
 						OverloadExpr* ov_expr = expr.as(OverloadExpr);
 						advance(ctx);
 						(void)expect(ctx, expr, LBRACKET);
-						expr.range.end = ctx.current.range.end;
+						expr.range.end = ctx.current.end();
 						(void)expect(ctx, expr, RBRACKET);
 						ov_expr.overload_kind = OV_ELEMENT_REF;
 						break;
 					case LBRACKET:
-						expr = (Node*)ctx.ast.alloc_node(OverloadExpr, t.range);
+						expr = (Node*)ctx.ast.alloc_node(OverloadExpr, t.range());
 						OverloadExpr* ov_expr = expr.as(OverloadExpr);
 						advance(ctx);
 						(void)expect(ctx, expr, RBRACKET);
 						ov_expr.overload_kind = consume(ctx, EQ) ? OV_ELEMENT_SET : OV_ELEMENT_AT;
-						expr.range.end = ctx.peek(-1).range.end;
+						expr.range.end = ctx.peek(-1).end();
 						break;
 					case NOT_EQUAL:
 					case LESS_EQ:
 					case GREATER:
 					case GREATER_EQ:
-						diagnostics::error(ctx.context, ctx.current.range, "use '<' and '==', other comparison operations will be derived from those");
+						diagnostics::error(ctx.context, ctx.current.range(), "use '<' and '==', other comparison operations will be derived from those");
 						attr_node.flags.has_error = true;
-						expr = ctx.ast.error(ctx.current.range);
+						expr = ctx.ast.error(ctx.current.range());
 						advance(ctx);
 					case PLUSPLUS:
 					case MINUSMINUS:
-						diagnostics::error(ctx.context, ctx.current.range, "Increment and decrement operators '++' and '--' cannot be directly overloaded, use '+=' and '-=' instead");
+						diagnostics::error(ctx.context, ctx.current.range(), "Increment and decrement operators '++' and '--' cannot be directly overloaded, use '+=' and '-=' instead");
 						attr_node.flags.has_error = true;
-						expr = ctx.ast.error(ctx.current.range);
+						expr = ctx.ast.error(ctx.current.range());
 						advance(ctx);
 					case DOT:
-						diagnostics::error(ctx.context, ctx.current.range, "Cannot overload '.'");
+						diagnostics::error(ctx.context, ctx.current.range(), "Cannot overload '.'");
 						attr_node.flags.has_error = true;
-						expr = ctx.ast.error(ctx.current.range);
+						expr = ctx.ast.error(ctx.current.range());
 						advance(ctx);
 					case IDENT:
 						bool is_operator = attr_node.attribute_kind == OPERATOR || attr_node.attribute_kind == OPERATOR_R || attr_node.attribute_kind == OPERATOR_S;
-						if (!is_operator || !next_is_rparen || ctx.current.value != "len") nextcase default;
+						if (!is_operator || !next_is_rparen || ctx.current.value() != "len") nextcase default;
 						expr = make_overload(ctx, ctx.current);
 						expr.as(OverloadExpr).overload_kind = OV_LEN;
 					default:
@@ -897,10 +897,10 @@ fn NodeArray parse_attributes(ContextScope scope, Node* parent_node, AttributePa
 fn Node* parse_expand_decl(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	CtExpandDecl* node = ctx.ast.alloc_node(CtExpandDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 	if (!consume(ctx, LPAREN))
 	{
 		node.flags.has_error = true;
@@ -929,11 +929,11 @@ fn Node* parse_struct_union_decl(ContextScope scope, bool is_sub = false) => @po
 	ParseContext* ctx = scope.ctx;
 	ParseFlags flags = scope.flags;
 
-	Range start  = ctx.current.range;
+	Range start  = ctx.current.range();
 	bool is_struct = ctx.is(STRUCT);
 	advance(ctx);
 	StructDecl* node = ctx.ast.alloc_node(StructDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 	node.is_union = !is_struct;
 
 	if (!is_sub)
@@ -945,7 +945,7 @@ fn Node* parse_struct_union_decl(ContextScope scope, bool is_sub = false) => @po
 		}
 		else
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Structs must have a 'Type' identifier");
+			diagnostics::error(ctx.context, ctx.current.range(), "Structs must have a 'Type' identifier");
 			node.flags.has_error = true;
 		}
 	}
@@ -983,7 +983,7 @@ fn Node* parse_struct_union_decl(ContextScope scope, bool is_sub = false) => @po
 			member_contract = parse_contract_decl(scope);
 		}
 
-		Location member_start = ctx.current.range.start;
+		Location member_start = ctx.current.start;
 		ParseFlags struct_flags;
 		struct_flags.is_struct = true;
 		struct_flags.is_inline = consume(ctx, INLINE);
@@ -1026,7 +1026,7 @@ fn Node* parse_struct_union_decl(ContextScope scope, bool is_sub = false) => @po
 
 		if (ctx.pos == start_pos)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Unexpected token in struct body");
+			diagnostics::error(ctx.context, ctx.current.range(), "Unexpected token in struct body");
 			error_node(ctx, (Node*)node);
 			skip_until(ctx, { EOS, RBRACE });
 			if (ctx.pos == start_pos)
@@ -1057,10 +1057,10 @@ fn Node* parse_struct_union_decl(ContextScope scope, bool is_sub = false) => @po
 fn Node* parse_bitstruct_decl(ContextScope scope, bool is_nested = false) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	StructDecl* node = ctx.ast.alloc_node(StructDecl, ctx.current.range);
+	StructDecl* node = ctx.ast.alloc_node(StructDecl, ctx.current.range());
 	node.is_bitstruct = true;
 	advance(ctx);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (!is_nested || ctx.is(IDENT) || ctx.is(TYPE_IDENT))
 	{
@@ -1071,7 +1071,7 @@ fn Node* parse_bitstruct_decl(ContextScope scope, bool is_nested = false) => @po
 		}
 		else
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Bitstructs must have a name");
+			diagnostics::error(ctx.context, ctx.current.range(), "Bitstructs must have a name");
 			node.flags.has_error = true;
 		}
 	}
@@ -1109,14 +1109,14 @@ fn Node* parse_bitstruct_decl(ContextScope scope, bool is_nested = false) => @po
 	{
 		if (!ctx.is(DOCS_START) && !is_type_primitive(ctx.current.kind) && !ctx.is(IDENT) && !ctx.is(TYPE_IDENT))
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Unexpected token in bitstruct");
+			diagnostics::error(ctx.context, ctx.current.range(), "Unexpected token in bitstruct");
 			skip_until(ctx, { EOS, RBRACE });
 			if (consume(ctx, EOS)) continue;
 			break;
 		}
 
-		VarDecl* field_node = ctx.ast.alloc_node(VarDecl, ctx.current.range);
-		defer field_node.range.end = ctx.peek(-1).range.end;
+		VarDecl* field_node = ctx.ast.alloc_node(VarDecl, ctx.current.range());
+		defer field_node.range.end = ctx.peek(-1).end();
 		field_node.var_kind = VAR_BITFIELD;
 
 		if (ctx.is(DOCS_START)) field_node.contract.set(parse_contract_decl(scope));
@@ -1130,7 +1130,7 @@ fn Node* parse_bitstruct_decl(ContextScope scope, bool is_nested = false) => @po
 		}
 		else
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Expected field name");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected field name");
 			field_node.flags.has_error = true;
 		}
 
@@ -1173,12 +1173,12 @@ fn Node* parse_fault(ContextScope scope)
 	ParseContext* ctx = scope.ctx;
 	Node* contract = ctx.is(DOCS_START) ? parse_contract_decl(scope) : null;
 	if (!ctx.is(CONST_IDENT)) return null;
-	FaultDecl* fault_node = ctx.ast.alloc_node(FaultDecl, ctx.current.range);
+	FaultDecl* fault_node = ctx.ast.alloc_node(FaultDecl, ctx.current.range());
 	fault_node.name.set(ctx.ident(ctx.current));
 	fault_node.contract.set(contract);
 	advance(ctx);
 	parse_decl_tail(scope, fault_node);
-	fault_node.range.end = ctx.peek(-1).range.end;
+	fault_node.range.end = ctx.peek(-1).end();
 	return (Node*)fault_node;
 }
 
@@ -1190,11 +1190,11 @@ fn Node* parse_fault(ContextScope scope)
 fn Node* parse_faultdef_decl(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 
 	FaultdefDecl* node = ctx.ast.alloc_node(FaultdefDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	List{Node*} faults;
 	faults.tinit();
@@ -1202,7 +1202,7 @@ fn Node* parse_faultdef_decl(ContextScope scope) => @pool()
 	// A fault block takes no name; c3c reads it as a fault name.
 	if ((ctx.is(TYPE_IDENT) || ctx.is(IDENT)) && ctx.peek(1).kind == LBRACE)
 	{
-		diagnostics::error(ctx.context, ctx.current.range, "Names of faults must be all uppercase.");
+		diagnostics::error(ctx.context, ctx.current.range(), "Names of faults must be all uppercase.");
 		advance(ctx);
 	}
 
@@ -1214,7 +1214,7 @@ fn Node* parse_faultdef_decl(ContextScope scope) => @pool()
 			Node* fault_node = parse_fault(scope);
 			if (!fault_node)
 			{
-				diagnostics::error(ctx.context, ctx.current.range, "Expected constant identifier for fault");
+				diagnostics::error(ctx.context, ctx.current.range(), "Expected constant identifier for fault");
 				error_node(ctx, (Node*)node);
 				skip_until(ctx, { COMMA, RBRACE, EOS });
 				if (consume(ctx, COMMA)) continue;
@@ -1237,7 +1237,7 @@ fn Node* parse_faultdef_decl(ContextScope scope) => @pool()
 		expect(ctx, (Node*)node, RBRACE);
 		if (ctx.is(EOS))
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "';' wasn't expected here, try removing it.");
+			diagnostics::error(ctx.context, ctx.current.range(), "';' wasn't expected here, try removing it.");
 			advance(ctx);
 		}
 
@@ -1251,7 +1251,7 @@ fn Node* parse_faultdef_decl(ContextScope scope) => @pool()
 		Node* fault_node = parse_fault(scope);
 		if (!fault_node)
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Expected constant identifier for fault");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected constant identifier for fault");
 			error_node(ctx, (Node*)node);
 			skip_until(ctx, { COMMA, EOS });
 			if (consume(ctx, COMMA)) continue;
@@ -1280,10 +1280,10 @@ fn Node* parse_faultdef_decl(ContextScope scope) => @pool()
 fn Node* parse_interface_decl(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	InterfaceDecl* node = ctx.ast.alloc_node(InterfaceDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (ctx.is(TYPE_IDENT))
 	{
@@ -1292,7 +1292,7 @@ fn Node* parse_interface_decl(ContextScope scope) => @pool()
 	}
 	else
 	{
-		diagnostics::error(ctx.context, ctx.current.range, "Interfaces must have a 'Type' identifier");
+		diagnostics::error(ctx.context, ctx.current.range(), "Interfaces must have a 'Type' identifier");
 		node.flags.has_error = true;
 	}
 
@@ -1329,7 +1329,7 @@ fn Node* parse_interface_decl(ContextScope scope) => @pool()
 	{
 		if (!ctx.is(DOCS_START) && !ctx.is(FN))
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Unexpected token in interface body");
+			diagnostics::error(ctx.context, ctx.current.range(), "Unexpected token in interface body");
 			skip_until(ctx, { FN, RBRACE });
 			if (!ctx.is(FN) && !ctx.is(DOCS_START)) break;
 		}
@@ -1371,10 +1371,10 @@ fn Node* parse_interface_decl(ContextScope scope) => @pool()
 fn Node* parse_attrdef_decl(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	AttrdefDecl* node = ctx.ast.alloc_node(AttrdefDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	if (ctx.is(AT_TYPE_IDENT))
 	{
@@ -1383,7 +1383,7 @@ fn Node* parse_attrdef_decl(ContextScope scope) => @pool()
 	}
 	else
 	{
-		diagnostics::error(ctx.context, ctx.current.range, "Attrdef must have a '@Type' identifier");
+		diagnostics::error(ctx.context, ctx.current.range(), "Attrdef must have a '@Type' identifier");
 		node.flags.has_error = true;
 		skip_until(ctx, { LPAREN, EQ, EOS });
 	}
@@ -1421,13 +1421,13 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
 	ParseFlags flags = scope.flags;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	bool is_constdef = ctx.is(CONSTDEF);
 
 	advance(ctx);
 
 	EnumDecl* node = ctx.ast.alloc_node(EnumDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 	node.is_constdef = is_constdef;
 
 	if (ctx.is(TYPE_IDENT))
@@ -1437,7 +1437,7 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 	}
 	else
 	{
-		diagnostics::error(ctx.context, ctx.current.range, "constdef & enum must have a 'Type' identifier");
+		diagnostics::error(ctx.context, ctx.current.range(), "constdef & enum must have a 'Type' identifier");
 		node.flags.has_error = true;
 		skip_until(ctx, { LPAREN, EQ, LBRACE, EOS });
 	}
@@ -1466,7 +1466,7 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 			assoc.init(tmem, 4);
 			while (!ctx.is(RPAREN) && !ctx.eof())
 			{
-				VarDecl* param = ctx.ast.alloc_node(VarDecl, ctx.current.range);
+				VarDecl* param = ctx.ast.alloc_node(VarDecl, ctx.current.range());
 
 				param.type.set(parse_type_expr(scope));
 				if (is_non_type_ident(ctx.current.kind))
@@ -1479,7 +1479,7 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 					parse_attributes(scope, param);
 				}
 
-				param.range.end = ctx.peek(-1).range.end;
+				param.range.end = ctx.peek(-1).end();
 
 				assoc.push((Node*)param);
 				if (!consume(ctx, COMMA)) break;
@@ -1509,7 +1509,7 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 	{
 		if (!ctx.is(DOCS_START) && !ctx.is(CONST_IDENT))
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Expected enum variant or contract");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected enum variant or contract");
 			skip_until(ctx, { COMMA, RBRACE });
 			if (is_token_start_of_decl(ctx.current.kind)) break;
 			consume(ctx, COMMA);
@@ -1522,7 +1522,7 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 			contract = parse_contract_decl(scope);
 		}
 
-		VarDecl* variant = ctx.ast.alloc_node(VarDecl, ctx.current.range);
+		VarDecl* variant = ctx.ast.alloc_node(VarDecl, ctx.current.range());
 		variant.var_kind = VAR_GLOBAL;
 		variant.contract.set(contract);
 		variant.var_flags.is_const = true;
@@ -1543,7 +1543,7 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 		{
 			variant.assoc_values.set(parse_expr(scope));
 		}
-		variant.range.end = ctx.peek(-1).range.end;
+		variant.range.end = ctx.peek(-1).end();
 
 		variants.push(variant);
 
@@ -1568,12 +1568,12 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 fn Node* parse_featdef_decl(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	FeatdefDecl* node = ctx.ast.alloc_node(FeatdefDecl, ctx.current.range);
-	defer node.range.end = ctx.peek(-1).range.end;
+	FeatdefDecl* node = ctx.ast.alloc_node(FeatdefDecl, ctx.current.range());
+	defer node.range.end = ctx.peek(-1).end();
 	advance(ctx);
 	if (!ctx.is(CONST_IDENT))
 	{
-		diagnostics::error(ctx.context, ctx.current.range, "Expected a feature name, like '$featdef MY_FEATURE;'.");
+		diagnostics::error(ctx.context, ctx.current.range(), "Expected a feature name, like '$featdef MY_FEATURE;'.");
 		node.flags.has_error = true;
 		synchronize(ctx, DECLARATION);
 		return node;
@@ -1627,16 +1627,16 @@ fn bool can_be_generic(DeclHeader* decl) @local
 fn Node* parse_generic_decl(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	Range start = ctx.current.range;
+	Range start = ctx.current.range();
 	advance(ctx);
 	if (ctx.is(GREATER))
 	{
-		diagnostics::error(ctx.context, ctx.current.range, "At least one parameter is required");
-		return ctx.ast.error(ctx.current.range);
+		diagnostics::error(ctx.context, ctx.current.range(), "At least one parameter is required");
+		return ctx.ast.error(ctx.current.range());
 	}
 
 	GenericDecl* node = ctx.ast.alloc_node(GenericDecl, start);
-	defer node.range.end = ctx.peek(-1).range.end;
+	defer node.range.end = ctx.peek(-1).end();
 
 	List{Node*} params;
 	params.tinit();
@@ -1644,7 +1644,7 @@ fn Node* parse_generic_decl(ContextScope scope) => @pool()
 	{
 		if (!ctx.is(TYPE_IDENT) && !ctx.is(CONST_IDENT) && !ctx.is(IDENT))
 		{
-			diagnostics::error(ctx.context, ctx.current.range, "Expected type or constant identifier in generic list");
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected type or constant identifier in generic list");
 			node.flags.has_error = true;
 
 			skip_until(ctx, { COMMA, GREATER });
