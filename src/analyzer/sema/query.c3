@@ -944,10 +944,7 @@ fn bool is_matching_associated_type(Node* assoc_type_node, String clean_type, St
 	return false;
 }
 
-fn Node*? check_fn_list_for_function(AnalyzerContext* context, DeclInfo* head, SourceFile* sf = null, Location loc = { -1, -1 })
-	=> @first_accessible(context, sf, loc, head, $skip_methods: true);
-
-fn Node*? check_macro_list_for_macro(AnalyzerContext* context, DeclInfo* head, SourceFile* sf = null, Location loc = { -1, -1 })
+fn Node*? first_callable(AnalyzerContext* context, DeclInfo* head, SourceFile* sf = null, Location loc = { -1, -1 })
 	=> @first_accessible(context, sf, loc, head, $skip_methods: true);
 
 fn Node*? find_attrmacro_in_scope(AnalyzerContext* context, SourceFile* sf, String name, String caller_mod = "", Location loc = { -1, -1 })
@@ -1004,11 +1001,11 @@ fn Node*? find_callable_in_module(AnalyzerContext* context, Module* mod, String 
 	{
 		if (try fn_info = context.registry.functions.get(qname))
 		{
-			if (try n = check_fn_list_for_function(context, fn_info, sf, loc)) return n;
+			if (try n = first_callable(context, fn_info, sf, loc)) return n;
 		}
 		if (try mac_info = context.registry.macros.get(qname))
 		{
-			if (try n = check_macro_list_for_macro(context, mac_info, sf, loc)) return n;
+			if (try n = first_callable(context, mac_info, sf, loc)) return n;
 		}
 	}
 	foreach (stmt : mod.nodes)
@@ -1082,27 +1079,27 @@ fn Node*? find_callable_in_scope(AnalyzerContext* context, SourceFile* sf, Strin
 		String local_qname = string::tformat("%s::%s", effective_mod, name);
 		if (try fn_info = context.registry.functions.get(local_qname))
 		{
-			if (try n = check_fn_list_for_function(context, fn_info, sf, loc)) return n;
+			if (try n = first_callable(context, fn_info, sf, loc)) return n;
 		}
 		if (try mac_info = context.registry.macros.get(local_qname))
 		{
-			if (try n = check_macro_list_for_macro(context, mac_info, sf, loc)) return n;
+			if (try n = first_callable(context, mac_info, sf, loc)) return n;
 		}
 	}
 
 	if (try fn_info = context.registry.functions.get(name))
 	{
-		if (try fn_node = check_fn_list_for_function(context, fn_info, sf, loc)) return fn_node;
+		if (try fn_node = first_callable(context, fn_info, sf, loc)) return fn_node;
 	}
 	if (try mac_info = context.registry.macros.get(name))
 	{
-		if (try mac_node = check_macro_list_for_macro(context, mac_info, sf, loc)) return mac_node;
+		if (try mac_node = first_callable(context, mac_info, sf, loc)) return mac_node;
 	}
 
 	String clean_name = name.strip_prefix("@");
 	if (try mac_info = context.registry.macros.get(clean_name))
 	{
-		if (try mac_node = check_macro_list_for_macro(context, mac_info, sf, loc)) return mac_node;
+		if (try mac_node = first_callable(context, mac_info, sf, loc)) return mac_node;
 	}
 
 	// Callables of other modules need their module named, unless `@builtin`.
@@ -1114,11 +1111,11 @@ fn Node*? find_callable_in_scope(AnalyzerContext* context, SourceFile* sf, Strin
 			String imp_qname = string::tformat("%s::%s", imp, name);
 			if (try fn_info = context.registry.functions.get(imp_qname))
 			{
-				if (try fn_node = check_fn_list_for_function(context, fn_info, sf, loc) && cursor::has_attribute(fn_node, BUILTIN, null)) return fn_node;
+				if (try fn_node = first_callable(context, fn_info, sf, loc) && cursor::has_attribute(fn_node, BUILTIN, null)) return fn_node;
 			}
 			if (try mac_info = context.registry.macros.get(imp_qname))
 			{
-				if (try mac_node = check_macro_list_for_macro(context, mac_info, sf, loc) && cursor::has_attribute(mac_node, BUILTIN, null)) return mac_node;
+				if (try mac_node = first_callable(context, mac_info, sf, loc) && cursor::has_attribute(mac_node, BUILTIN, null)) return mac_node;
 			}
 		}
 	}
