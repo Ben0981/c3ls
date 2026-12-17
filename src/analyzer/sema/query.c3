@@ -791,14 +791,14 @@ fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, St
 	{
 		if (clean_type.contains("::"))
 		{
-			if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(clean_type) ?? (TypeInfo*)null)) return accessible;
+			if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(clean_type) ?? (DeclInfo*)null)) return accessible;
 		}
 
 		String caller_mod = caller_module(sf, loc);
 		if (caller_mod.len > 0)
 		{
 			String local_qname = string::tformat("%s::%s", caller_mod, clean_type);
-			if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(local_qname) ?? (TypeInfo*)null)) return accessible;
+			if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(local_qname) ?? (DeclInfo*)null)) return accessible;
 		}
 
 		if (sf)
@@ -807,7 +807,7 @@ fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, St
 			{
 				String imp_qname = string::tformat("%s::%s", imp, clean_type);
 				// A generic module's type yields to any other, which the search below finds.
-				if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (TypeInfo*)null) && !in_generic_module(context, accessible, imp)) return accessible;
+				if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (DeclInfo*)null) && !in_generic_module(context, accessible, imp)) return accessible;
 			}
 		}
 
@@ -944,10 +944,10 @@ fn bool is_matching_associated_type(Node* assoc_type_node, String clean_type, St
 	return false;
 }
 
-fn Node*? check_fn_list_for_function(AnalyzerContext* context, FunctionInfo* head, SourceFile* sf = null, Location loc = { -1, -1 })
+fn Node*? check_fn_list_for_function(AnalyzerContext* context, DeclInfo* head, SourceFile* sf = null, Location loc = { -1, -1 })
 	=> @first_accessible(context, sf, loc, head, $skip_methods: true);
 
-fn Node*? check_macro_list_for_macro(AnalyzerContext* context, MacroInfo* head, SourceFile* sf = null, Location loc = { -1, -1 })
+fn Node*? check_macro_list_for_macro(AnalyzerContext* context, DeclInfo* head, SourceFile* sf = null, Location loc = { -1, -1 })
 	=> @first_accessible(context, sf, loc, head, $skip_methods: true);
 
 fn Node*? find_attrmacro_in_scope(AnalyzerContext* context, SourceFile* sf, String name, String caller_mod = "", Location loc = { -1, -1 })
@@ -957,7 +957,7 @@ fn Node*? find_attrmacro_in_scope(AnalyzerContext* context, SourceFile* sf, Stri
 	if (caller_mod.len > 0)
 	{
 		String local_qname = string::tformat("%s::%s", caller_mod, name);
-		if (try accessible = @first_accessible(context, sf, loc, context.registry.attrmacros.get(local_qname) ?? (AttrdefInfo*)null)) return accessible;
+		if (try accessible = @first_accessible(context, sf, loc, context.registry.attrmacros.get(local_qname) ?? (DeclInfo*)null)) return accessible;
 	}
 
 	if (sf)
@@ -966,7 +966,7 @@ fn Node*? find_attrmacro_in_scope(AnalyzerContext* context, SourceFile* sf, Stri
 		foreach (imp : imports)
 		{
 			String imp_qname = string::tformat("%s::%s", imp, name);
-			if (try accessible = @first_accessible(context, sf, loc, context.registry.attrmacros.get(imp_qname) ?? (AttrdefInfo*)null)) return accessible;
+			if (try accessible = @first_accessible(context, sf, loc, context.registry.attrmacros.get(imp_qname) ?? (DeclInfo*)null)) return accessible;
 		}
 	}
 
@@ -1039,7 +1039,7 @@ fn Node*? find_symbol_in_module(AnalyzerContext* context, Module* mod, String sy
 	String qname = string::tformat("%s::%s", mod.name, symbol_name);
 	if (context.registry)
 	{
-		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(qname) ?? (TypeInfo*)null)) return accessible;
+		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(qname) ?? (DeclInfo*)null)) return accessible;
 	}
 
 	foreach (stmt : mod.nodes)
@@ -1150,7 +1150,7 @@ const String ANY_VECTOR = "[<>]";
 fn Node* pick_method(AnalyzerContext* context, String key, String name, String type, SourceFile* sf, Location loc, String caller_mod, List{Node*}* all = null, bool any_element = false) @local
 {
 	Node* found = null;
-	foreach (m : ranked(context, sf, loc, context.registry.methods_by_type.get(key) ?? (MethodInfo*)null))
+	foreach (m : ranked(context, sf, loc, context.registry.methods_by_type.get(key) ?? (DeclInfo*)null))
 	{
 		if (cursor::spelling(m.node, tmem).strip_prefix("@") != name) continue;
 		if (!(is_matching_associated_type(receiver_type_expr(m.node), type, any_element: any_element) ?? false)) continue;
@@ -2580,7 +2580,7 @@ fn OperatorMatch declared_operator_method(AnalyzerContext* context, SourceFile* 
 	OperatorMatch found;
 	if (!context.registry || !t.len || t.ends_with("*") || t.ends_with("]")) return found;
 	String base = generic_base(t);
-	foreach (op : ranked(context, sf, loc, context.registry.methods_by_type.get(method_key(base)) ?? (MethodInfo*)null))
+	foreach (op : ranked(context, sf, loc, context.registry.methods_by_type.get(method_key(base)) ?? (DeclInfo*)null))
 	{
 		if (found.level == EXACT) break;
 		Node* method = op.node;
@@ -3459,7 +3459,7 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 
 	if (context && context.registry)
 	{
-		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(symbol_name) ?? (TypeInfo*)null)) return accessible;
+		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(symbol_name) ?? (DeclInfo*)null)) return accessible;
 
 		String caller_mod = get_module_name_at_location(sf, loc);
 		if (try c = find_callable_in_scope(context, sf, symbol_name, caller_mod, loc)) return c;
@@ -3468,7 +3468,7 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 		foreach (imp : imports)
 		{
 			String imp_qname = string::tformat("%s::%s", imp, symbol_name);
-			if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (TypeInfo*)null)) return accessible;
+			if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (DeclInfo*)null)) return accessible;
 		}
 	}
 

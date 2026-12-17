@@ -68,7 +68,7 @@ fn void method_with_params()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::greet")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::greet")!!;
 	test::ne(func_info, null);
 	FnDecl* func = func_info.node.as(FnDecl);
 	TypeExpr* type = func.associated_type.get()!!.as(TypeExpr);
@@ -96,7 +96,7 @@ fn void macro_with_params()
 	assert(context.registry.macros.has_key("hello::foo"));
 	assert(context.registry.macros.has_key("hello::bar"));
 
-	MacroInfo* macro_info = context.registry.macros.get("hello::greet")!!;
+	DeclInfo* macro_info = context.registry.macros.get("hello::greet")!!;
 	MacroDecl* macro_decl = macro_info.node.as(MacroDecl);
 	test::eq(macro_decl.name.text(), "greet");
 

@@ -85,34 +85,35 @@ fn void register_and_dispatch(AnalyzerContext* context, SourceFile* sf, Module* 
 			register_attrdef(context, sf, mod, node);
 		case FEATDEF_DECL:
 			// Features are global, not members of a module.
-			if (try name = cursor::decl_name(node)) @index(context.registry.features, FEATURES, FeatureInfo, context, sf, mod, node, name.text);
+			if (try name = cursor::decl_name(node)) index(context, &context.registry.features, sf, mod, node, name.text);
 		default:
 			break;
 	}
 }
 
 <*
- Adds `node` of `mod` to the front of its `mod::name` list in `#map`, which is `$map`.
+ Adds `node` of `mod` to the front of its `mod::name` list in `map`.
  @return "The qualified name, or \"\" when the declaration has no name"
 *>
-macro String @register(#map, RegistryMap $map, $Info, AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node) @local
+fn String register_named(AnalyzerContext* context, DeclMap* map, SourceFile* sf, Module* mod, Node* node) @local
 {
 	Ident*? name = cursor::decl_name(node);
 	if (catch name) return "";
-	return @index(#map, $map, $Info, context, sf, mod, node, string::tformat("%s::%s", mod.name, name.text));
+	return index(context, map, sf, mod, node, string::tformat("%s::%s", mod.name, name.text));
 }
 
 <*
- Adds `node` of `mod` to the front of the `key` list in `#map`, which is `$map`.
+ Adds `node` of `mod` to the front of the `key` list in `map`.
+ @param [&in] context
  @return "The copy of `key` in the registrations of `sf`"
 *>
-macro String @index(#map, RegistryMap $map, $Info, AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node, String key) @local
+fn String index(AnalyzerContext* context, DeclMap* map, SourceFile* sf, Module* mod, Node* node, String key) @local
 {
 	String owned_key = key.copy(context.allocator);
-	$Info* info = alloc::new(context.allocator, $Info);
-	*info = { .next = #map.get(owned_key) ?? null, .mod = mod.name, .node = node };
-	#map.set(owned_key, info);
-	context::file_state(context, sf).registrations.push({ $map, owned_key });
+	DeclInfo* info = alloc::new(context.allocator, DeclInfo);
+	*info = { .next = map.get(owned_key) ?? null, .mod = mod.name, .node = node };
+	map.set(owned_key, info);
+	context::file_state(context, sf).registrations.push({ map, owned_key });
 	return owned_key;
 }
 
@@ -130,19 +131,19 @@ fn void register_type(AnalyzerContext* context, SourceFile* sf, Module* mod, Nod
 			return;
 	}
 
-	String qname = @register(context.registry.types, TYPES, TypeInfo, context, sf, mod, node);
+	String qname = register_named(context, &context.registry.types, sf, mod, node);
 	if (qname.len) lookup::register_type(context.lookup, context.allocator, qname);
 }
 
 fn void register_function(AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node)
 {
-	@register(context.registry.functions, FUNCTIONS, FunctionInfo, context, sf, mod, node);
+	register_named(context, &context.registry.functions, sf, mod, node);
 	if (try receiver = node.as(FnDecl).associated_type.get()) register_method(context, sf, mod, node, receiver);
 }
 
 fn void register_macro(AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node)
 {
-	@register(context.registry.macros, MACROS, MacroInfo, context, sf, mod, node);
+	register_named(context, &context.registry.macros, sf, mod, node);
 	if (try receiver = node.as(MacroDecl).associated_type.get()) register_method(context, sf, mod, node, receiver);
 }
 
@@ -160,10 +161,10 @@ fn void register_method(AnalyzerContext* context, SourceFile* sf, Module* mod, N
 
 fn void index_method(AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node, String key) @local
 {
-	@index(context.registry.methods_by_type, METHODS_BY_TYPE, MethodInfo, context, sf, mod, node, key);
+	index(context, &context.registry.methods_by_type, sf, mod, node, key);
 }
 
 fn void register_attrdef(AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node)
 {
-	@register(context.registry.attrmacros, ATTRMACROS, AttrdefInfo, context, sf, mod, node);
+	register_named(context, &context.registry.attrmacros, sf, mod, node);
 }

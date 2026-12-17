@@ -651,7 +651,7 @@ fn void test_vasplat_slice()
 	bool success = context::process(context, source_code, "test");
 	test::eq(success, true);
 
-	MacroInfo* macro_info = context.registry.macros.get("hello::@forward")!!;
+	DeclInfo* macro_info = context.registry.macros.get("hello::@forward")!!;
 	MacroDecl* macro_decl = macro_info.node.as(MacroDecl);
 	CompoundStmt* body = macro_decl.body.get()!!.as(CompoundStmt);
 	ExprStmt* expr_stmt = body.statements[0].as(ExprStmt);

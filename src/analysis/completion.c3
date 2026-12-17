@@ -1184,7 +1184,7 @@ fn void GlobalMatches.add_types(&self, Context* ctx, bool types_only)
 {
 	ctx.ws.ctx.registry.types.@each(; qname, head)
 	{
-		for (TypeInfo* ty_info = head; ty_info; ty_info = ty_info.next)
+		for (DeclInfo* ty_info = head; ty_info; ty_info = ty_info.next)
 		{
 			Node* node = ty_info.node;
 			if (!node) continue;
@@ -1604,7 +1604,7 @@ fn void provide_methods_for_type(Context* ctx, List{CompletionItem}* items, Stri
 		if (query::is_vector_type(clean_type)) keys.push(query::ANY_VECTOR);
 		foreach (key : keys)
 		{
-			query::@each_declaration(actx.registry.methods_by_type, key; MethodInfo* m)
+			query::@each_declaration(actx.registry.methods_by_type, key; DeclInfo* m)
 			{
 				Node* method = m.node;
 				String name = cursor::decl_name(method).text ?? "";

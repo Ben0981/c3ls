@@ -90,7 +90,7 @@ fn void function_if()
 	Module* mod = context.modules.get("hello")!!;
 	test::ne(mod, null);
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::greet")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::greet")!!;
 	test::eq(func_info.mod, "hello");
 	Node* node = func_info.node;
 	test::eq(node.kind, NodeKind.FN_DECL);

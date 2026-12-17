@@ -68,7 +68,7 @@ faultdef NOT_A_FEATURE_LIST;
 *>
 fn Node*? featdef_of(AnalyzerContext* context, String name)
 {
-	FeatureInfo* def = context.registry.features.get(name) ?? null;
+	DeclInfo* def = context.registry.features.get(name) ?? null;
 	if (!def) return NOT_FOUND~;
 	while (def.next) def = def.next;
 	return def.node;
@@ -449,7 +449,7 @@ fn void platform_variants(AnalyzerContext* context, Node* decl, List{Node*}* out
 	if (try receiver = receiver_type_expr(decl))
 	{
 		String receiver_name = cursor::raw_type_identifier(receiver) ?? "";
-		@each_declaration(context.registry.methods_by_type, method_key(receiver_name); MethodInfo* m)
+		@each_declaration(context.registry.methods_by_type, method_key(receiver_name); DeclInfo* m)
 		{
 			if (m.node.kind == decl.kind && cursor::spelling(m.node, tmem) == name && (cursor::raw_type_identifier(receiver_type_expr(m.node)) ?? "") == receiver_name) found.push(m.node);
 		};
@@ -459,17 +459,17 @@ fn void platform_variants(AnalyzerContext* context, Node* decl, List{Node*}* out
 		switch (decl.kind)
 		{
 			case FN_DECL:
-				@each_declaration(context.registry.functions, qname; FunctionInfo* f)
+				@each_declaration(context.registry.functions, qname; DeclInfo* f)
 				{
 					if (!@ok(receiver_type_expr(f.node))) found.push(f.node);
 				};
 			case MACRO_DECL:
-				@each_declaration(context.registry.macros, qname; MacroInfo* f)
+				@each_declaration(context.registry.macros, qname; DeclInfo* f)
 				{
 					if (!@ok(receiver_type_expr(f.node))) found.push(f.node);
 				};
 			default:
-				@each_declaration(context.registry.types, qname; TypeInfo* t)
+				@each_declaration(context.registry.types, qname; DeclInfo* t)
 				{
 					if (t.node.kind == decl.kind) found.push(t.node);
 				};

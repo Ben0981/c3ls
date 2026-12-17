@@ -137,7 +137,7 @@ fn void check_featdef(AnalyzerContext* context, FeatdefDecl* fd) @local
 	// Like c3c, a derived feature declared more than once is reported on its
 	// later declarations and not evaluated.
 	bool redeclared;
-	for (FeatureInfo* info = context.registry.features.get(name.text) ?? null; info; info = info.next)
+	for (DeclInfo* info = context.registry.features.get(name.text) ?? null; info; info = info.next)
 	{
 		if (info.node != fd && (@ok(info.node.as(FeatdefDecl).value.get()) || @ok(fd.value.get()))) redeclared = true;
 	}
@@ -241,7 +241,7 @@ fn bool stdlib_declares_features(AnalyzerContext* context) @local
 	bool found;
 	context.registry.features.@each(; key, info)
 	{
-		for (FeatureInfo* i = info; i && !found; i = i.next) found = i.mod == "std" || i.mod.starts_with("std::");
+		for (DeclInfo* i = info; i && !found; i = i.next) found = i.mod == "std" || i.mod.starts_with("std::");
 	};
 	return found;
 }

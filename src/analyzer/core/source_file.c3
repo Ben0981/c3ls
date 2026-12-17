@@ -62,16 +62,15 @@ fn bool node_in_file(Node** node, any sf) @local => anycast(sf, SourceFile)!!.co
 fn bool decl_in_file(ModuleDecl** decl, any sf) @local => anycast(sf, SourceFile)!!.contains_node((Node*)*decl);
 
 <*
- Frees from the `name` list of the registry map `#map` the entries declared
- in `sf`, and `name` once it has none left.
+ Frees the entries of the `name` list of `map` declared in `sf`, and `name` once it has none left.
 *>
-macro void @drop_entries_of(Allocator allocator, #map, String name, SourceFile* sf)
+fn void drop_entries_of(Allocator allocator, DeclMap* map, String name, SourceFile* sf) @local
 {
-	$Typeof(#map.get(name)!!) curr = #map.get(name) ?? null;
-	$Typeof(curr) prev = null;
+	DeclInfo* curr = map.get(name) ?? null;
+	DeclInfo* prev;
 	while (curr)
 	{
-		var next = curr.next;
+		DeclInfo* next = curr.next;
 		if (!sf.contains_node(curr.node))
 		{
 			prev = curr;
@@ -84,13 +83,13 @@ macro void @drop_entries_of(Allocator allocator, #map, String name, SourceFile* 
 			}
 			else
 			{
-				*#map.get_ref(name)!! = next;
+				*map.get_ref(name)!! = next;
 			}
 			alloc::free(allocator, curr);
 		}
 		curr = next;
 	}
-	if (!(#map.get(name) ?? null)) (void)#map.remove(name);
+	if (!(map.get(name) ?? null)) (void)map.remove(name);
 }
 
 fn void unregister_source_file(AnalyzerContext* context, SourceFile* sf)
@@ -99,21 +98,7 @@ fn void unregister_source_file(AnalyzerContext* context, SourceFile* sf)
 
 	FileState*? state = context.file_states.get_ref(sf.path);
 	if (catch state) return;
-	if (Registry* reg = context.registry)
-	{
-		foreach (r : state.registrations)
-		{
-			switch (r.map)
-			{
-				case TYPES: @drop_entries_of(context.allocator, reg.types, r.key, sf);
-				case FUNCTIONS: @drop_entries_of(context.allocator, reg.functions, r.key, sf);
-				case MACROS: @drop_entries_of(context.allocator, reg.macros, r.key, sf);
-				case ATTRMACROS: @drop_entries_of(context.allocator, reg.attrmacros, r.key, sf);
-				case METHODS_BY_TYPE: @drop_entries_of(context.allocator, reg.methods_by_type, r.key, sf);
-				case FEATURES: @drop_entries_of(context.allocator, reg.features, r.key, sf);
-			}
-		}
-	}
+	foreach (r : state.registrations) drop_entries_of(context.allocator, r.map, r.key, sf);
 	foreach (mod : state.modules)
 	{
 		mod.nodes.remove_using_test(&node_in_file, sf);

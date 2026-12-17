@@ -344,7 +344,7 @@ fn String[] LspProject.declarations(&self, String path)
 	List{String} out;
 	out.tinit(state.modules.len() + state.registrations.len());
 	foreach (mod : state.modules) out.push(mod.name.tcopy());
-	foreach (r : state.registrations) out.push(string::tformat("%s %s", r.map, r.key));
+	foreach (r : state.registrations) out.push(string::tformat("%p %s", r.map, r.key));
 	return out.array_view();
 }
 

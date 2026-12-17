@@ -89,19 +89,14 @@ struct ParseContext
 	Visibility current_section_visibility;
 }
 
-struct FunctionInfo
+struct DeclInfo
 {
-	FunctionInfo* next;
+	DeclInfo* next;
 	String mod;
 	Node* node;
 }
 
-struct MacroInfo
-{
-	MacroInfo* next;
-	String mod;
-	Node* node;
-}
+alias DeclMap = HashMap{String, DeclInfo*};
 
 enum TypeModifierKind : char
 {
@@ -123,64 +118,26 @@ fn bool ImportInfo.eq(self, ImportInfo other) @operator(==)
 	return self.path == other.path && self.node == other.node;
 }
 
-struct TypeInfo
-{
-	TypeInfo* next;
-	String mod;
-	Node* node;
-}
-
 struct VariableInfo
 {
 	String name;
 	Node* node;
 }
 
-struct MethodInfo
-{
-	MethodInfo* next;
-	String mod;
-	Node* node;
-}
-
-struct AttrdefInfo
-{
-	AttrdefInfo* next;
-	String mod;
-	Node* node;
-}
-
-struct FeatureInfo
-{
-	FeatureInfo* next;
-	String mod;
-	Node* node;
-}
-
-enum RegistryMap
-{
-	TYPES,
-	FUNCTIONS,
-	MACROS,
-	ATTRMACROS,
-	METHODS_BY_TYPE,
-	FEATURES,
-}
-
 struct Registration
 {
-	RegistryMap map;
+	DeclMap* map;
 	String key;
 }
 
 struct Registry
 {
-	HashMap{String, TypeInfo*} types;
-	HashMap{String, FunctionInfo*} functions;
-	HashMap{String, MacroInfo*} macros;
-	HashMap{String, AttrdefInfo*} attrmacros;
-	HashMap{String, MethodInfo*} methods_by_type;
-	HashMap{String, FeatureInfo*} features;
+	DeclMap types;
+	DeclMap functions;
+	DeclMap macros;
+	DeclMap attrmacros;
+	DeclMap methods_by_type;
+	DeclMap features;
 }
 
 struct Scope

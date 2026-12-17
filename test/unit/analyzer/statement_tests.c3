@@ -46,7 +46,7 @@ fn void switch_stmt()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl          = func_info.node.as(FnDecl);
 	CompoundStmt* fn_comp = fn_decl.body.get()!!.as(CompoundStmt);
 	WhileStmt* loop       = fn_comp.statements[1].as(WhileStmt);
@@ -93,7 +93,7 @@ fn void ct_switch_stmt()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl          = func_info.node.as(FnDecl);
 	CompoundStmt* fn_comp = fn_decl.body.get()!!.as(CompoundStmt);
 	CtSwitchStmt* sw      = fn_comp.statements[0].as(CtSwitchStmt);
@@ -129,7 +129,7 @@ fn void if_elseif_else()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl          = func_info.node.as(FnDecl);
 	CompoundStmt* fn_comp = fn_decl.body.get()!!.as(CompoundStmt);
 	IfStmt* if_stmt       = fn_comp.statements[0].as(IfStmt);
@@ -169,7 +169,7 @@ fn void ct_if_else()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl          = func_info.node.as(FnDecl);
 	CompoundStmt* fn_comp = fn_decl.body.get()!!.as(CompoundStmt);
 
@@ -204,7 +204,7 @@ fn void for_stmt()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl          = func_info.node.as(FnDecl);
 	CompoundStmt* fn_comp = fn_decl.body.get()!!.as(CompoundStmt);
 	ForStmt* for_stmt     = fn_comp.statements[0].as(ForStmt);
@@ -239,7 +239,7 @@ fn void while_stmt()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl          = func_info.node.as(FnDecl);
 	CompoundStmt* fn_comp = fn_decl.body.get()!!.as(CompoundStmt);
 
@@ -273,7 +273,7 @@ fn void ct_assert_stmt()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl          = func_info.node.as(FnDecl);
 	CompoundStmt* fn_comp = fn_decl.body.get()!!.as(CompoundStmt);
 
@@ -299,7 +299,7 @@ fn void ct_error_stmt()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl          = func_info.node.as(FnDecl);
 	CompoundStmt* fn_comp = fn_decl.body.get()!!.as(CompoundStmt);
 
@@ -326,7 +326,7 @@ fn void var_decl_stmt()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl          = func_info.node.as(FnDecl);
 	CompoundStmt* fn_comp = fn_decl.body.get()!!.as(CompoundStmt);
 
@@ -364,7 +364,7 @@ fn void foreach_stmt()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl          = func_info.node.as(FnDecl);
 	CompoundStmt* body_stmt = fn_decl.body.get()!!.as(CompoundStmt);
 	// foreach LOOP: (x : arr) — labeled, no reverse,  no index, no type, no ref
@@ -483,7 +483,7 @@ fn void err_foreach_missing_name_after_type()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl         = func_info.node.as(FnDecl);
 	CompoundStmt* body_stmt = fn_decl.body.get()!!.as(CompoundStmt);
 	// foreach still produces a FOREACH_STMT node; value has type but name = -1
@@ -510,7 +510,7 @@ fn void err_foreach_missing_name_no_type()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl         = func_info.node.as(FnDecl);
 	CompoundStmt* body_stmt = fn_decl.body.get()!!.as(CompoundStmt);
 	// value_by_ref set, no type, name = -1
@@ -539,7 +539,7 @@ fn void err_foreach_missing_colon()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl         = func_info.node.as(FnDecl);
 	CompoundStmt* body_stmt = fn_decl.body.get()!!.as(CompoundStmt);
 	// the foreach node has kind ERROR due to the missing colon
@@ -560,7 +560,7 @@ fn void err_while_body_var_without_name()
 	bool success = context::process(context, source_code, "test");
 	test::eq(success, false);
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	CompoundStmt* body_stmt = func_info.node.as(FnDecl).body.get()!!.as(CompoundStmt);
 	WhileStmt* while_stmt = body_stmt.statements[0].as(WhileStmt);
 	test::eq(while_stmt.body.flags.has_error, true);
@@ -660,7 +660,7 @@ fn void do_while_stmt()
 	test::eq(parser_tests::count_kind(mod, MODULE_DECL), 1);
 	test::eq(parser_tests::count_kind(mod, FN_DECL), 1);
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl         = func_info.node.as(FnDecl);
 	CompoundStmt* func_body = fn_decl.body.get()!!.as(CompoundStmt);
 	test::eq(func_body.statements.len, 3);
@@ -761,7 +761,7 @@ fn void ct_foreach_stmt()
 	test::eq(parser_tests::count_kind(mod, MACRO_DECL), 2);
 	test::eq(parser_tests::count_kind(mod, FN_DECL), 1);
 
-	MacroInfo* macro_info = context.registry.macros.get("hello::@create_set")!!;
+	DeclInfo* macro_info = context.registry.macros.get("hello::@create_set")!!;
 	MacroDecl* macro_decl = macro_info.node.as(MacroDecl);
 	CompoundStmt* macro_body = macro_decl.body.get()!!.as(CompoundStmt);
 	CtForeachStmt* foreach_stmt = macro_body.statements[0].as(CtForeachStmt);
@@ -784,7 +784,7 @@ fn void ct_foreach_stmt()
 	test::eq(foreach_body.statements.len, 1);
 	test::eq(foreach_body.statements[0].kind, NodeKind.EXPR_STMT);
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::inline_foreach")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::inline_foreach")!!;
 	FnDecl* fn_decl = func_info.node.as(FnDecl);
 	CompoundStmt* fn_body = fn_decl.body.get()!!.as(CompoundStmt);
 	foreach_stmt = fn_body.statements[0].as(CtForeachStmt);
@@ -818,7 +818,7 @@ fn void decl_stmt_ambiguity()
 
 	Module* mod = context.modules.get("hello")!!;
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl         = func_info.node.as(FnDecl);
 
 	CompoundStmt* func_body = fn_decl.body.get()!!.as(CompoundStmt);
@@ -856,7 +856,7 @@ fn void asm_stmt()
 	Module* mod = context.modules.get("hello")!!;
 	test::eq(parser_tests::count_kind(mod, FN_DECL), 2);
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl = func_info.node.as(FnDecl);
 	CompoundStmt* body = fn_decl.body.get()!!.as(CompoundStmt);
 	test::eq(body.statements.len, 2);
@@ -885,7 +885,7 @@ fn void switch_jump_attr()
 	bool success = context::process(context, source_code, "test");
 	test::eq(success, true);
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl = func_info.node.as(FnDecl);
 	CompoundStmt* body = fn_decl.body.get()!!.as(CompoundStmt);
 	SwitchStmt* sw = body.statements[0].as(SwitchStmt);
@@ -915,7 +915,7 @@ fn void ct_switch_empty_default_comment()
 	bool success = context::process(context, source_code, "test");
 	test::eq(success, true);
 
-	FunctionInfo* func_info = context.registry.functions.get("hello::foo")!!;
+	DeclInfo* func_info = context.registry.functions.get("hello::foo")!!;
 	FnDecl* fn_decl = func_info.node.as(FnDecl);
 	CompoundStmt* body = fn_decl.body.get()!!.as(CompoundStmt);
 	CtSwitchStmt* sw = body.statements[0].as(CtSwitchStmt);
