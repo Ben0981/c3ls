@@ -16,7 +16,7 @@ fn String signature(AnalyzerContext* ctx, Node* node, String name, bool single_l
 			return string::tformat("type %s", name);
 		case TRY_EXPR:
 			String vtype = type_text(ctx, node.as(TryExpr).type);
-			if (!vtype.len) vtype = node.resolved_type.get().name ?? "";
+			if (try sf = source_file::file_of(ctx, node) && !vtype.len) vtype = (LocalBinding){ .node = node }.type(ctx, sf);
 			return string::tformat("try %s %s", vtype ?: "var", name);
 		case CATCH_EXPR:
 			return string::tformat("catch %s %s", type_text(ctx, node.as(CatchExpr).type) ?: "fault", name);

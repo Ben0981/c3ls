@@ -5,7 +5,6 @@ alias NodeArray = Node*[];
 alias NullableNode = Nullable{Node};
 alias NullableIdent = Nullable{Ident};
 alias NullableGenerics = Nullable{GenericDecl};
-alias NullableType = Nullable{Type};
 
 <*
  Text of the name, or "" when there is none.
@@ -53,7 +52,6 @@ struct Node
 	NodeFlags flags;
 	Range range;
 	NodeID id;
-	NullableType resolved_type;
 }
 
 <*

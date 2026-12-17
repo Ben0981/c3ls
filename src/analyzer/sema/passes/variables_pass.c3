@@ -112,18 +112,6 @@ fn void run_variable_pass(SemaContext* ctx) => @pool()
 				{
 					lookup::register_type(ctx.context.lookup, ctx.context.allocator, type_name);
 				}
-				if (root_node.kind != STRUCT_DECL) break;
-				foreach (f : root_node.as(StructDecl).fields)
-				{
-					if (f && f.kind == VAR_DECL)
-					{
-						VarDecl* vd = f.as(VarDecl);
-						if (try type = vd.type.get())
-						{
-							vd.node.resolved_type = ast::@nullable(resolve_ast_type(ctx, type));
-						}
-					}
-				}
 			case CT_IF_STMT:
 			case VAR_DECL:
 			case FN_DECL:
@@ -133,24 +121,6 @@ fn void run_variable_pass(SemaContext* ctx) => @pool()
 				continue;
 		}
 	};
-}
-
-fn Type*? resolve_ast_type(SemaContext* ctx, Node* type_node)
-{
-	if (!type_node) return NOT_FOUND~;
-	return type_named(ctx, cursor::instance_name(type_node));
-}
-
-<*
- Type registered as `name`, such as `List{int}`, registering it on first use.
- @param [&in] ctx
-*>
-fn Type*? type_named(SemaContext* ctx, String name) @local
-{
-	if (!ctx.context.lookup || name.len == 0) return NOT_FOUND~;
-	if (try ty = lookup::get_type_by_name(ctx.context.lookup, name)) return ty;
-	lookup::register_type(ctx.context.lookup, ctx.context.allocator, name);
-	return lookup::get_type_by_name(ctx.context.lookup, name);
 }
 
 fn void push_scope(SemaContext* ctx, Node* node)
@@ -173,47 +143,6 @@ fn void pop_scope(SemaContext* ctx)
 
 fn bool has_conditional_feat_or_if(Node* node) @local => cursor::has_attribute(node, FEAT, null) || cursor::has_attribute(node, IF, null);
 
-fn void attribute_expression_types(SemaContext* ctx, Node* node)
-{
-	if (!node || node.kind == ERROR) return;
-
-	switch (node.kind)
-	{
-		case LITERAL_EXPR:
-			{
-				LiteralExpr* lit = node.as(LiteralExpr);
-				if (!ctx.context.lookup) break;
-				switch (lit.literal_kind)
-				{
-					case INT_LITERAL:    node.resolved_type = ast::@nullable(lookup::get_type_by_name(ctx.context.lookup, "int"));
-					case REAL_LITERAL:   node.resolved_type = ast::@nullable(lookup::get_type_by_name(ctx.context.lookup, "double"));
-					case STRING_LITERAL: node.resolved_type = ast::@nullable(lookup::get_type_by_name(ctx.context.lookup, "String"));
-					case BOOL_LITERAL:   node.resolved_type = ast::@nullable(lookup::get_type_by_name(ctx.context.lookup, "bool"));
-					case NULL_LITERAL:   node.resolved_type = ast::@nullable(lookup::get_type_by_name(ctx.context.lookup, "void"));
-					default: break;
-				}
-			}
-		case IDENT_EXPR:
-			{
-				IdentExpr* ie = node.as(IdentExpr);
-				String iname = ie.ident.text;
-				if (iname.len == 0) break;
-
-				if (try var_info = scope::get_variable(ctx.scope, iname) && var_info.node)
-				{
-					node.resolved_type = var_info.node.resolved_type;
-				}
-			}
-		case GROUP_EXPR:
-			{
-				GroupExpr* ge = node.as(GroupExpr);
-				node.resolved_type = ge.inner.resolved_type;
-			}
-		default:
-			break;
-	}
-}
-
 fn ChildVisitResult sema_on_enter(Node* node, Node* parent, void* user_data) @local
 {
 	SemaContext* ctx = (SemaContext*)user_data;
@@ -222,15 +151,8 @@ fn ChildVisitResult sema_on_enter(Node* node, Node* parent, void* user_data) @lo
 	{
 		case MACRO_DECL:
 		case FN_DECL:
-			{
-				push_scope(ctx, node);
-				if (node.kind == FN_DECL)
-				{
-					FnDecl* fd = node.as(FnDecl);
-					fd.node.resolved_type = ast::@nullable(resolve_ast_type(ctx, fd.ret_type));
-				}
-				break;
-			}
+			push_scope(ctx, node);
+			break;
 		case CT_IF_STMT:
 			{
 				CtIfStmt* if_stmt = node.as(CtIfStmt);
@@ -285,15 +207,6 @@ fn ChildVisitResult sema_on_enter(Node* node, Node* parent, void* user_data) @lo
 			IdentExpr* ie = te.variable.as(IdentExpr);
 			if (ie.ident.text.len > 0)
 			{
-				if (try type = te.type.get())
-				{
-					node.resolved_type = ast::@nullable(resolve_ast_type(ctx, type));
-				}
-				else if (try init = te.init.get())
-				{
-					String itype = query::type_of(ctx.context, ctx.context.current_source_file, init);
-					node.resolved_type = ast::@nullable(type_named(ctx, itype.trim_right("? \t")));
-				}
 				scope::add_variable(ctx.scope, ctx.allocator, ie.ident.text, node);
 			}
 		}
@@ -307,14 +220,6 @@ fn ChildVisitResult sema_on_enter(Node* node, Node* parent, void* user_data) @lo
 			IdentExpr* ie = variable.as(IdentExpr);
 			if (ie.ident.text.len > 0)
 			{
-				if (try type = ce.type.get())
-				{
-					node.resolved_type = ast::@nullable(resolve_ast_type(ctx, type));
-				}
-				else
-				{
-					node.resolved_type = ast::@nullable(lookup::get_type_by_name(ctx.context.lookup, "fault"));
-				}
 				scope::add_variable(ctx.scope, ctx.allocator, ie.ident.text, node);
 			}
 		}
@@ -327,11 +232,6 @@ fn ChildVisitResult sema_on_enter(Node* node, Node* parent, void* user_data) @lo
 		Ident*? name = decl.name.get();
 		if (catch name) break VAR;
 		if (decl.var_kind == VAR_FIELD || decl.var_kind == VAR_BITFIELD) break VAR;
-
-		if (try type = decl.type.get())
-		{
-			decl.node.resolved_type = ast::@nullable(resolve_ast_type(ctx, type));
-		}
 
 		Scope* target_scope = ctx.scope;
 		bool is_section_local = (node.visibility == Visibility.LOCAL);
@@ -373,8 +273,6 @@ fn ChildVisitResult sema_on_enter(Node* node, Node* parent, void* user_data) @lo
 fn ChildVisitResult sema_on_exit(Node* node, Node* parent, void* user_data) @local
 {
 	SemaContext* ctx = (SemaContext*)user_data;
-
-	attribute_expression_types(ctx, node);
 
 	switch (node.kind)
 	{

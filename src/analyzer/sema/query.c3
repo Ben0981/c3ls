@@ -1473,8 +1473,6 @@ fn String type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location
 {
 	if (!expr || expr.kind == ERROR) return "";
 
-	if (try resolved = expr.resolved_type.get() && resolved.name.len > 0) return resolved.name;
-
 	Location effective_loc = (loc.line >= 0) ? loc : (expr ? expr.range.start : (Location){ -1, -1 });
 
 	switch (expr.kind)

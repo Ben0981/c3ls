@@ -98,16 +98,6 @@ macro void serialize(JsonOutput* output, item, int indent, int depth) @local
 				ser_str(output, item.text);
 			}
 
-		$case $Typeof(item) == Type*:
-			if (item == null)
-			{
-				output.append("null");
-			}
-			else
-			{
-				ser_str(output, item.name);
-			}
-
 		$case $Typeof(item) == LiteralExpr* ||| $Typeof(item) == LiteralExpr:
 			output.start_obj(indent);
 			output.ser_entry("literal_kind", item.literal_kind, indent, depth + 1);
@@ -234,7 +224,6 @@ fn void node_serialize(Node* self, JsonOutput* output, int indent, int depth) @n
 	output.ser_entry("flags", self.flags, indent, depth + 1);
 	output.ser_entry("range.start", self.range.start, indent, depth + 1);
 	output.ser_entry("range.end", self.range.end, indent, depth + 1);
-	output.ser_entry("resolved_type", self.resolved_type, indent, depth + 1);
 
 	var $sw = "switch (self.kind) {";
 	$foreach $m : NodeKind::values:

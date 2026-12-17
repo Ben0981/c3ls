@@ -23,8 +23,3 @@ fn void add_variable(Scope* scope, Allocator alloc, String name, Node* node)
 
 	scope.variables.set(name, variable);
 }
-
-fn VariableInfo*? get_variable(Scope* scope, String name)
-{
-	return scope.variables.get(name) ?? (scope.parent ? get_variable(scope.parent, name) : NOT_FOUND~);
-}
