@@ -81,6 +81,7 @@ fn NullableNode Node.fn_body(&self)
 
 struct Ast
 {
+	FixedBlockPool idents;
 	Allocator allocator;
 	<* Every allocated node; filled only in test builds. *>
 	List{Node*} nodes;

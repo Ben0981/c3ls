@@ -239,6 +239,7 @@ fn Node* parse_expression(AnalyzerContext* context, SourceFile* sf, Range range)
 	fragment.tokens.push_all(tokens[first:end - first]);
 	fragment.tokens.push({ .kind = EOF, .start = range.end });
 	Ast ast = { .allocator = tmem };
+	ast.idents.tinit_for_type(Ident);
 	ast.nodes.init(tmem);
 	ast.statements.init(tmem);
 	ParseContext ctx = { .context = context, .sf = sf, .ast = &ast, .lexer = &fragment, .allocator = tmem, .current = fragment.tokens[0] };
@@ -275,7 +276,7 @@ fn Token ParseContext.peek(&self, int pos) @inline
 *>
 fn Ident* ParseContext.ident(&self, Token t) @inline
 {
-	Ident* ident = alloc::new(self.allocator, Ident);
+	Ident* ident = self.ast.idents.alloc();
 	*ident = {
 		.range = t.range(),
 		.text = t.value()
@@ -289,7 +290,7 @@ fn Ident* ParseContext.ident(&self, Token t) @inline
 *>
 fn Ident* ParseContext.ident_string(&self, String str) @inline
 {
-	Ident* ident = alloc::new(self.allocator, Ident);
+	Ident* ident = self.ast.idents.alloc();
 	*ident = {
 		.text = str.copy(self.allocator)
 	};

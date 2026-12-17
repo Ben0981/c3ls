@@ -27,9 +27,6 @@ fn void free(AnalyzerContext* ctx, Lexer* lexer)
 	alloc::free(ctx.allocator, lexer);
 }
 
-<*
- Text in the lexed buffer. Its end is computed, not stored, as every loaded file keeps all its tokens.
-*>
 struct Token
 {
 	char* text;

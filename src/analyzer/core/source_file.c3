@@ -32,6 +32,7 @@ fn SourceFile* create(AnalyzerContext* context, String buffer, String path, Allo
 	}
 
 	source_file.ast.allocator = &source_file.arena;
+	source_file.ast.idents.init_for_type(context.allocator, Ident);
 	source_file.ast.nodes.init(&source_file.arena);
 	source_file.ast.statements.init(&source_file.arena);
 	source_file.ast.module_decls.init(&source_file.arena);
@@ -138,6 +139,7 @@ fn void free(AnalyzerContext* context, SourceFile* sf)
 	context.files_by_node_id.remove_first_item(sf);
 	if (borrowed) return;
 	if (sf.lexer) lexer::free(context, sf.lexer);
+	sf.ast.idents.free();
 	sf.arena.free();
 	alloc::free(context.allocator, sf);
 }
