@@ -62,10 +62,10 @@ fn bool node_in_file(Node** node, any sf) @local => anycast(sf, SourceFile)!!.co
 fn bool decl_in_file(ModuleDecl** decl, any sf) @local => anycast(sf, SourceFile)!!.contains_node((Node*)*decl);
 
 <*
- Removes from the `name` list of the registry map `#map` the entries declared
+ Frees from the `name` list of the registry map `#map` the entries declared
  in `sf`, and `name` once it has none left.
 *>
-macro void @drop_entries_of(#map, String name, SourceFile* sf)
+macro void @drop_entries_of(Allocator allocator, #map, String name, SourceFile* sf)
 {
 	$Typeof(#map.get(name)!!) curr = #map.get(name) ?? null;
 	$Typeof(curr) prev = null;
@@ -76,13 +76,17 @@ macro void @drop_entries_of(#map, String name, SourceFile* sf)
 		{
 			prev = curr;
 		}
-		else if (prev)
-		{
-			prev.next = next;
-		}
 		else
 		{
-			*#map.get_ref(name)!! = next;
+			if (prev)
+			{
+				prev.next = next;
+			}
+			else
+			{
+				*#map.get_ref(name)!! = next;
+			}
+			alloc::free(allocator, curr);
 		}
 		curr = next;
 	}
@@ -101,12 +105,12 @@ fn void unregister_source_file(AnalyzerContext* context, SourceFile* sf)
 		{
 			switch (r.map)
 			{
-				case TYPES: @drop_entries_of(reg.types, r.key, sf);
-				case FUNCTIONS: @drop_entries_of(reg.functions, r.key, sf);
-				case MACROS: @drop_entries_of(reg.macros, r.key, sf);
-				case ATTRMACROS: @drop_entries_of(reg.attrmacros, r.key, sf);
-				case METHODS_BY_TYPE: @drop_entries_of(reg.methods_by_type, r.key, sf);
-				case FEATURES: @drop_entries_of(reg.features, r.key, sf);
+				case TYPES: @drop_entries_of(context.allocator, reg.types, r.key, sf);
+				case FUNCTIONS: @drop_entries_of(context.allocator, reg.functions, r.key, sf);
+				case MACROS: @drop_entries_of(context.allocator, reg.macros, r.key, sf);
+				case ATTRMACROS: @drop_entries_of(context.allocator, reg.attrmacros, r.key, sf);
+				case METHODS_BY_TYPE: @drop_entries_of(context.allocator, reg.methods_by_type, r.key, sf);
+				case FEATURES: @drop_entries_of(context.allocator, reg.features, r.key, sf);
 			}
 		}
 	}
@@ -120,6 +124,7 @@ fn void unregister_source_file(AnalyzerContext* context, SourceFile* sf)
 			mod::free(context, mod);
 		}
 	}
+	foreach (r : state.registrations) alloc::free(context.allocator, r.key.ptr);
 	state.registrations.free();
 	state.modules.free();
 	alloc::free(context.allocator, state.features.ptr);

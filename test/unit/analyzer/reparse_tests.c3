@@ -63,3 +63,16 @@ fn void multi_reparsing()
 		}
 	}
 }
+
+fn void reparsing_keeps_memory_constant()
+{
+	const String SOURCE = "module app;\nstruct Box { int value; }\nfn int Box.get(&self) => self.value;\nfn int area(int side) => side * side;\nmacro twice(x) => x * 2;\n$featdef FAST;\nattrdef @Hot = @inline;\n";
+	AnalyzerContext* ctx = context::create(mem);
+	defer context::free(ctx);
+	context::process(ctx, "module app;\nfn int Box.set(&self) => 1;\n", "other.c3");
+	context::process(ctx, SOURCE, "app.c3");
+	sz before = anycast(mem, TrackingAllocator)!!.allocated();
+	for (int i = 0; i < 200; i++) context::process(ctx, SOURCE, "app.c3");
+	test::eq(anycast(mem, TrackingAllocator)!!.allocated(), before);
+	assert(ctx.registry.functions.has_key("app::area"));
+}

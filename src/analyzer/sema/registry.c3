@@ -5,14 +5,12 @@ fn Registry* create(Allocator alloc)
 {
 	Registry* registry = alloc::new(alloc, Registry);
 
-	registry.arena.init(alloc, 4096);
-
-	registry.functions.init(&registry.arena);
-	registry.types.init(&registry.arena);
-	registry.macros.init(&registry.arena);
-	registry.attrmacros.init(&registry.arena);
-	registry.methods_by_type.init(&registry.arena);
-	registry.features.init(&registry.arena);
+	registry.functions.init(alloc);
+	registry.types.init(alloc);
+	registry.macros.init(alloc);
+	registry.attrmacros.init(alloc);
+	registry.methods_by_type.init(alloc);
+	registry.features.init(alloc);
 
 	return registry;
 }
@@ -20,7 +18,12 @@ fn Registry* create(Allocator alloc)
 fn void free(AnalyzerContext* context, Registry* reg)
 {
 	if (!reg) return;
-	reg.arena.free();
+	reg.functions.free();
+	reg.types.free();
+	reg.macros.free();
+	reg.attrmacros.free();
+	reg.methods_by_type.free();
+	reg.features.free();
 
 	alloc::free(context.allocator, reg);
 }
@@ -101,12 +104,12 @@ macro String @register(#map, RegistryMap $map, $Info, AnalyzerContext* context, 
 
 <*
  Adds `node` of `mod` to the front of the `key` list in `#map`, which is `$map`.
- @return "The registry's copy of `key`"
+ @return "The copy of `key` in the registrations of `sf`"
 *>
 macro String @index(#map, RegistryMap $map, $Info, AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node, String key) @local
 {
-	String owned_key = key.copy(&context.registry.arena);
-	$Info* info = alloc::new(&context.registry.arena, $Info);
+	String owned_key = key.copy(context.allocator);
+	$Info* info = alloc::new(context.allocator, $Info);
 	*info = { .next = #map.get(owned_key) ?? null, .mod = mod.name, .node = node };
 	#map.set(owned_key, info);
 	context::file_state(context, sf).registrations.push({ $map, owned_key });

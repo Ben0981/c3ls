@@ -175,7 +175,6 @@ struct Registration
 
 struct Registry
 {
-	DynamicArenaAllocator arena;
 	HashMap{String, TypeInfo*} types;
 	HashMap{String, FunctionInfo*} functions;
 	HashMap{String, MacroInfo*} macros;
