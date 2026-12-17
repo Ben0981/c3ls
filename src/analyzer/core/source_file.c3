@@ -9,6 +9,8 @@ import std::collections::list;
 import std::sort;
 import std::io;
 
+uint next_file_id @local = 1;
+
 fn SourceFile* create(AnalyzerContext* context, String buffer, String path, Allocator alloc = null)
 {
 	SourceFile* source_file = alloc::new(context.allocator, SourceFile);
@@ -37,8 +39,8 @@ fn SourceFile* create(AnalyzerContext* context, String buffer, String path, Allo
 	source_file.ast.statements.init(&source_file.arena);
 	source_file.ast.module_decls.init(&source_file.arena);
 	source_file.ast.import_decls.init(&source_file.arena);
-	source_file.min_node_id = ast::next_node_id;
-	context.files_by_node_id.push(source_file);
+	source_file.id = source_file.ast.file_id = next_file_id++;
+	context.files_by_id.push(source_file);
 
 	return source_file;
 }
@@ -49,15 +51,12 @@ fn SourceFile* create(AnalyzerContext* context, String buffer, String path, Allo
 fn SourceFile*? file_of(AnalyzerContext* context, Node* node)
 {
 	if (!node) return NOT_FOUND~;
-	SourceFile*[] files = context.files_by_node_id.array_view();
-	sz index = sort::binarysearch(files, null, &starts_after, &node.id) - 1;
-	return index >= 0 && files[index].contains_node(node) ? files[index] : NOT_FOUND~;
+	SourceFile*[] files = context.files_by_id.array_view();
+	sz index = sort::binarysearch(files, null, &compare_id, &node.file_id);
+	return index < files.len && files[index].contains_node(node) ? files[index] : NOT_FOUND~;
 }
 
-<*
- Never equal, so a binary search ends past every file starting at or before `id`.
-*>
-fn int starts_after(SourceFile* file, SourceFile* unused, NodeID* id) @local => file.min_node_id <= *id ? -1 : 1;
+fn int compare_id(SourceFile* file, SourceFile* unused, uint* id) @local => file.id < *id ? -1 : file.id > *id ? 1 : 0;
 
 fn bool node_in_file(Node** node, any sf) @local => anycast(sf, SourceFile)!!.contains_node(*node);
 fn bool decl_in_file(ModuleDecl** decl, any sf) @local => anycast(sf, SourceFile)!!.contains_node((Node*)*decl);
@@ -136,7 +135,7 @@ fn void free(AnalyzerContext* context, SourceFile* sf)
 	if (try state = context.file_states.get_ref(sf.path)) borrowed = state.borrowed;
 	unregister_source_file(context, sf);
 	(void)context.files.remove(sf.path);
-	context.files_by_node_id.remove_first_item(sf);
+	context.files_by_id.remove_first_item(sf);
 	if (borrowed) return;
 	if (sf.lexer) lexer::free(context, sf.lexer);
 	sf.ast.idents.free();

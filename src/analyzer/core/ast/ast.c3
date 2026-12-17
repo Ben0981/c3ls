@@ -28,10 +28,6 @@ fn bool NullableNode.contains(self, Location loc) => self.get().range.contains(l
 *>
 macro @nullable(#lookup) => ref::nullable(#lookup ?? ($Typeof(#lookup!!))null);
 
-typedef NodeID = inline ulong;
-
-NodeID next_node_id = (NodeID)1;
-
 bitstruct NodeFlags : ushort
 {
 	bool is_inline;
@@ -51,7 +47,8 @@ struct Node
 	Visibility visibility;
 	NodeFlags flags;
 	Range range;
-	NodeID id;
+	<* `id` of the file it was parsed from, 0 when parsed on its own. *>
+	uint file_id;
 }
 
 <*
@@ -79,6 +76,7 @@ fn NullableNode Node.fn_body(&self)
 
 struct Ast
 {
+	uint file_id;
 	FixedBlockPool idents;
 	Allocator allocator;
 	<* Every allocated node; filled only in test builds. *>
@@ -110,7 +108,7 @@ macro Ast.alloc_node(&self, $Type, Range range)
 
 	node.kind = NodeKind.$eval(@typename_to_constname($Type::name));
 	node.range = range;
-	node.id = next_node_id++;
+	node.file_id = self.file_id;
 	$if env::TESTING:
 		self.nodes.push(node);
 	$endif

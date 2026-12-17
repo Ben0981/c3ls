@@ -12,8 +12,7 @@ struct SourceFile
 	String path;
 	String content;
 	Ast ast;
-	NodeID min_node_id;
-	NodeID max_node_id;
+	uint id;
 	HashSet{String} identifiers; // Every identifier spelled in `content`.
 }
 
@@ -38,8 +37,7 @@ fn bool SourceFile.mentions(&self, String name) @inline => self.identifiers.cont
 
 fn bool SourceFile.contains_node(&self, Node* node) @inline
 {
-	if (!node) return false;
-	return node.id >= self.min_node_id && node.id < self.max_node_id;
+	return node && node.file_id == self.id;
 }
 
 <*
@@ -64,7 +62,7 @@ struct Lookup
 struct AnalyzerContext
 {
 	HashMap{String, SourceFile*} files;
-	List{SourceFile*} files_by_node_id;
+	List{SourceFile*} files_by_id;
 	HashMap{String, Module*} modules;
 	<* Keyed by file path, like `files`. *>
 	HashMap{String, FileState} file_states;

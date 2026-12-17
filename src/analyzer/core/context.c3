@@ -15,7 +15,7 @@ fn AnalyzerContext* create(Allocator alloc, Target target = {})
 
 	ctx.allocator = alloc;
 	ctx.files.init(alloc);
-	ctx.files_by_node_id.init(alloc);
+	ctx.files_by_id.init(alloc);
 	ctx.modules.init(alloc);
 	ctx.file_states.init(alloc);
 	if (target.arch == UNKNOWN)
@@ -46,7 +46,7 @@ fn void free(AnalyzerContext* ctx)
 		source_file::free(ctx, sf);
 	}
 	ctx.files.free();
-	ctx.files_by_node_id.free();
+	ctx.files_by_id.free();
 
 	foreach (m : ctx.modules.values(tmem))
 	{
@@ -103,10 +103,10 @@ fn void set_features(AnalyzerContext* ctx, SourceFile* sf, String[] features)
 fn void register_borrowed(AnalyzerContext* ctx, SourceFile* sf)
 {
 	ctx.files.set(sf.path, sf);
-	// Its nodes may be older than this context's files; `file_of` needs the list in node order.
-	sz at = ctx.files_by_node_id.len();
-	while (at > 0 && ctx.files_by_node_id[at - 1].min_node_id > sf.min_node_id) at--;
-	ctx.files_by_node_id.insert_at(at, sf);
+	// It may be older than this context's files; `file_of` needs the list in id order.
+	sz at = ctx.files_by_id.len();
+	while (at > 0 && ctx.files_by_id[at - 1].id > sf.id) at--;
+	ctx.files_by_id.insert_at(at, sf);
 	file_state(ctx, sf).borrowed = true;
 	registry::register(ctx, sf);
 }
@@ -127,7 +127,6 @@ fn bool parse_and_register(AnalyzerContext* context, String buffer, String path)
 
 	ParseContext parse_ctx = { .context = context };
 	parser::parse(&parse_ctx, source);
-	source.max_node_id = ast::next_node_id;
 
 	registry::register(context, source);
 

@@ -121,8 +121,8 @@ struct SyntaxTagger @local
 {
 	Lexer* lexer;
 	TokenSyntax syntax;
-	<* The ternary starting each chain of ternaries nested in the condition's alternatives or consequences, by node id. *>
-	HashMap{ulong, Node*} chain_roots;
+	<* The ternary starting each chain of ternaries nested in the condition's alternatives or consequences, by node address. *>
+	HashMap{uptr, Node*} chain_roots;
 }
 
 fn sz SyntaxTagger.index_at(&self, Location start) => self.lexer.first_token_at(start);
@@ -136,7 +136,7 @@ fn void SyntaxTagger.tag(&self, sz index, TokenKind kind, TokenRole role)
 
 fn void SyntaxTagger.wrap_before(&self, sz index, Node* group, WrapPriority priority, char indent, bool forced = false)
 {
-	self.syntax.at(index).wrap = { .group = group.id, .group_start = self.index_at(group.range.start), .group_end = self.index_at(group.range.end), .priority = priority, .indent = indent, .forced = forced };
+	self.syntax.at(index).wrap = { .group = (uptr)group, .group_start = self.index_at(group.range.start), .group_end = self.index_at(group.range.end), .priority = priority, .indent = indent, .forced = forced };
 }
 
 <*
@@ -401,7 +401,7 @@ fn ChildVisitResult tag_syntax(Node* node, Node* parent, void* data) @local
 			tagger.syntax.at(open).role = INIT_OPEN;
 			wrap_list(tagger, node, faults, RBRACE);
 			bool forced = tagger.syntax.info(tagger.index_at(faults[0].range.start)).wrap.forced;
-			tagger.syntax.at(open).wrap = { .group = node.id, .group_start = tagger.index_at(node.range.start), .group_end = tagger.index_at(node.range.end), .priority = LIST, .forced = forced, .before_brace = true };
+			tagger.syntax.at(open).wrap = { .group = (uptr)node, .group_start = tagger.index_at(node.range.start), .group_end = tagger.index_at(node.range.end), .priority = LIST, .forced = forced, .before_brace = true };
 		case INITIALIZER_LIST_EXPR:
 			tagger.tag(tagger.index_at(node.range.start), LBRACE, INIT_OPEN);
 			tagger.tag(tagger.index_at(node.range.end) - 1, RBRACE, INIT_CLOSE);
@@ -421,11 +421,11 @@ fn ChildVisitResult tag_syntax(Node* node, Node* parent, void* data) @local
 			}
 		case TERNARY_EXPR:
 			TernaryExpr* ternary = node.as(TernaryExpr);
-			Node* root = tagger.chain_roots.get(node.id) ?? null;
+			Node* root = tagger.chain_roots.get((uptr)node) ?? null;
 			bool in_chain = root || ternary.then_expr.kind == TERNARY_EXPR || ternary.else_expr.kind == TERNARY_EXPR;
 			if (!root) root = node;
-			if (ternary.then_expr.kind == TERNARY_EXPR) tagger.chain_roots.set(ternary.then_expr.id, root);
-			if (ternary.else_expr.kind == TERNARY_EXPR) tagger.chain_roots.set(ternary.else_expr.id, root);
+			if (ternary.then_expr.kind == TERNARY_EXPR) tagger.chain_roots.set((uptr)ternary.then_expr, root);
+			if (ternary.else_expr.kind == TERNARY_EXPR) tagger.chain_roots.set((uptr)ternary.else_expr, root);
 			sz question = tagger.index_at(ternary.cond.range.end);
 			sz colon = tagger.index_at(ternary.then_expr.range.end);
 			tagger.tag(question, QUESTION, TERNARY_QUESTION);

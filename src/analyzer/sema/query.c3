@@ -1168,7 +1168,12 @@ fn Node* pick_method(AnalyzerContext* context, String key, String name, String t
 	return all.get(0);
 }
 
-fn int declared_before(Node* a, Node* b) @local => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+fn int declared_before(Node* a, Node* b) @local
+{
+	if (a.file_id != b.file_id) return a.file_id < b.file_id ? -1 : 1;
+	if (a.range.start.before(b.range.start)) return -1;
+	return b.range.start.before(a.range.start) ? 1 : 0;
+}
 
 <*
  `type` followed by the types whose methods a value of `type` also has: the
