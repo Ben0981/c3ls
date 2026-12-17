@@ -160,6 +160,7 @@ fn sz OffsetCursor.at(&self, Location loc)
 
 <*
  Evaluates compile-time expressions ($stringify, $Typeof, Type::size, etc.)
+ @param [&in] ctx
 *>
 fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node)
 {
@@ -215,18 +216,15 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 
 					if (member_name == "size" || member_name == "alignment")
 					{
-						if (ctx)
+						if (try ty = lookup::get_type_by_name(&ctx.lookup, left_name))
 						{
-							if (try ty = lookup::get_type_by_name(&ctx.lookup, left_name))
+							if (member_name == "size")
 							{
-								if (member_name == "size")
-								{
-									int sz_bytes = ty.size > 0 ? (int)ty.size : (int)ty.data.builtin.bytesize;
-									return string::tformat("%d (bytes)", sz_bytes);
-								}
-								int align_bytes = ty.data.builtin.abi_alignment > 0 ? (int)ty.data.builtin.abi_alignment : (int)ty.data.builtin.bytesize;
-								return string::tformat("%d (bytes)", align_bytes);
+								int sz_bytes = ty.size > 0 ? (int)ty.size : (int)ty.data.builtin.bytesize;
+								return string::tformat("%d (bytes)", sz_bytes);
 							}
+							int align_bytes = ty.data.builtin.abi_alignment > 0 ? (int)ty.data.builtin.abi_alignment : (int)ty.data.builtin.bytesize;
+							return string::tformat("%d (bytes)", align_bytes);
 						}
 
 						return string::tformat("reflection property %s::%s", left_name, member_name);
@@ -256,7 +254,7 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 					{
 						if (try pt = PrimitiveType::lookup_field(name, left_name))
 						{
-							Type*? ty = ctx ? lookup::get_type_by_name(&ctx.lookup, left_name) : NOT_FOUND~;
+							Type*? ty = lookup::get_type_by_name(&ctx.lookup, left_name);
 							if (try ty && pt.kind == INT)
 							{
 								uint bits = ty.data.builtin.bytesize * 8u;
@@ -270,30 +268,27 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 					}
 
 					Node* type_node = null;
-					if (ctx)
+					if (try ty_info = ctx.registry.types.get(left_name))
 					{
-						if (try ty_info = ctx.registry.types.get(left_name))
+						type_node = ty_info.node;
+					}
+					if (!type_node)
+					{
+						ctx.modules.@each(; mod_name, mod)
 						{
-							type_node = ty_info.node;
-						}
-						if (!type_node)
-						{
-							ctx.modules.@each(; mod_name, mod)
+							if (!type_node && mod)
 							{
-								if (!type_node && mod)
+								foreach (n : mod.nodes)
 								{
-									foreach (n : mod.nodes)
+									if (!n || n.kind == ERROR) continue;
+									if (cursor::spelling(n, tmem) == left_name)
 									{
-										if (!n || n.kind == ERROR) continue;
-										if (cursor::spelling(n, tmem) == left_name)
-										{
-											type_node = n;
-											break;
-										}
+										type_node = n;
+										break;
 									}
 								}
-							};
-						}
+							}
+						};
 					}
 
 					if (type_node)

@@ -248,8 +248,9 @@ fn ChildVisitResult find_body_call_callback(Node* c, Node* p, void* user_data) @
 
 <*
  The local named `name` in scope at `loc` in `sf`, its type in `out_type`; any local of `sf` so named when the line is negative.
+ @param [&in] context
 *>
-fn Node*? find_local_decl_in_file(SourceFile* sf, String name, String* out_type = null, AnalyzerContext* context = null, Location loc = { -1, -1 })
+fn Node*? find_local_decl_in_file(SourceFile* sf, String name, String* out_type, AnalyzerContext* context, Location loc = { -1, -1 })
 {
 	if (!sf || name.len == 0) return NOT_FOUND~;
 	foreach (stmt : sf.ast.statements)
@@ -472,12 +473,12 @@ fn bool is_imported_as_public_at(SourceFile* sf, Location loc, String target_mod
 
 <*
  Modules usable as a qualifier at `loc` of `sf`.
+ @param [&in] context
 *>
 fn List{String} visible_modules(AnalyzerContext* context, SourceFile* sf, Location loc)
 {
 	List{String} visible;
 	visible.tinit();
-	if (!context) return visible;
 	context.modules.@each(; name, m)
 	{
 		if (is_module_visible_at(context, sf, loc, name)) visible.push(name);
@@ -653,10 +654,11 @@ fn Node*? module_path_decl(AnalyzerContext* context, SourceFile* sf, Location lo
  `std::os::env` and not to `std::core::env`; the first by name if none does.
  With `all`, every module visible at `loc` that the prefix can name is added
  to it instead, as `env::` names both of those.
+ @param [&in] context
 *>
 fn Module*? resolve_module_for_prefix(AnalyzerContext* context, SourceFile* sf, Location loc, String mod_prefix, String symbol = "", List{Module*}* all = null)
 {
-	if (!context || mod_prefix.len == 0) return NOT_FOUND~;
+	if (mod_prefix.len == 0) return NOT_FOUND~;
 	List{Module*} candidates;
 	candidates.tinit();
 
@@ -768,9 +770,12 @@ fn bool in_generic_module(AnalyzerContext* context, Node* type, String module_na
 	return false;
 }
 
+<*
+ @param [&in] context
+*>
 fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, String type_name, Location loc = { -1, -1 })
 {
-	if (!context || type_name.len == 0) return NOT_FOUND~;
+	if (type_name.len == 0) return NOT_FOUND~;
 
 	String clean_type = bare_type_name(type_name);
 
@@ -944,9 +949,12 @@ fn bool is_matching_associated_type(Node* assoc_type_node, String clean_type, St
 fn Node*? first_callable(AnalyzerContext* context, DeclInfo* head, SourceFile* sf = null, Location loc = { -1, -1 })
 	=> @first_accessible(context, sf, loc, head, $skip_methods: true);
 
+<*
+ @param [&in] context
+*>
 fn Node*? find_attrmacro_in_scope(AnalyzerContext* context, SourceFile* sf, String name, String caller_mod = "", Location loc = { -1, -1 })
 {
-	if (!context || name.len == 0) return NOT_FOUND~;
+	if (name.len == 0) return NOT_FOUND~;
 
 	if (caller_mod.len > 0)
 	{
@@ -990,9 +998,12 @@ fn Node*? find_attrmacro_in_scope(AnalyzerContext* context, SourceFile* sf, Stri
 	return found ?: NOT_FOUND~;
 }
 
+<*
+ @param [&in] context
+*>
 fn Node*? find_callable_in_module(AnalyzerContext* context, Module* mod, String name, SourceFile* sf = null, Location loc = { -1, -1 })
 {
-	if (!context || !mod) return NOT_FOUND~;
+	if (!mod) return NOT_FOUND~;
 	String qname = string::tformat("%s::%s", mod.name, name);
 	if (try fn_info = context.registry.functions.get(qname))
 	{
@@ -1020,10 +1031,11 @@ fn Node*? find_callable_in_module(AnalyzerContext* context, Module* mod, String 
 <*
  The declaration of `mod` that `mod::symbol_name` names: a function, macro, global, constant, fault,
  type or attribute. Never a method, a member of a type or an enum value, which are named through their type.
+ @param [&in] context
 *>
 fn Node*? find_symbol_in_module(AnalyzerContext* context, Module* mod, String symbol_name, SourceFile* sf = null, Location loc = { -1, -1 })
 {
-	if (!context || !mod || symbol_name.len == 0) return NOT_FOUND~;
+	if (!mod || symbol_name.len == 0) return NOT_FOUND~;
 
 	if (try c = find_callable_in_module(context, mod, symbol_name, sf, loc)) return c;
 
@@ -1055,9 +1067,12 @@ fn Node*? find_symbol_in_module(AnalyzerContext* context, Module* mod, String sy
 	return NOT_FOUND~;
 }
 
+<*
+ @param [&in] context
+*>
 fn Node*? find_callable_in_scope(AnalyzerContext* context, SourceFile* sf, String name, String caller_mod = "", Location loc = { -1, -1 })
 {
-	if (!context || name.len == 0) return NOT_FOUND~;
+	if (name.len == 0) return NOT_FOUND~;
 
 	String effective_mod = caller_mod;
 	if (effective_mod.len == 0 && sf)
@@ -1212,10 +1227,11 @@ fn void add_method_source(List{String}* sources, String type) @local
  Method `method_name` of `type_name`. When the type is a vector of a generic
  element, any vector method of that name fits; `overloads`, if given,
  receives all of them.
+ @param [&in] context
 *>
 fn Node*? find_method_in_type(AnalyzerContext* context, String type_name, String method_name, SourceFile* sf = null, Location loc = { -1, -1 }, List{Node*}* overloads = null)
 {
-	if (!context || type_name.len == 0 || method_name.len == 0) return NOT_FOUND~;
+	if (type_name.len == 0 || method_name.len == 0) return NOT_FOUND~;
 	String name = method_name.strip_prefix("@");
 	String caller_mod = caller_module(sf, loc);
 	foreach (source : method_sources(context, sf, loc, type_name))
@@ -1257,9 +1273,12 @@ fn FixedList{String, 2} alias_targets(AliasDecl* ad)
 	return out;
 }
 
+<*
+ @param [&in] context
+*>
 fn Node*? find_member_in_type(AnalyzerContext* context, String type_name, String member_name, SourceFile* sf = null, Location loc = { -1, -1 })
 {
-	if (!context || type_name.len == 0 || member_name.len == 0) return NOT_FOUND~;
+	if (type_name.len == 0 || member_name.len == 0) return NOT_FOUND~;
 
 	String clean_type = bare_type_name(type_name);
 
@@ -1407,10 +1426,11 @@ fn Node* aliased_declaration(AnalyzerContext* context, Node* node)
  The declaration `symbol_name` names at `loc` of `sf` by C3's rules: `mod::name` one of that module; a bare
  name one of the current module, or a type or `@builtin` declaration of a module visible here. Other modules'
  functions, macros, globals, constants and faults need their module named.
+ @param [&in] context
 *>
 fn Node*? find_symbol_in_context(AnalyzerContext* context, SourceFile* sf, String symbol_name, Location loc = { -1, -1 })
 {
-	if (!context || symbol_name.len == 0) return NOT_FOUND~;
+	if (symbol_name.len == 0) return NOT_FOUND~;
 
 	if (symbol_name.contains("::"))
 	{
@@ -1458,6 +1478,7 @@ fn bool is_type_decl(Node* decl) @local
 
 <*
  Canonical unified type evaluator for AST expressions.
+ @param [&in] context
 *>
 fn String type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location loc = { -1, -1 })
 {
@@ -2613,6 +2634,7 @@ fn bool overloads(Node* method, OverloadKind kind, bool reverse) @local
  arithmetic, else numeric promotion, as c3c does. A literal combines with
  a typedef of a number as that typedef; inline typedefs and aliases are
  flattened.
+ @param [&in] context
 *>
 fn String arithmetic_type(AnalyzerContext* context, SourceFile* sf, OperatorKind op, Node* left_expr, Node* right_expr, Location loc) @local
 {
@@ -2862,6 +2884,7 @@ fn String binary_type(AnalyzerContext* context, SourceFile* sf, BinaryExpr* be, 
 <*
  Type of the unary expression `ue`: `*` dereferences, `&` takes a pointer,
  `!` is bool, `-` and `~` use an overload or numeric promotion.
+ @param [&in] context
  @param [&in] ue
 *>
 fn String unary_type(AnalyzerContext* context, SourceFile* sf, UnaryExpr* ue, Location loc) @local
@@ -3236,6 +3259,7 @@ fn Node*? TypeNameScope.resolve(&self, Ident* name)
 
 <*
  Declaration the symbol at `loc` refers to; see `resolve_name` for `overloads`.
+ @param [&in] context
 *>
 fn Node*? resolve_symbol_at(AnalyzerContext* context, SourceFile* sf, Location loc, List{Node*}* overloads = null)
 {
@@ -3253,7 +3277,7 @@ fn Node*? resolve_symbol_at(AnalyzerContext* context, SourceFile* sf, Location l
 		case ATTRDEF_DECL:
 			return target_node;
 		case ATTRIBUTE_DECL:
-			if (try name = target_node.as(AttributeDecl).name.get() && context)
+			if (try name = target_node.as(AttributeDecl).name.get())
 			{
 				String caller_mod = get_module_name_at_location(sf, loc);
 				if (try def = find_attrmacro_in_scope(context, sf, name.text, caller_mod, loc)) return def;
@@ -3296,7 +3320,7 @@ fn Node*? resolve_symbol_at(AnalyzerContext* context, SourceFile* sf, Location l
 	{
 		PathExpr* path_expr = target_node.as(PathExpr);
 		String mod_name = path_expr.path.text.strip_suffix("::");
-		if (context && mod_name.len > 0)
+		if (mod_name.len > 0)
 		{
 			if (try decl = module_path_decl(context, sf, loc, mod_name)) return decl;
 		}
@@ -3324,6 +3348,7 @@ fn Node*? resolve_symbol_at(AnalyzerContext* context, SourceFile* sf, Location l
  member access whose member it is, or null when it is no member.
  `overloads` receives every fitting method when more than one fits, as
  for a vector of a generic element.
+ @param [&in] context
  @param [&in] target_node
 *>
 fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_node, AccessExpr* access, Location loc, List{Node*}* overloads = null)
@@ -3356,7 +3381,7 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 			if (pe.range.contains(loc) && !(ident_expr.ident.range.contains(loc)))
 			{
 				String mod_path = pe.path.text.strip_suffix("::");
-				if (context && mod_path.len > 0)
+				if (mod_path.len > 0)
 				{
 					if (try decl = module_path_decl(context, sf, loc, mod_path)) return decl;
 				}
@@ -3441,56 +3466,50 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 		if (try ty_node = find_type_node_in_context(context, sf, symbol_name, loc)) return ty_node;
 	}
 
-	if (context)
+	if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(symbol_name) ?? (DeclInfo*)null)) return accessible;
+
+	String caller_mod = get_module_name_at_location(sf, loc);
+	if (try c = find_callable_in_scope(context, sf, symbol_name, caller_mod, loc)) return c;
+
+	List{String} imports = get_imported_modules_at_location(sf, loc);
+	foreach (imp : imports)
 	{
-		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(symbol_name) ?? (DeclInfo*)null)) return accessible;
-
-		String caller_mod = get_module_name_at_location(sf, loc);
-		if (try c = find_callable_in_scope(context, sf, symbol_name, caller_mod, loc)) return c;
-
-		List{String} imports = get_imported_modules_at_location(sf, loc);
-		foreach (imp : imports)
-		{
-			String imp_qname = string::tformat("%s::%s", imp, symbol_name);
-			if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (DeclInfo*)null)) return accessible;
-		}
+		String imp_qname = string::tformat("%s::%s", imp, symbol_name);
+		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (DeclInfo*)null)) return accessible;
 	}
 
-	if (context)
+	context.modules.@each(; mod_name, mod)
 	{
-		context.modules.@each(; mod_name, mod)
+		if (mod && is_module_visible_at(context, sf, loc, mod_name))
 		{
-			if (mod && is_module_visible_at(context, sf, loc, mod_name))
+			foreach (md : mod.module_decls)
 			{
-				foreach (md : mod.module_decls)
+				if (try gd = generics_of((Node*)md))
 				{
-					if (try gd = generics_of((Node*)md))
+					foreach (param : gd.params)
 					{
-						foreach (param : gd.params)
-						{
-							if (!param || param.kind == ERROR) continue;
-							if (generic_param_name(param) == symbol_name) return param;
-						}
-					}
-				}
-
-				foreach (node : mod.nodes)
-				{
-					if (!node || node.kind == ERROR) continue;
-					if (!is_symbol_accessible_at(context, sf, loc, node, mod_name)) continue;
-
-					if (try gd = generics_of(node))
-					{
-						foreach (param : gd.params)
-						{
-							if (!param || param.kind == ERROR) continue;
-							if (generic_param_name(param) == symbol_name) return param;
-						}
+						if (!param || param.kind == ERROR) continue;
+						if (generic_param_name(param) == symbol_name) return param;
 					}
 				}
 			}
-		};
-	}
+
+			foreach (node : mod.nodes)
+			{
+				if (!node || node.kind == ERROR) continue;
+				if (!is_symbol_accessible_at(context, sf, loc, node, mod_name)) continue;
+
+				if (try gd = generics_of(node))
+				{
+					foreach (param : gd.params)
+					{
+						if (!param || param.kind == ERROR) continue;
+						if (generic_param_name(param) == symbol_name) return param;
+					}
+				}
+			}
+		}
+	};
 
 	if (try sym = find_symbol_in_context(context, sf, symbol_name, loc))
 	{
@@ -3500,9 +3519,12 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 	return NOT_FOUND~;
 }
 
+<*
+ @param [&in] context
+*>
 fn Node*? resolve_callee_by_name(AnalyzerContext* context, SourceFile* sf, String callee_name, Location loc = { -1, -1 })
 {
-	if (!context || callee_name.len == 0) return NOT_FOUND~;
+	if (callee_name.len == 0) return NOT_FOUND~;
 
 	String caller_mod = caller_module(sf, loc);
 

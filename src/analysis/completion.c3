@@ -105,9 +105,11 @@ fn bool fuzzy_match(String target, String prefix)
 	return pi == prefix.len;
 }
 
+<*
+ @param [&in] ctx
+*>
 fn bool has_lparen_ahead(Context* ctx) @local
 {
-	if (!ctx.sf) return false;
 	sz scan = ctx.offset;
 	while (scan < ctx.sf.content.len && (ctx.sf.content[scan] == ' ' || ctx.sf.content[scan] == '\t')) scan++;
 	return scan < ctx.sf.content.len && ctx.sf.content[scan] == '(';
@@ -119,7 +121,7 @@ fn bool has_lparen_ahead(Context* ctx) @local
 *>
 fn bool follows_arrow(Context* ctx) @local
 {
-	if (!ctx.sf || ctx.offset > ctx.sf.content.len) return false;
+	if (ctx.offset > ctx.sf.content.len) return false;
 	sz p = ctx.offset - ctx.prefix.len;
 	while (p > 0 && (ctx.sf.content[p - 1] == ' ' || ctx.sf.content[p - 1] == '\t')) p--;
 	return p >= 2 && ctx.sf.content[p - 2:2] == "=>";
@@ -166,6 +168,7 @@ fn int append_placeholders(DString* out, CallParam[] params) @local
  trailing body gets a block holding the cursor.
  Parameters with defaults and variadic parameters are left out, so required
  parameters after a left-out one are named.
+ @param [&in] ctx
  @param [&inout] format
 *>
 fn String call_insert_text(Context* ctx, String name, NodeArray params, bool is_method, NullableNode body_params, bool is_void, InsertTextFormat* format) @local
@@ -333,17 +336,20 @@ fn void add_symbol_completion(
 *>
 fn bool may_open_cast(Context* ctx) @local
 {
-	if (!ctx.sf || ctx.offset == 0 || ctx.offset > ctx.sf.content.len) return false;
+	if (ctx.offset == 0 || ctx.offset > ctx.sf.content.len) return false;
 	String text = ctx.sf.content[:ctx.offset - ctx.prefix.len].trim_right(" \t");
 	if (!text.ends_with("(")) return false;
 	text = text[:^1].trim_right(" \t");
 	return !text.len || (!lexer::is_ident(text[^1]) && text[^1] != ')' && text[^1] != ']');
 }
 
+<*
+ @param [&in] ctx
+*>
 fn bool is_type_position(Context* ctx)
 {
 	if (ctx.scope == CONTAINER) return true;
-	if (!ctx.sf || ctx.offset == 0 || ctx.offset > ctx.sf.content.len) return false;
+	if (ctx.offset == 0 || ctx.offset > ctx.sf.content.len) return false;
 
 	sz p = ctx.offset - ctx.prefix.len;
 	while (p > 0 && (ctx.sf.content[p - 1] == ' ' || ctx.sf.content[p - 1] == '\t'))
@@ -696,9 +702,11 @@ fn void provide_contract_tags(Context* ctx, List{CompletionItem}* items) @local
 	}
 }
 
+<*
+ @param [&in] ctx
+*>
 fn void provide_attrmacros(Context* ctx, List{CompletionItem}* items)
 {
-	if (!ctx.ws || !ctx.ws.ctx) return;
 
 	String sort_prefix = "0002";
 
@@ -735,9 +743,11 @@ fn void provide_attrmacros(Context* ctx, List{CompletionItem}* items)
 	};
 }
 
+<*
+ @param [&in] ctx
+*>
 fn void provide_module_paths(Context* ctx, List{CompletionItem}* items, SourceFile* sf = null, sz offset = 0)
 {
-	if (!ctx.ws || !ctx.ws.ctx) return;
 
 	String base_path = "";
 	String filter_prefix = "";
@@ -856,7 +866,7 @@ fn void provide_module_paths(Context* ctx, List{CompletionItem}* items, SourceFi
 *>
 fn void provide_generic_params(Context* ctx, List{CompletionItem}* items) @local
 {
-	if (ctx.access != NONE || !ctx.ws || !ctx.ws.ctx) return;
+	if (ctx.access != NONE) return;
 	foreach (param : query::generic_params_at(ctx.ws.ctx, ctx.sf, ctx.loc))
 	{
 		String name = query::generic_param_name(param);
@@ -872,9 +882,12 @@ fn void provide_generic_params(Context* ctx, List{CompletionItem}* items) @local
 	}
 }
 
+<*
+ @param [&in] ctx
+*>
 fn void provide_locals(Context* ctx, List{CompletionItem}* items)
 {
-	if (ctx.access != NONE || !ctx.sf) return;
+	if (ctx.access != NONE) return;
 	Node*? enclosing = query::enclosing_top_level(ctx.sf, ctx.loc);
 	if (catch enclosing) return;
 	HashSet{String} seen;
@@ -908,9 +921,12 @@ fn void provide_locals(Context* ctx, List{CompletionItem}* items)
 	}
 }
 
+<*
+ @param [&in] ctx
+*>
 fn void provide_named_args(Context* ctx, List{CompletionItem}* items)
 {
-	if (!ctx.sf || ctx.offset == 0 || !ctx.ws || !ctx.ws.ctx) return;
+	if (ctx.offset == 0) return;
 
 	CallTargetInfo target_info = utils::parse_call_context(ctx.sf, ctx.offset);
 	if (!target_info.is_valid || target_info.callee_name.len == 0) return;
@@ -1019,7 +1035,7 @@ fn String module_qualifier(Context* ctx, Node* node, String decl_mod) @local
 *>
 fn void provide_modules(Context* ctx, List{CompletionItem}* items) @local
 {
-	if (ctx.access != NONE || !ctx.ws || !ctx.ws.ctx) return;
+	if (ctx.access != NONE) return;
 	HashSet{String} seen;
 	seen.tinit();
 	foreach (name : query::visible_modules(ctx.ws.ctx, ctx.sf, ctx.loc))
@@ -1045,7 +1061,7 @@ fn void provide_modules(Context* ctx, List{CompletionItem}* items) @local
 *>
 fn void provide_submodules(Context* ctx, List{CompletionItem}* items, String base) @local
 {
-	if (!ctx.ws || !ctx.ws.ctx || base.len == 0) return;
+	if (base.len == 0) return;
 	HashSet{String} seen;
 	seen.tinit();
 	String key = string::tformat("::%s::", base);
@@ -1196,9 +1212,12 @@ fn void GlobalMatches.add_types(&self, Context* ctx, bool types_only)
 	};
 }
 
+<*
+ @param [&in] ctx
+*>
 fn void provide_global(Context* ctx, List{CompletionItem}* items)
 {
-	if (ctx.access != NONE || !ctx.ws || !ctx.ws.ctx) return;
+	if (ctx.access != NONE) return;
 
 	GlobalMatches matches;
 	matches.init(items);
@@ -1331,9 +1350,12 @@ fn void add_best_matches(Context* ctx, List{CompletionItem}* items, GlobalMatch[
 	foreach (&m : matches) add_symbol_completion(ctx, items, m.name, m.node, m.mod, ctx.prefix, module_qualifier(ctx, m.node, m.qualifier_mod));
 }
 
+<*
+ @param [&in] ctx
+*>
 fn void provide_global_types_only(Context* ctx, List{CompletionItem}* items)
 {
-	if (ctx.access != NONE || !ctx.ws || !ctx.ws.ctx) return;
+	if (ctx.access != NONE) return;
 
 	GlobalMatches matches;
 	matches.init(items);
@@ -1352,7 +1374,7 @@ fn void provide_global_types_only(Context* ctx, List{CompletionItem}* items)
 *>
 fn String type_of_text(Context* ctx, SourceFile* sf, String text) @local
 {
-	if (!ctx.ws || !ctx.ws.ctx || !text.len) return "";
+	if (!text.len) return "";
 	Range range = analysis::range_of(sf.content, text);
 	Node* expr = parser::parse_expression(ctx.ws.ctx, sf, range);
 	return expr ? query::type_of(ctx.ws.ctx, sf, expr, range.start) : "";
@@ -1365,7 +1387,6 @@ fn String type_of_text(Context* ctx, SourceFile* sf, String text) @local
 *>
 fn String active_param_type(Context* ctx, SourceFile* sf, CallTargetInfo info) @local
 {
-	if (!ctx.ws || !ctx.ws.ctx) return "";
 	CallTarget target = analysis::call_target_of(ctx.ws.ctx, sf, info);
 	sz index = info.active_param + target.first_param;
 	if (index >= target.params.len) return "";
@@ -1396,7 +1417,6 @@ fn bool takes_member_ref(Context* ctx, String base) @local
 	sz paren = utils::tokens_before(sf, call.open_paren_idx);
 	if (paren > 0 && tokens[paren - 1].kind == CT_REFLECT) return call.active_param == 0;
 
-	if (!ctx.ws || !ctx.ws.ctx) return false;
 	CallTarget target = analysis::call_target_of(ctx.ws.ctx, sf, call);
 	sz index = call.active_param + target.first_param;
 	if (index >= target.params.len) return false;
@@ -1413,7 +1433,7 @@ fn bool takes_member_ref(Context* ctx, String base) @local
 *>
 fn String initializer_slot_type(Context* ctx, SourceFile* sf) @local
 {
-	if (!ctx.ws || !ctx.ws.ctx || !sf) return "";
+	if (!sf) return "";
 	String before = sf.content[:ctx.offset].trim_right();
 	return query::initializer_slot_type(ctx.ws.ctx, sf, core::location_at(sf.content, before.len));
 }
@@ -1587,9 +1607,12 @@ fn void provide_interface_methods(Context* ctx, List{CompletionItem}* items, Nod
 	}
 }
 
+<*
+ @param [&in] ctx
+*>
 fn void provide_methods_for_type(Context* ctx, List{CompletionItem}* items, String type_name, HashSet{String}* seen_methods)
 {
-	if (!ctx.ws || !ctx.ws.ctx || type_name.len == 0) return;
+	if (type_name.len == 0) return;
 	AnalyzerContext* actx = ctx.ws.ctx;
 	String[][] platforms;
 	foreach (source : query::method_sources(actx, ctx.sf, ctx.loc, type_name))
@@ -2093,6 +2116,9 @@ fn void provide_reflected_properties(Context* ctx, List{CompletionItem}* items, 
 	}
 }
 
+<*
+ @param [&in] ctx
+*>
 fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 {
 	// The base of `::` comes from the parser; that of `.` from the text before it.
@@ -2113,7 +2139,7 @@ fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 					return true;
 				}
 
-				if (ctx.ws && ctx.ws.ctx && base_id.len)
+				if (base_id.len)
 				{
 					provide_submodules(ctx, items, base_id);
 					// Nothing tells yet which module the prefix means, so every one it can name is offered.
@@ -2239,7 +2265,7 @@ fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 					if (base_id == clean_type || base_id.ends_with(string::tformat("::%s", clean_type)))
 					{
 						String dummy = "";
-						if (!@ok(query::find_local_decl_in_file(ctx.sf, base_id, &dummy, ctx.ws ? ctx.ws.ctx : null, loc)))
+						if (!@ok(query::find_local_decl_in_file(ctx.sf, base_id, &dummy, ctx.ws.ctx, loc)))
 						{
 							is_type_access = true;
 						}
@@ -2286,7 +2312,7 @@ fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 				{
 					HashSet{String} seen_fields;
 					seen_fields.tinit();
-					if (ctx.is_designated_initializer && ctx.sf)
+					if (ctx.is_designated_initializer)
 					{
 						collect_already_set_fields(ctx.sf, ctx.offset - ctx.prefix.len, &seen_fields);
 					}
@@ -2316,9 +2342,12 @@ fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 // Context Classification
 // ---------------------------------------------------------------------------
 
+<*
+ @param [&inout] ctx
+*>
 fn bool detect_attribute_context(Context* ctx, Location loc, AttributeTargetKind* out_target)
 {
-	if (!ctx || !ctx.sf || ctx.offset == 0 || ctx.offset > ctx.sf.content.len) return false;
+	if (ctx.offset == 0 || ctx.offset > ctx.sf.content.len) return false;
 
 	bool has_at_prefix = ctx.prefix.starts_with("@");
 	bool has_at_char = !has_at_prefix && ctx.prefix.len == 0 && ctx.sf.content[ctx.offset - 1] == '@';
@@ -2613,9 +2642,12 @@ fn String[] assignment_words(SourceFile* sf, sz offset) @local
 	return words.array_view();
 }
 
+<*
+ @param [&inout] ctx
+*>
 fn ScopeKind detect_completion_scope(Context* ctx, String* out_expected_type, Location loc = { -1, -1 })
 {
-	if (!ctx || !ctx.sf || ctx.offset == 0 || ctx.offset > ctx.sf.content.len) return EXECUTION;
+	if (ctx.offset == 0 || ctx.offset > ctx.sf.content.len) return EXECUTION;
 
 	AttributeTargetKind attr_target = NONE;
 	if (detect_attribute_context(ctx, loc, &attr_target))
@@ -2669,7 +2701,7 @@ fn ScopeKind detect_completion_scope(Context* ctx, String* out_expected_type, Lo
 			Node*? switch_node = query::enclosing_switch(ctx.sf, loc);
 			Node*? cond = NOT_FOUND~;
 			if (try sw = switch_node) cond = sw.kind == SWITCH_STMT ? sw.as(SwitchStmt).cond.get() : sw.as(CtSwitchStmt).cond.get();
-			String switch_type = ctx.ws && ctx.ws.ctx ? (query::type_of(ctx.ws.ctx, ctx.sf, cond, loc) ?? "") : "";
+			String switch_type = query::type_of(ctx.ws.ctx, ctx.sf, cond, loc) ?? "";
 			if (switch_type.len > 0)
 			{
 				if (out_expected_type) *out_expected_type = switch_type;
@@ -2739,7 +2771,7 @@ fn ScopeKind detect_completion_scope(Context* ctx, String* out_expected_type, Lo
 	}
 
 	bool in_parens = false;
-	if (ctx.sf && ctx.offset > 0)
+	if (ctx.offset > 0)
 	{
 		CallTargetInfo target_info = utils::parse_call_context(ctx.sf, ctx.offset);
 		in_parens = target_info.in_parens;
@@ -2785,9 +2817,12 @@ fn ScopeKind detect_completion_scope(Context* ctx, String* out_expected_type, Lo
 	return EXECUTION;
 }
 
+<*
+ @param [&in] ctx
+*>
 fn void provide_expected_type_completions(Context* ctx, List{CompletionItem}* items, String type_name, HashSet{String}* excluded_names = null)
 {
-	if (!ctx.ws || type_name.len == 0) return;
+	if (type_name.len == 0) return;
 	if (try node = type_or_symbol(ctx, type_name)) provide_enum_variants(items, node, type_name, ctx.prefix, excluded_names);
 }
 
@@ -2832,12 +2867,9 @@ fn void resolve_item(LspProject* project, CompletionItem* item)
 		{
 			String mod_name = item.data.strip_prefix("module:");
 			String doc_comment = "";
-			if (project.workspace.ctx)
+			if (try mod = analysis::find_module_by_identifier(&project.workspace, "", mod_name) && mod.module_decls.len() > 0)
 			{
-				if (try mod = analysis::find_module_by_identifier(&project.workspace, "", mod_name) && mod.module_decls.len() > 0)
-				{
-					doc_comment = declaration::docs((Node*)mod.module_decls.get(0));
-				}
+				doc_comment = declaration::docs((Node*)mod.module_decls.get(0));
 			}
 
 			DString md_buf;
@@ -2874,7 +2906,7 @@ fn void resolve_item(LspProject* project, CompletionItem* item)
 				sym = payload[colon_idx + 1..];
 			}
 
-			if (base.len > 0 && project.workspace.ctx)
+			if (base.len > 0)
 			{
 				AnalyzerContext* actx = project.workspace.ctx;
 				if (try mod = analysis::find_module_by_identifier(&project.workspace, "", base))
@@ -3277,7 +3309,7 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 	else
 	{
 		bool is_enum_expected = false;
-		if (expected_type.len > 0 && project.workspace.ctx)
+		if (expected_type.len > 0)
 		{
 			if (try node = type_or_symbol(&ctx, expected_type) && node.kind == ENUM_DECL) is_enum_expected = true;
 		}
@@ -3288,7 +3320,7 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 			bool in_switch = @ok(switch_node);
 			HashSet{String} seen_cases;
 			seen_cases.tinit();
-			if (try switch_node && ctx.sf)
+			if (try switch_node)
 			{
 				collect_already_handled_cases(switch_node, ctx.loc, &seen_cases);
 			}

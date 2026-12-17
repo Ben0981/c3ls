@@ -15,7 +15,6 @@ fn LspRange? prepare_rename(LspProject* project, Uri uri, LspPosition pos)
 	};
 
 	SourceFile* sf = project.workspace.get_source_file_by_path(uri.path)!;
-	if (!project.workspace.ctx) return NOT_FOUND~;
 
 	Node* target = query::node_at(sf, loc)!;
 	if (target.kind == ERROR) return NOT_FOUND~;

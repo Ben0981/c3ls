@@ -63,7 +63,6 @@ fn String? hover(LspProject* project, Uri uri, LspPosition pos)
 	};
 
 	SourceFile* sf = project.workspace.get_source_file_by_path(uri.path)!;
-	if (!project.workspace.ctx) return "";
 
 	String shown = code_hover(project, sf, loc)!;
 	sz i = sf.lexer.token_at(loc);

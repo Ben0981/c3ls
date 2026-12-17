@@ -51,7 +51,6 @@ fn SymbolInformation[]? query_workspace_symbols(LspProject* project, String quer
 	List{SymbolInformation} results;
 	results.tinit();
 
-	if (!project.workspace.ctx) return results.array_view();
 
 	String q_lower = query.to_lower_tcopy();
 

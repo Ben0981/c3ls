@@ -267,9 +267,12 @@ fn LspDiagnostic[] diagnostics_for_path(String file_path, LspWorkspace* ws)
 	return all.array_view();
 }
 
+<*
+ @param [&in] ws
+*>
 fn void publish_diagnostics_for_path(String file_path, LspWorkspace* ws) => @pool()
 {
-	if (!ws || file_path.len == 0) return;
+	if (file_path.len == 0) return;
 
 	Uri file_uri = uri::from_file_path(tmem, file_path);
 	DocumentUri formatted_uri = file_uri.to_raw_string(tmem);

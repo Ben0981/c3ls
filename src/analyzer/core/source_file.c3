@@ -91,10 +91,12 @@ fn void drop_entries_of(Allocator allocator, DeclMap* map, String name, SourceFi
 	if (!(map.get(name) ?? null)) (void)map.remove(name);
 }
 
+<*
+ @param [&in] context
+ @param [&in] sf
+*>
 fn void unregister_source_file(AnalyzerContext* context, SourceFile* sf)
 {
-	if (!context || !sf) return;
-
 	FileState*? state = context.file_states.get_ref(sf.path);
 	if (catch state) return;
 	foreach (r : state.registrations) drop_entries_of(context.allocator, r.map, r.key, sf);

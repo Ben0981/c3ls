@@ -13,7 +13,6 @@ fn ChildVisitResult collect_inlay_hints_callback(Node* c, Node* p, void* user_da
 {
 	if (!c || c.kind == ERROR) return CONTINUE;
 	InlayHintCollector* ctx = (InlayHintCollector*)user_data;
-	if (!ctx) return CONTINUE;
 
 	if (c.range.end.line < (int)ctx.range.start.line || c.range.start.line > (int)ctx.range.end.line)
 	{

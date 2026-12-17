@@ -177,7 +177,6 @@ fn LspLocation[]? find_references(LspProject* project, Uri uri, LspPosition pos,
 	};
 
 	SourceFile* sf = project.workspace.get_source_file_by_path(uri.path)!;
-	if (!project.workspace.ctx) return {};
 
 	Node* decl_node = query::resolve_symbol_at(project.workspace.ctx, sf, loc)!;
 

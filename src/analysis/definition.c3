@@ -17,17 +17,14 @@ fn bool node_to_location(LspProject* project, Uri fallback_uri, Node* node, LspL
 
 	String target_uri = fallback_uri.to_raw_string(tmem);
 
-	if (project.workspace.ctx)
+	project.workspace.ctx.files.@each(; file_path, file_sf)
 	{
-		project.workspace.ctx.files.@each(; file_path, file_sf)
+		if (file_sf && file_path.len > 0 && file_sf.contains_node(node))
 		{
-			if (file_sf && file_path.len > 0 && file_sf.contains_node(node))
-			{
-				Uri u = uri::from_file_path(tmem, file_path);
-				target_uri = u.to_raw_string(tmem);
-			}
-		};
-	}
+			Uri u = uri::from_file_path(tmem, file_path);
+			target_uri = u.to_raw_string(tmem);
+		}
+	};
 
 	if (target_uri == "file:///" || target_uri.len <= 8) return false;
 
@@ -59,7 +56,6 @@ fn LspLocation[]? goto_definition(LspProject* project, Uri uri, LspPosition pos)
 	};
 
 	SourceFile* sf = project.workspace.get_source_file_by_path(uri.path)!;
-	if (!project.workspace.ctx) return {};
 
 	List{Node*} overloads;
 	overloads.tinit();

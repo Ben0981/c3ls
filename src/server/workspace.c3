@@ -100,10 +100,7 @@ fn void LspWorkspace.free(&self)
 	free_lists(&self.c3c_diagnostics, self.allocator);
 	self.c3c_diagnostics.free();
 
-	if (self.ctx)
-	{
-		context::free(self.ctx);
-	}
+	context::free(self.ctx);
 }
 
 <*
@@ -111,7 +108,6 @@ fn void LspWorkspace.free(&self)
 *>
 fn SourceFile*? LspWorkspace.get_source_file_by_path(&self, String path)
 {
-	if (!self.ctx) return NOT_FOUND~;
 	return self.ctx.files.get(path);
 }
 
@@ -134,7 +130,7 @@ fn List{SymbolEntry} LspWorkspace.find_symbol_by_name(&self, String name, Source
 	List{SymbolEntry} results;
 	results.tinit();
 
-	if (!self.ctx || name.len == 0) return results;
+	if (name.len == 0) return results;
 
 	self.ctx.modules.@each(; mod_name, mod)
 	{
