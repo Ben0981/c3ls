@@ -57,26 +57,43 @@ fn int skip_group(ParseContext* ctx, int i, TokenKind open, TokenKind close) @lo
 }
 
 <*
+ Whether an attribute starts at the current token: `@name`, `@Type`, or a lone `@` whose name is not typed yet.
+ @param [&in] ctx
+*>
+fn bool starts_attribute(ParseContext* ctx) => ctx.is(AT_IDENT) || ctx.is(AT_TYPE_IDENT) || ctx.is(AT);
+
+<*
  Whether the tokens at the cursor are a type followed by a name, which
  starts a declaration and never continues an expression.
+ @param [&in] ctx
 *>
 fn bool starts_declaration(ParseContext* ctx)
 {
-	if (!is_type(ctx)) return false;
-	int i;
-	switch (ctx.current.kind)
+	int end = type_end(ctx, 0);
+	if (end < 0) return false;
+	TokenKind next = ctx.peek(end).kind;
+	return next == IDENT || next == CT_IDENT;
+}
+
+<*
+ Index of the token after the type starting at `ctx.peek(at)`, or -1 when no type starts there.
+ @param [&in] ctx
+*>
+fn int type_end(ParseContext* ctx, int at) @local
+{
+	TokenKind kind = ctx.peek(at).kind;
+	int i = at;
+	switch
 	{
-		case CT_TYPEOF:
-		case CT_TYPEFROM:
-			i = skip_group(ctx, 1, LPAREN, RPAREN);
-		default:
-			if (is_type_primitive(ctx.current.kind))
-			{
-				i = 1;
-				break;
-			}
-			while (ctx.peek(i).kind == IDENT && ctx.peek(i + 1).kind == SCOPE) i += 2;
+		case is_type_primitive(kind):
+		case kind == TYPE_IDENT:
 			i++;
+		case kind == IDENT && ctx.peek(at + 1).kind == SCOPE:
+			while (ctx.peek(i).kind == IDENT && ctx.peek(i + 1).kind == SCOPE) i += 2;
+			if (ctx.peek(i).kind != TYPE_IDENT) return -1;
+			i++;
+		default:
+			return -1;
 	}
 	while (true)
 	{
@@ -92,12 +109,30 @@ fn bool starts_declaration(ParseContext* ctx)
 				if (ctx.peek(i).kind == AT_IDENT) i++;
 			case LBRACE:
 				i = skip_group(ctx, i, LBRACE, RBRACE);
-			case IDENT:
-			case CT_IDENT:
-				return true;
 			default:
-				return false;
+				return i;
 		}
+	}
+}
+
+<*
+ Whether the `fn` at the current token starts a function or method declaration, never a function type:
+ a function type has no name.
+ @param [&in] ctx
+*>
+fn bool starts_fn_declaration(ParseContext* ctx)
+{
+	if (!ctx.is(FN)) return false;
+	int end = type_end(ctx, 1);
+	if (end < 0) return false;
+	switch (ctx.peek(end).kind)
+	{
+		case IDENT:
+		case AT_IDENT:
+			return true;
+		default:
+			int receiver_end = type_end(ctx, end);
+			return receiver_end >= 0 && ctx.peek(receiver_end).kind == DOT;
 	}
 }
 
@@ -123,7 +158,7 @@ fn void append_node_array(List{Node*} * list, NodeArray nodes)
 fn void parse_attributes_into(ContextScope scope, Node* parent_node, List{Node*} * list, AttributeParseFlags flags = {})
 {
 	ParseContext* ctx = scope.ctx;
-	if (ctx.is(AT_IDENT) || ctx.is(AT_TYPE_IDENT))
+	if (starts_attribute(ctx))
 	{
 		append_node_array(list, parse_attributes(scope, parent_node, flags));
 	}

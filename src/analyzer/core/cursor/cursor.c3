@@ -329,7 +329,8 @@ struct FindAtContext
 
 fn ChildVisitResult find_at_callback(Node* cursor, Node* parent, void* user_data)
 {
-	if (!cursor || cursor.kind == ERROR) return CONTINUE;
+	// A missing expression is an error at its gap.
+	if (!cursor) return CONTINUE;
 
 	FindAtContext* ctx = (FindAtContext*)user_data;
 	Node* node = cursor;

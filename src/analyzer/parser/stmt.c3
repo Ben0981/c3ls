@@ -114,7 +114,7 @@ fn Node* parse_decl_or_expr_stmt(ContextScope scope)
 	ParseContext* ctx = scope.ctx;
 	Token t = ctx.current;
 
-	Node* expr = parse_expr(scope);
+	Node* expr = starts_declaration(ctx) ? parse_type_expr(scope) : parse_expr(scope);
 
 	Range start = t.range();
 	if (expr.kind == TYPE_EXPR)

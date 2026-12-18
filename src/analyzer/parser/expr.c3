@@ -23,6 +23,12 @@ import analyzer::lexer;
 fn Node* parse_fn_type_expr(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
+	// A named `fn` starts a declaration: the type before it is missing.
+	if (starts_fn_declaration(ctx))
+	{
+		diagnostics::error(ctx.context, ctx.current.range(), "Expected a type here.");
+		return ctx.ast.error(ctx.missing_token_range());
+	}
 	Range start = ctx.current.range();
 	advance(ctx);
 	TypeExpr* node = ctx.ast.alloc_node(TypeExpr, start);
@@ -73,7 +79,12 @@ fn Node* parse_type_expr(ContextScope scope, Node* path_expr = null)
 		case FN:
 			return parse_fn_type_expr(scope);
 		default:
-			break;
+			// A declaration keyword: the type before it is missing.
+			if (is_token_start_of_decl(ctx.current.kind))
+			{
+				diagnostics::error(ctx.context, ctx.current.range(), "Expected a type here.");
+				return ctx.ast.error(ctx.missing_token_range());
+			}
 	}
 
 	TypeExpr* current_type = ctx.ast.alloc_node(TypeExpr, start);
@@ -120,6 +131,8 @@ fn Node* parse_type_expr(ContextScope scope, Node* path_expr = null)
 					advance(ctx);
 				default:
 					diagnostics::error(ctx.context, ctx.current.range(), "Expected type identifier");
+					// No type is written: it is missing here.
+					if (!path) return ctx.ast.error(ctx.missing_token_range());
 					current_type.flags.has_error = true;
 					skip_until(ctx, { EOS, ASTERISK, LBRACE, QUESTION, LVEC, LBRACKET });
 					break;
@@ -164,7 +177,16 @@ fn Node* parse_type_expr(ContextScope scope, Node* path_expr = null)
 				}
 
 				expect(ctx, vec_node, RVEC);
-				if (ctx.is(AT_IDENT))
+				// An `@` without a name is the `@simd` attribute missing it.
+				if (ctx.is(AT))
+				{
+					AttributeDecl* simd = ctx.ast.alloc_node(AttributeDecl, ctx.current.range());
+					simd.flags.has_error = true;
+					diagnostics::error(ctx.context, ctx.current.range(), "Expected an attribute name after '@'.");
+					vec_node.array.simd.set(simd);
+					advance(ctx);
+				}
+				else if (ctx.is(AT_IDENT))
 				{
 					AttributeDecl* simd = ctx.ast.alloc_node(AttributeDecl, ctx.current.range());
 					simd.name.set(ctx.ident(ctx.current));
@@ -275,9 +297,9 @@ fn Node* parse_ident_expr(ContextScope scope)
 				return (Node*)ident;
 			}
 		default:
-			advance(ctx);
+			// A path with no name after it is the expression; what follows is not consumed.
 			diagnostics::error(ctx.context, t.range(), "Expected a type, function or constant.");
-			return ctx.ast.error(t.range());
+			return path_prefix ?: ctx.ast.error(ctx.missing_token_range());
 	}
 }
 
@@ -832,9 +854,15 @@ fn Node* parse_call_expr(ContextScope scope, Node* callee)
 		));
 	}
 
+	// A `]` or `}` right before the call's `)`, as in `g(a])`, closes nothing in the call.
+	if ((ctx.is(RBRACKET) || ctx.is(RBRACE)) && ctx.peek(1).kind == RPAREN)
+	{
+		diagnostics::error(ctx.context, ctx.current.range(), "Unexpected '%s' in the argument list.", ctx.current.value());
+		advance(ctx);
+	}
 	expect(ctx, node, RPAREN);
 
-	if (ctx.is(AT_IDENT) && !scope.flags.is_contract)
+	if (starts_attribute(ctx) && !scope.flags.is_contract)
 	{
 		Token t = ctx.current;
 		node.attributes = parse_attributes(scope, node);
@@ -882,7 +910,7 @@ fn Node* parse_catch_expr(ContextScope scope) => @pool()
 	advance(ctx);
 	defer node.range.end = ctx.peek(-1).end();
 
-	Node* sub_expr = parse_try_chain_expr(scope);
+	Node* sub_expr = starts_declaration(ctx) ? parse_type_expr(scope) : parse_try_chain_expr(scope);
 
 	List{Node*} exprs;
 	exprs.tinit();
@@ -994,7 +1022,7 @@ fn Node* parse_try_expr(ContextScope scope)
 	advance(ctx);
 	defer node.range.end = ctx.peek(-1).end();
 
-	Node* lhs = parse_try_chain_expr(scope);
+	Node* lhs = starts_declaration(ctx) ? parse_type_expr(scope) : parse_try_chain_expr(scope);
 
 	switch (lhs.kind)
 	{
@@ -1022,29 +1050,14 @@ fn Node* parse_try_expr(ContextScope scope)
 fn Node* parse_try_unwrap_chain_expr(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	Node* first_try = parse_try_expr(scope);
-	Node** tail = &first_try.as(TryExpr).next;
-
-	while (consume(ctx, AND))
-	{
-		Node* next_expr = ctx.is(TRY) ? parse_try_expr(scope) : parse_try_chain_expr(scope);
-		if (*tail)
-		{
-			// Only a `try` links to the next condition, so `b && c` after one becomes a single condition.
-			BinaryExpr* and_expr = ctx.ast.alloc_node(BinaryExpr, { (*tail).range.start, next_expr.range.end });
-			and_expr.left = *tail;
-			and_expr.right = next_expr;
-			and_expr.op = core::binaryop_from_token(AND);
-			*tail = (Node*)and_expr;
-		}
-		else
-		{
-			*tail = next_expr;
-		}
-		if (next_expr.kind == TRY_EXPR) tail = &next_expr.as(TryExpr).next;
-	}
-
-	return first_try;
+	TryUnwrapChainExpr* node = ctx.ast.alloc_node(TryUnwrapChainExpr, ctx.current.range());
+	defer node.range.end = ctx.peek(-1).end();
+	List{Node*} exprs;
+	exprs.tinit();
+	exprs.push(parse_try_expr(scope));
+	while (consume(ctx, AND)) exprs.push(ctx.is(TRY) ? parse_try_expr(scope) : parse_try_chain_expr(scope));
+	node.exprs = alloc::clone_slice(ctx.allocator, exprs.array_view());
+	return (Node*)node;
 }
 
 fn Node* parse_ternary_expr(ContextScope scope, Node* left)
@@ -1172,7 +1185,7 @@ fn Node* parse_lambda_expr(ContextScope scope)
 		node.return_type.set(parse_type_expr(scope.with_only_flags({}), null));
 	}
 	node.params = parse_parameter_list(scope.with_only_flags({ .is_function }));
-	if (ctx.is(AT_IDENT) || ctx.is(AT_TYPE_IDENT))
+	if (starts_attribute(ctx))
 	{
 		node.attributes = parse_attributes(scope, node);
 	}
@@ -1353,11 +1366,11 @@ fn Node* parse_initializer_list_expr(ContextScope scope) => @pool()
 					if (ctx.is(RBRACE) || ctx.is(COMMA) || ctx.is(EOS) || ctx.is(RPAREN))
 					{
 						diagnostics::error(ctx.context, ctx.current.range(), "Expected expression after '='");
-						val = ctx.ast.error(ctx.current.range());
+						val = ctx.ast.error(ctx.missing_token_range());
 					}
 					else
 					{
-						val = parse_value_expr(scope);
+						val = parse_expr(scope);
 					}
 					DesignatedInitializerExpr* des_init_node = ctx.ast.alloc_node(DesignatedInitializerExpr, path_token.range());
 					des_init_node.range.end = ctx.peek(-1).end();
@@ -1460,7 +1473,7 @@ fn Node* parse_access_expr(ContextScope scope, Node* left)
 				return (Node*)node;
 			}
 			diagnostics::error(ctx.context, member_token.range(), "Expected member identifier after '.'");
-			node.member.set(ctx.ast.error(member_token.range()));
+			node.member.set(ctx.ast.error(ctx.missing_token_range()));
 			break;
 	}
 

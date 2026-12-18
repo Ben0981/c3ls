@@ -61,9 +61,13 @@ fn void typedefs_do_not_take_their_base_overloads() @test
 	proj.workspace.process_file("/virtual/td.c3", source);
 	SourceFile* sf = proj.workspace.get_source_file_by_path("/virtual/td.c3")!!;
 	AnalyzerContext* ctx = proj.workspace.ctx;
-	assert(!query::operator_method(ctx, sf, "Pt2", OV_PLUS, other: "Pt2").method);
-	assert(query::operator_method(ctx, sf, "Pt3", OV_PLUS, other: "Pt3").method);
-	test::eq(query::element_type(ctx, sf, "Pt2"), "");
-	test::eq(query::element_type(ctx, sf, "Pt3"), "int");
-	test::eq(query::element_type(ctx, sf, "Arr"), "int");
+	Type* pt2 = @named(ctx, sf, "Pt2");
+	Type* pt3 = @named(ctx, sf, "Pt3");
+	assert(!query::operator_method(ctx, sf, pt2, OV_PLUS, other: pt2).method);
+	assert(query::operator_method(ctx, sf, pt3, OV_PLUS, other: pt3).method);
+	test::eq(query::type_name(query::element_type(ctx, sf, pt2)), "");
+	test::eq(query::type_name(query::element_type(ctx, sf, pt3)), "int");
+	test::eq(query::type_name(query::element_type(ctx, sf, @named(ctx, sf, "Arr"))), "int");
 }
+
+macro Type* @named(AnalyzerContext* ctx, SourceFile* sf, String name) => query::type_of_decl(ctx, query::find_type_node_in_context(ctx, sf, name)!!);

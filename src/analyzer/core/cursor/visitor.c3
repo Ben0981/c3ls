@@ -170,7 +170,7 @@ fn void? visit_decls(Node* node, Walk* w) @private
 				VarDecl* vardecl = node.as(VarDecl);
 				// The type of an implicit self parameter is the method's associated
 				// type node, and `b` in `int a, b;` shares the type node of `a`.
-				bool owns_type = node.range.contains(vardecl.type.get().range.start) ?? false;
+				bool owns_type = node.range.contains_range(vardecl.type.get().range) ?? false;
 				if (owns_type) w.opt(vardecl.type)!;
 				w.opt(vardecl.init_expr)!;
 				w.opt(vardecl.assoc_values)!;
@@ -450,6 +450,7 @@ fn void? visit_exprs(Node* node, Walk* w) @private
 				CallExpr* call = node.as(CallExpr);
 				w.node(call.callee)!;
 				w.all(call.args)!;
+				w.all(call.attributes)!;
 				w.opt(call.macro_body_expr)!;
 				break;
 			}
@@ -537,6 +538,12 @@ fn void? visit_exprs(Node* node, Walk* w) @private
 				w.all(list.exprs)!;
 				break;
 			}
+		case TRY_UNWRAP_CHAIN_EXPR:
+			{
+				TryUnwrapChainExpr* chain = node.as(TryUnwrapChainExpr);
+				w.all(chain.exprs)!;
+				break;
+			}
 		case MACRO_BODY_EXPR:
 			{
 				MacroBodyExpr* expr = node.as(MacroBodyExpr);
@@ -571,7 +578,6 @@ fn void? visit_exprs(Node* node, Walk* w) @private
 				w.opt(try_expr.type)!;
 				w.node(try_expr.variable)!;
 				w.opt(try_expr.init)!;
-				if (try_expr.next) w.node(try_expr.next)!;
 				break;
 			}
 		case CATCH_EXPR:
@@ -630,6 +636,7 @@ fn void? visit_exprs(Node* node, Walk* w) @private
 				LambdaExpr* lambda = node.as(LambdaExpr);
 				w.opt(lambda.return_type)!;
 				w.all(lambda.params)!;
+				w.all(lambda.attributes)!;
 				w.node(lambda.body)!;
 				break;
 			}

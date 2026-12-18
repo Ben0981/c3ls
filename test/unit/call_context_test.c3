@@ -1,12 +1,13 @@
 module lsp::call_context_test;
 
-import lsp, analyzer::core;
+import lsp, analyzer;
 
-macro bool is_call(String text)
+macro bool is_call(String body)
 {
+	String text = string::tformat("module t;\nfn void f()\n{\n%s", body);
 	AnalyzerContext* context = context::create(tmem);
 	context::process(context, text, "call.c3");
-	return utils::parse_call_context(context.files.get("call.c3")!!, text.len).is_valid;
+	return @ok(query::call_site_at(context.files.get("call.c3")!!, core::location_at(text, text.len)));
 }
 
 fn void keywords_are_never_callees() @test

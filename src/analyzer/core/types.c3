@@ -1,6 +1,6 @@
 module analyzer::core;
 
-import std::collections;
+import std::collections, std::io;
 import std::core::mem::allocators;
 
 import analyzer::lexer;
@@ -51,10 +51,19 @@ struct Module
 	List{ModuleDecl*} module_decls;
 }
 
+<*
+ The interned types of a context: builtins by name, named types by qualified name, generic parameters by
+ owner and name, constant generic arguments by value. Derived types hang off what they are made of.
+*>
 struct Lookup
 {
 	DynamicArenaAllocator arena;
 	HashMap{String, Type*} types;
+	HashMap{String, Type*} named_types;
+	HashMap{String, Type*} param_types;
+	HashMap{String, Type*} constant_types;
+	<* The builtin `typedef String = inline char[]`. *>
+	Type* string;
 	Target target;
 }
 
@@ -127,6 +136,9 @@ struct Registry
 	DeclMap macros;
 	DeclMap attrmacros;
 	DeclMap methods_by_type;
+	<* Methods declared on a vector type, by method name: in generic code a vector's element can be a
+	   parameter, which names no type to find them by. *>
+	DeclMap vector_methods;
 	DeclMap features;
 }
 
@@ -138,11 +150,34 @@ struct Scope
 	HashMap{String, VariableInfo*} variables;
 }
 
-struct Type
+<*
+ A resolved type, interned by `Lookup`: two types are equal when their pointers are. A named type is
+ identified by its qualified name; its declaration is looked up when needed.
+*>
+struct Type (Printable)
 {
 	TypeKind kind;
-	uint size;
+	<* Builtins and named types: the name written for it, without module. Generic parameters: the
+	   parameter. Constant generic arguments: the value as written. *>
 	String name;
+	<* Named types: `module::Name`, nested ones `module::Outer.inner`. Generic parameters: who declares
+	   them, a module or a declaration. *>
+	String qname;
+	<* Pointer, slice, array, vector, optional: what it is made of. Function: the return type. Instance of
+	   a generic type: the generic type itself. Nested struct or union: the type holding it. *>
+	Type* inner;
+	<* Array and vector length as written; `*` when inferred. *>
+	String len;
+	<* Instance of a generic type: its arguments. Function: its parameter types. *>
+	Type*[] args;
+	bool variadic;
+
+	Type* pointer_to;
+	Type* slice_of;
+	Type* optional_of;
+	<* Arrays, vectors, instances and function types built from this one, linked by `next_derived`. *>
+	Type* derived;
+	Type* next_derived;
 
 	union data
 	{
@@ -156,8 +191,6 @@ struct Type
 	}
 }
 
-fn bool Type.is_struct(&self) @inline => self.kind == TYPE_STRUCT || self.kind == TYPE_UNION || self.kind == TYPE_BITSTRUCT;
-fn bool Type.is_enum(&self) @inline => self.kind == TYPE_ENUM;
 fn bool Type.is_float(&self) @inline => self.kind >= TYPE_F16 && self.kind <= TYPE_F64;
 
 struct Target

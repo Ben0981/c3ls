@@ -44,7 +44,7 @@ fn void pointer_sized_types_follow_the_target() @test
 
 fn void default_target_has_pointer_size() @test
 {
-	test::eq(eval_for({}, "uptr::size"), string::tformat("%d (bytes)", arch::ptr_size(arch::current())));
+	test::eq(eval_for({}, "uptr::size"), string::tformat("%d (bytes)", arch::ptr_size(os::current(), arch::current())));
 }
 
 fn void limits_of_128_bit_integers() @test
@@ -60,4 +60,18 @@ fn void every_primitive_type_has_a_size() @test
 	test::eq(eval_for(X64, "bfloat::size"), "2 (bytes)");
 	test::eq(eval_for(X64, "any::size"), "16 (bytes)");
 	test::eq(eval_for(X32, "typeid::size"), "4 (bytes)");
+}
+
+fn void pointer_sizes_match_c3c_for_every_target() @test
+{
+	// As c3c's `arch_pointer_bit_width`, in bytes.
+	test::eq(arch::ptr_size(LINUX, RISCV32), 4);
+	test::eq(arch::ptr_size(LINUX, PPC64), 8);
+	test::eq(arch::ptr_size(PS3, PPC64), 4);
+	test::eq(arch::ptr_size(NACL, X86_64), 4);
+	test::eq(arch::ptr_size(UNKNOWN, AVR), 2);
+	test::eq(arch::ptr_size(NONE, XTENSA), 4);
+	test::eq(arch::ptr_size(LINUX, AARCH64_BE), 8);
+	test::eq(arch::ptr_size(LINUX, THUMB), 4);
+	test::eq(arch::ptr_size(LINUX, MIPS), 0);
 }

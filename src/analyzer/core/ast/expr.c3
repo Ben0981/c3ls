@@ -160,15 +160,20 @@ struct CatchExpr
 }
 
 <*
- - next: null | points to the next TryExpr
+ `try x = a && b && try y = c`: the `try` unwraps and the conditions joined to them by `&&`, in order.
 *>
+struct TryUnwrapChainExpr
+{
+	inline Node node;
+	NodeArray exprs;
+}
+
 struct TryExpr
 {
 	inline Node node;
 	Node* variable;
 	NullableNode type;
 	NullableNode init;
-	Node* next;
 }
 
 <*

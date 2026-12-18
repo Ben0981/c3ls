@@ -626,6 +626,21 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 		if (t.kind != IDENT && t.kind != CONST_IDENT && t.kind != CT_IDENT && t.kind != CT_TYPE_IDENT)
 		{
 			diagnostics::error(ctx.context, ctx.current.range(), "Expected variable name");
+			// Only the keyword, as `const`: a declaration missing its type.
+			if (!head_node && !type_node && !flags.is_var)
+			{
+				VarDecl* var_node = ctx.ast.alloc_node(VarDecl, start);
+				var_node.type.set(ctx.ast.error(ctx.missing_token_range()));
+				var_node.flags.has_error = true;
+				var_node.var_flags.is_const = flags.is_const;
+				var_node.var_flags.is_local = flags.is_local;
+				var_node.var_flags.is_static = flags.is_static;
+				var_node.var_flags.is_thread_local = flags.is_thread_local;
+				var_node.var_kind = flags.is_local ? VAR_LOCAL : VAR_GLOBAL;
+				var_node.range.end = ctx.peek(-1).end();
+				head_node = var_node;
+				break;
+			}
 			skip_until(ctx, { COMMA, EOS });
 			if (!consume(ctx, COMMA)) break;
 			continue;
@@ -658,7 +673,7 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 				diagnostics::error(ctx.context, ctx.current.range(), "Extern cannot have initializer");
 			}
 
-			var_node.init_expr.set(parse_value_expr(scope));
+			var_node.init_expr.set(parse_expr(scope));
 		}
 		else if (flags.is_const && !flags.is_extern)
 		{
@@ -753,13 +768,21 @@ fn NodeArray parse_attributes(ContextScope scope, Node* parent_node, AttributePa
 	List{Node*} nodes;
 	nodes.init(tmem, 4);
 
-	while (ctx.is(AT_IDENT) || ctx.is(AT_TYPE_IDENT))
+	while (ctx.is(AT_IDENT) || ctx.is(AT_TYPE_IDENT) || ctx.is(AT))
 	{
 		Token t = ctx.current;
 		advance(ctx);
 
 		AttributeDecl* attr_node = ctx.ast.alloc_node(AttributeDecl, t.range());
 		defer attr_node.range.end = ctx.peek(-1).end();
+		// An `@` without a name is an attribute missing it.
+		if (t.kind == AT)
+		{
+			diagnostics::error(ctx.context, t.range(), "Expected an attribute name after '@'.");
+			attr_node.flags.has_error = true;
+			nodes.push((Node*)attr_node);
+			continue;
+		}
 		attr_node.name.set(ctx.ident(t));
 		attr_node.attribute_kind = AttributeKind::lookup_field(str, t.value()) ?? AttributeKind.NONE;
 
@@ -1474,7 +1497,7 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 					param.name.set(ctx.ident(ctx.current));
 					advance(ctx);
 				}
-				if (ctx.is(AT_IDENT))
+				if (starts_attribute(ctx))
 				{
 					parse_attributes(scope, param);
 				}
@@ -1529,7 +1552,7 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 		variant.name.set(ctx.ident(ctx.current));
 		advance(ctx);
 
-		if (ctx.is(AT_IDENT) || ctx.is(AT_TYPE_IDENT))
+		if (starts_attribute(ctx))
 		{
 			variant.attributes = parse_attributes(scope, variant);
 		}

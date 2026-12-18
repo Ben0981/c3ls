@@ -37,10 +37,10 @@ enum PrimitiveType : int (String name, TokenKind token, sz size, PrimitiveKind k
 	UPTR     { "uptr",     UPTR_TYPE,     0, INT,     TYPE_UPTR,   false, "Unsigned integer with as many bits as a `void*`." },
 	SZ       { "sz",       SZ_TYPE,       0, INT,     TYPE_SZ,     true,  "Signed integer with as many bits as the maximum difference between two pointers. Usually 64 bits on 64-bit targets." },
 	USZ      { "usz",      USZ_TYPE,      0, INT,     TYPE_USZ,    false, "Unsigned counterpart of `sz`. Usually 64 bits on 64-bit targets." },
-	ANY      { "any",      ANY_TYPE,     16, SPECIAL, TYPE_STRUCT, false, "Variant: a `typeid` plus a `void*` to a value. Read the type with `.type`; convert with `anycast`." },
-	TYPEID   { "typeid",   TYPEID_TYPE,   0, SPECIAL, TYPE_IPTR,   false, "Runtime representation of a type, obtained with `Type::typeid`. Pointer-sized." },
-	FAULT    { "fault",    FAULT_TYPE,    0, SPECIAL, TYPE_IPTR,   false, "Why an Optional is empty. Values are defined with `excuse`, are pointer-sized and globally unique; `.description` gives the name." },
-	UNTYPEDLIST { "untypedlist", UNTYPEDLIST_TYPE, 0, COMPILE_TIME, TYPE_VOID,   false, "Type of an untyped initializer list such as `{ 1, 2 }`. Compile-time only: usable in type checks like `$Typeof(x) == untypedlist`; no value can have this type." }
+	ANY      { "any",      ANY_TYPE,     16, SPECIAL, TYPE_ANY,    false, "Variant: a `typeid` plus a `void*` to a value. Read the type with `.type`; convert with `anycast`." },
+	TYPEID   { "typeid",   TYPEID_TYPE,   0, SPECIAL, TYPE_TYPEID, false, "Runtime representation of a type, obtained with `Type::typeid`. Pointer-sized." },
+	FAULT    { "fault",    FAULT_TYPE,    0, SPECIAL, TYPE_FAULT,  false, "Why an Optional is empty. Values are defined with `excuse`, are pointer-sized and globally unique; `.description` gives the name." },
+	UNTYPEDLIST { "untypedlist", UNTYPEDLIST_TYPE, 0, COMPILE_TIME, TYPE_UNTYPED_LIST, false, "Type of an untyped initializer list such as `{ 1, 2 }`. Compile-time only: usable in type checks like `$Typeof(x) == untypedlist`; no value can have this type." }
 }
 
 fn bool PrimitiveType.is_int(self) => self.kind == INT;

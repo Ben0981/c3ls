@@ -449,7 +449,7 @@ fn void platform_variants(AnalyzerContext* context, Node* decl, List{Node*}* out
 	if (try receiver = receiver_type_expr(decl))
 	{
 		String receiver_name = cursor::raw_type_identifier(receiver) ?? "";
-		@each_declaration(context.registry.methods_by_type, method_key(receiver_name); DeclInfo* m)
+		@each_declaration(context.registry.methods_by_type, receiver_name; DeclInfo* m)
 		{
 			if (m.node.kind == decl.kind && cursor::spelling(m.node, tmem) == name && (cursor::raw_type_identifier(receiver_type_expr(m.node)) ?? "") == receiver_name) found.push(m.node);
 		};
@@ -482,9 +482,10 @@ fn void platform_variants(AnalyzerContext* context, Node* decl, List{Node*}* out
  Whether every `@if` on the method `decl` holds for a receiver of type
  `target`, such as `List{int}`. A condition that cannot be evaluated holds.
 *>
-fn bool if_conditions_hold(AnalyzerContext* context, Node* decl, String target)
+fn bool if_conditions_hold(AnalyzerContext* context, Node* decl, Type* target)
 {
-	CtCondition condition = { context, decl, ast::@nullable(generic_params(context, decl)), generic_args(target) };
+	Type*[] args = target && target.kind == TYPE_NAMED ? target.args : {};
+	CtCondition condition = { context, decl, { generic_param_types(context, decl), args } };
 	foreach (attr : cursor::attributes(decl))
 	{
 		if (!attr || attr.kind != ATTRIBUTE_DECL || attr.as(AttributeDecl).attribute_kind != IF) continue;
@@ -503,8 +504,7 @@ struct CtCondition
 {
 	AnalyzerContext* context;
 	Node* decl;
-	NullableGenerics params;
-	String[] args;
+	GenericBinding binding;
 }
 
 <*
@@ -565,7 +565,7 @@ fn String? CtCondition.kind_of(&self, Node* expr)
 	if (expr.kind != ACCESS_EXPR) return NOT_FOUND~;
 	AccessExpr* acc = expr.as(AccessExpr);
 	if (acc.access_kind != STATIC || acc.member.spelling() != "kind" || acc.left.kind != TYPE_EXPR) return NOT_FOUND~;
-	return type_kind_name(self.context, substitute(cursor::instance_name(acc.left), self.params, self.args));
+	return type_kind_name(self.context, substitute(self.context, resolve_in_place(self.context, acc.left), self.binding));
 }
 
 <*
@@ -587,44 +587,41 @@ fn Node*? CtCondition.constant(&self, String name)
 <*
  `TypeKind` name of `type`, as `Type::kind` gives it, when known.
 *>
-fn String? type_kind_name(AnalyzerContext* context, String type) @local
+fn String? type_kind_name(AnalyzerContext* context, Type* type) @local
 {
-	switch
+	Type* t = canonical(context, type);
+	if (!t) return NOT_FOUND~;
+	switch (t.kind)
 	{
-		case type.ends_with("*"): return "POINTER";
-		case type.ends_with("?"): return "OPTIONAL";
-		case type.ends_with("[]"): return "SLICE";
-		case type.ends_with(">]"): return "VECTOR";
-		case type.ends_with("]"): return "ARRAY";
-	}
-	if (try primitive = PrimitiveType::lookup_field(name, type))
-	{
-		switch (primitive.kind)
-		{
-			case VOID: return "VOID";
-			case BOOL: return "BOOL";
-			case INT: return primitive.is_signed ? "SIGNED_INT" : "UNSIGNED_INT";
-			case FLOAT: return "FLOAT";
-			case SPECIAL:
-				switch (type)
-				{
-					case "typeid": return "TYPEID";
-					case "any": return "ANY";
-					case "fault": return "FAULT";
-					default: return NOT_FOUND~;
-				}
-			case COMPILE_TIME: return NOT_FOUND~;
-		}
-	}
-	Node* decl = find_type_node_in_context(context, null, generic_base(type))!;
-	switch (decl.kind)
-	{
-		case STRUCT_DECL:
-			StructDecl* sd = decl.as(StructDecl);
-			return sd.is_union ? "UNION" : sd.is_bitstruct ? "BITSTRUCT" : "STRUCT";
-		case ENUM_DECL: return decl.as(EnumDecl).is_constdef ? "CONSTDEF" : "ENUM";
-		case TYPEDEF_DECL: return "TYPEDEF";
-		case INTERFACE_DECL: return "INTERFACE";
-		default: return NOT_FOUND~;
+		case TYPE_POINTER: return "POINTER";
+		case TYPE_OPTIONAL: return "OPTIONAL";
+		case TYPE_SLICE: return "SLICE";
+		case TYPE_VECTOR: return "VECTOR";
+		case TYPE_ARRAY: return "ARRAY";
+		case TYPE_VOID: return "VOID";
+		case TYPE_BOOL: return "BOOL";
+		case TYPE_I8: case TYPE_I16: case TYPE_I32: case TYPE_I64: case TYPE_I128:
+		case TYPE_SZ: case TYPE_IPTR: return "SIGNED_INT";
+		case TYPE_U8: case TYPE_U16: case TYPE_U32: case TYPE_U64: case TYPE_U128:
+		case TYPE_USZ: case TYPE_UPTR: return "UNSIGNED_INT";
+		case TYPE_F16: case TYPE_BF16: case TYPE_F32: case TYPE_F64: return "FLOAT";
+		case TYPE_TYPEID: return "TYPEID";
+		case TYPE_ANY: return "ANY";
+		case TYPE_FAULT: return "FAULT";
+		case TYPE_STRING: return "TYPEDEF";
+		case TYPE_NAMED:
+			Node* decl = decl_of(context, t)!;
+			switch (decl.kind)
+			{
+				case STRUCT_DECL:
+					StructDecl* sd = decl.as(StructDecl);
+					return sd.is_union ? "UNION" : sd.is_bitstruct ? "BITSTRUCT" : "STRUCT";
+				case ENUM_DECL: return decl.as(EnumDecl).is_constdef ? "CONSTDEF" : "ENUM";
+				case TYPEDEF_DECL: return "TYPEDEF";
+				case INTERFACE_DECL: return "INTERFACE";
+				default: return NOT_FOUND~;
+			}
+		default:
+			return NOT_FOUND~;
 	}
 }

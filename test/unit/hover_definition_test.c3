@@ -797,8 +797,8 @@ fn void test_path_prefixed_method_hover_and_definition() @test
 
 struct GfxSurface { int id; }
 
-fn GfxSurface std::gfx::GfxSurface.do_something1(self) => self;
-fn GfxSurface gfx::GfxSurface.do_something2(self) => self;
+fn GfxSurface lala::GfxSurface.do_something1(self) => self;
+fn GfxSurface lala::GfxSurface.do_something2(self) => self;
 fn GfxSurface GfxSurface.do_something3(self) => self;
 
 fn void main()
@@ -820,7 +820,7 @@ fn void main()
 	// 1. Hover on do_something1 (line 11, col 25)
 	LspPosition pos1 = { .line = 11, .character = 25 };
 	String h1 = hover::hover(&proj, doc_uri, pos1)!!;
-	assert(h1.contains("std::gfx::GfxSurface.do_something1"));
+	assert(h1.contains("lala::GfxSurface.do_something1"));
 
 	// 2. Goto definition on do_something1 -> line 4
 	LspLocation[] locs1 = definition::goto_definition(&proj, doc_uri, pos1)!!;
@@ -830,7 +830,7 @@ fn void main()
 	// 3. Hover on do_something2 (line 12, col 25)
 	LspPosition pos2 = { .line = 12, .character = 25 };
 	String h2 = hover::hover(&proj, doc_uri, pos2)!!;
-	assert(h2.contains("gfx::GfxSurface.do_something2"));
+	assert(h2.contains("lala::GfxSurface.do_something2"));
 
 	// 4. Goto definition on do_something2 -> line 5
 	LspLocation[] locs2 = definition::goto_definition(&proj, doc_uri, pos2)!!;

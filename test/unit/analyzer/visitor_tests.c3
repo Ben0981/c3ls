@@ -190,9 +190,11 @@ fn void double_bang_ends_at_operand() @test
 	test::eq(unary[0].range.end, unary[1].range.end);
 }
 
-fn void missing_expression_error_on_its_token() @test
+fn void missing_expression_is_where_it_is_missing() @test
 {
 	Node probe = { .kind = ERROR };
 	Node*[] errors = nodes_of_kind("module r;\nfn void f()\n{\n\tint y = );\n}\n", &probe);
-	test::eq(errors[0].range.start.column, 9);
+	// Empty, right after `=`, inside the declaration that misses it.
+	test::eq(errors[0].range.start.column, 8);
+	test::eq(errors[0].range.end.column, 8);
 }

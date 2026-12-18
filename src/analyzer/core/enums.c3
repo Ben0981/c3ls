@@ -312,11 +312,24 @@ enum TypeKind : char
 	TYPE_USZ,
 	TYPE_IPTR,
 	TYPE_UPTR,
+	TYPE_ANY,
+	TYPE_TYPEID,
+	TYPE_FAULT,
+	TYPE_UNTYPED_LIST,
+	<* The builtin `typedef String = inline char[]`. *>
+	TYPE_STRING,
 
-	TYPE_STRUCT,
-	TYPE_UNION,
-	TYPE_BITSTRUCT,
-	TYPE_ENUM,
+	<* A declared type: struct, union, bitstruct, enum, interface, typedef or alias, by its declaration. *>
+	TYPE_NAMED,
+	TYPE_POINTER,
+	TYPE_SLICE,
+	TYPE_ARRAY,
+	TYPE_VECTOR,
+	TYPE_OPTIONAL,
+	TYPE_FUNCTION,
+	TYPE_GENERIC_PARAM,
+	<* A constant generic argument, as `4` in `Vec{float, 4}`. *>
+	TYPE_CONSTANT,
 }
 
 enum BitSizes : char (uint bits)

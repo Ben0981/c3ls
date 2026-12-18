@@ -88,7 +88,7 @@ fn Node*[]? implementers(AnalyzerContext* context, Node* iface) @local
 fn Node*? own_method(AnalyzerContext* context, Node* type, String name) @local
 {
 	SourceFile* sf = source_file::file_of(context, type)!;
-	Node* method = query::find_method_in_type(context, cursor::decl_name(type)!.text, name, sf, type.range.start)!;
+	Node* method = query::find_method(context, query::type_of_decl(context, type), name, sf, type.range.start).node!;
 	return @ok(query::receiver_type_expr(method)) ? method : NOT_FOUND~;
 }
 

@@ -36,12 +36,29 @@ macro void @mac() {}
 macro void @bmac() @builtin {}
 `;
 
+<*
+ QUALIFIER_SOURCE with only the probed line unfinished: unfinished lines in a row are one expression to c3c,
+ so the other ones end with `;`.
+*>
+macro String source_for(sz probed)
+{
+	DString out;
+	out.tinit();
+	foreach (i, text : QUALIFIER_SOURCE.tsplit("\n"))
+	{
+		if (i) out.append("\n");
+		out.append(text);
+		if (i >= 4 && i <= 13 && i != probed) out.append(";");
+	}
+	return out.str_view();
+}
+
 macro CompletionItem item_at(String label, sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);
 	defer proj.free();
-	proj.workspace.process_file("/virtual/qualifier.c3", QUALIFIER_SOURCE);
+	proj.workspace.process_file("/virtual/qualifier.c3", source_for(line));
 	Uri doc_uri = uri::from_file_path(tmem, "/virtual/qualifier.c3");
 	foreach (item : completion::resolve(&proj, doc_uri, { .line = line, .character = character })!!)
 	{
@@ -55,7 +72,7 @@ macro String insert_text_at(String label, sz line, sz character)
 	LspProject proj;
 	proj.init(mem);
 	defer proj.free();
-	proj.workspace.process_file("/virtual/qualifier.c3", QUALIFIER_SOURCE);
+	proj.workspace.process_file("/virtual/qualifier.c3", source_for(line));
 	Uri doc_uri = uri::from_file_path(tmem, "/virtual/qualifier.c3");
 	foreach (item : completion::resolve(&proj, doc_uri, { .line = line, .character = character })!!)
 	{

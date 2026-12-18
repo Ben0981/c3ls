@@ -243,3 +243,71 @@ fn void members_of_compound_literals_resolve() @test
 	String field = hover::hover(&proj, u, { .line = 4, .character = 27 }) ?? "";
 	assert(field.contains("int x"), "%s", field);
 }
+
+fn void slicing_a_slice_keeps_its_type() @test
+{
+	String source = `module app::slices;
+typedef Text = char[];
+alias Words = Text;
+typedef Quad = int[4];
+fn Text Text.trim(self) => self;
+fn Words Words.first(self) => self;
+fn int int[].sum(self) => self[0];
+fn void main()
+{
+	Text t;
+	Words w;
+	Quad q;
+	int[4] a;
+	Text r = t[1..].trim();
+	Words f = w[:1].first();
+	int s = q[:2].sum() + a[1..].sum();
+}
+`;
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file("/virtual/slices.c3", source);
+	Uri u = uri::from_file_path(tmem, "/virtual/slices.c3");
+	assert((hover::hover(&proj, u, { .line = 13, .character = 18 }) ?? "").contains("Text.trim"));
+	assert((hover::hover(&proj, u, { .line = 14, .character = 18 }) ?? "").contains("Words.first"));
+	assert((hover::hover(&proj, u, { .line = 15, .character = 16 }) ?? "").contains("int[].sum"));
+	assert((hover::hover(&proj, u, { .line = 15, .character = 32 }) ?? "").contains("int[].sum"));
+}
+
+fn void conditions_after_try_unwrap_resolve() @test
+{
+	String source = `module app::cond;
+typedef Text = char[];
+fn Text Text.trim(self) => self;
+fn sz? Text.find(self) => 0;
+fn void main()
+{
+	Text h;
+	if (try c = h.find() && h[:c].trim().len == 0) {}
+	if (try c = h.find() && h.trim().len == 0 && try d = h.find() && h.trim().len == d) {}
+}
+`;
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file("/virtual/cond.c3", source);
+	Uri u = uri::from_file_path(tmem, "/virtual/cond.c3");
+	assert((hover::hover(&proj, u, { .line = 7, .character = 32 }) ?? "").contains("Text.trim"));
+	assert((hover::hover(&proj, u, { .line = 8, .character = 28 }) ?? "").contains("Text.trim"));
+	assert((hover::hover(&proj, u, { .line = 8, .character = 68 }) ?? "").contains("Text.trim"));
+	assert(definition::goto_definition(&proj, u, { .line = 8, .character = 82 })!!.len == 1);
+}
+
+fn void aliases_of_compile_time_types_resolve() @test
+{
+	// As the stdlib declares `CInt`: what a compile-time macro returns for a target constant.
+	String source = "module app::cinterop;\nmacro typeid signed_from(sz $bits)\n{\n\t$switch $bits:\n\t\t$case 64: return long;\n\t\t$case 32: return int;\n\t\t$default: $error(\"Invalid bitsize\");\n\t$endswitch\n}\nconst C_INT = $$C_INT_SIZE;\nalias CInt = signed_from(C_INT);\nalias Other = $Typefrom(int::typeid);\nfn int int.twice(self) => self * 2;\nfn void main()\n{\n\tCInt c = 1;\n\tOther o = 2;\n\tint r = c.twice() + o.twice();\n}\n";
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file("/virtual/ct.c3", source);
+	Uri u = uri::from_file_path(tmem, "/virtual/ct.c3");
+	assert((hover::hover(&proj, u, { .line = 17, .character = 12 }) ?? "").contains("int.twice"));
+	assert((hover::hover(&proj, u, { .line = 17, .character = 24 }) ?? "").contains("int.twice"));
+}

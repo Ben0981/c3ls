@@ -76,7 +76,7 @@ fn void plain_ct_keywords() @test
 
 fn void builtin_docs_do_not_repeat_signature() @test
 {
-	foreach (b : constants::Builtin::values)
+	foreach (b : Builtin::values)
 	{
 		assert(!b.doc.starts_with(string::tformat("`$$%s(", b.name)), "%s doc repeats its signature", b.name);
 	}

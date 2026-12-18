@@ -246,14 +246,12 @@ fn String? code_hover(LspProject* project, SourceFile* sf, Location loc) @local
 				{
 					if (try property = ValueProperty::lookup_field(name, mem_name))
 					{
-						String recv_type = query::type_of(project.workspace.ctx, sf, acc.left, loc);
-						String type = query::value_property_type(project.workspace.ctx, sf, recv_type, property);
-						if (type.len) return string::tformat("```c3\n%s %s\n```\n\n%s", type, property.name, property.doc);
+						Type* recv_type = query::type_of(project.workspace.ctx, sf, acc.left, loc);
+						if (Type* type = query::value_property_type(project.workspace.ctx, sf, recv_type, property)) return string::tformat("```c3\n%s %s\n```\n\n%s", type, property.name, property.doc);
 					}
 					if (query::is_swizzle(mem_name))
 					{
-						String type = query::member_type(project.workspace.ctx, sf, query::type_of(project.workspace.ctx, sf, acc.left, loc), mem_name, loc);
-						if (type.len) return string::tformat("```c3\n%s %s\n```", type, mem_name);
+						if (Type* type = query::member_type(project.workspace.ctx, sf, query::type_of(project.workspace.ctx, sf, acc.left, loc), mem_name, loc)) return string::tformat("```c3\n%s %s\n```", type, mem_name);
 					}
 				}
 

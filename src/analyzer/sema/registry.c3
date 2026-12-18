@@ -8,6 +8,7 @@ fn void Registry.init(&self, Allocator alloc)
 	self.macros.init(alloc);
 	self.attrmacros.init(alloc);
 	self.methods_by_type.init(alloc);
+	self.vector_methods.init(alloc);
 	self.features.init(alloc);
 }
 
@@ -18,6 +19,7 @@ fn void Registry.free(&self)
 	self.macros.free();
 	self.attrmacros.free();
 	self.methods_by_type.free();
+	self.vector_methods.free();
 	self.features.free();
 }
 
@@ -138,19 +140,15 @@ fn void register_macro(AnalyzerContext* context, SourceFile* sf, Module* mod, No
 
 <*
  Indexes the method `node` under the name of its receiver type, and a
- method of vectors also under ANY_VECTOR.
+ method of vectors also by its own name among the vector methods.
 *>
 fn void register_method(AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node, Node* receiver) @local
 {
 	String type_name = cursor::raw_type_identifier(receiver) ?? "";
 	if (!type_name.len) return;
-	index_method(context, sf, mod, node, type_name);
-	if (receiver.kind == TYPE_EXPR && receiver.as(TypeExpr).type_kind == TYPE_VECTOR) index_method(context, sf, mod, node, query::ANY_VECTOR);
-}
-
-fn void index_method(AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node, String key) @local
-{
-	index(context, &context.registry.methods_by_type, sf, mod, node, key);
+	index(context, &context.registry.methods_by_type, sf, mod, node, type_name);
+	if (receiver.kind != TYPE_EXPR || receiver.as(TypeExpr).type_kind != TYPE_VECTOR) return;
+	if (try name = cursor::decl_name(node)) index(context, &context.registry.vector_methods, sf, mod, node, name.text.strip_prefix("@"));
 }
 
 fn void register_attrdef(AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node)

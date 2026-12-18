@@ -68,21 +68,34 @@ fn ArchType current()
 }
 
 <*
- get the size of a pointer in bytes for the given architecture
+ Size of a pointer in bytes on `os` and `arch`; 0 for an unsupported architecture.
 *>
-fn char ptr_size(ArchType arch)
+fn char ptr_size(OsType os, ArchType arch)
 {
 	switch (arch)
 	{
-		case X86_64:
-		case AARCH64:
-		case RISCV64:
-		case WASM64:
-			return 8;
-		case X86:
 		case ARM:
+		case ARMB:
+		case PPC:
+		case RISCV32:
+		case THUMB:
+		case THUMBEB:
+		case X86:
 		case WASM32:
+		case XTENSA:
 			return 4;
+		case AVR:
+			return 2;
+		case WASM64:
+		case AARCH64:
+		case AARCH64_BE:
+		case RISCV64:
+			return 8;
+		case PPC64:
+		case PPC64LE:
+			return os == PS3 ? 4 : 8;
+		case X86_64:
+			return os == NACL ? 4 : 8;
 		default:
 			return 0;
 	}

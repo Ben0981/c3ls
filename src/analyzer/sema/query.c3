@@ -64,7 +64,7 @@ fn bool in_own_initializer(VarDecl* vd, Location loc)
 	Ident*? name = vd.name.get();
 	if (catch name) return false;
 	if (!name.range.end.before(loc)) return false;
-	// A missing value is an error at the token after `=`; the cursor is before it.
+	// A missing value is an empty error right after `=`.
 	Node*? init = vd.init_expr.get();
 	if (try init && init.kind == ERROR && !init.range.start.before(loc)) return true;
 	return vd.range.touches(loc);
@@ -147,11 +147,11 @@ fn Node*? LocalBinding.type_node(self)
 
 <*
  Type of the binding: as written, else inferred from its value or what `foreach` iterates;
- `fault` for an untyped `catch`. Empty when unknown.
+ `fault` for an untyped `catch`. Null when unknown.
 *>
-fn String LocalBinding.type(self, AnalyzerContext* context, SourceFile* sf)
+fn Type* LocalBinding.type(self, AnalyzerContext* context, SourceFile* sf)
 {
-	if (try written = self.type_node()) return cursor::spelling(written, tmem);
+	if (try written = self.type_node()) return resolve(context, sf, written);
 	switch (self.node.kind)
 	{
 		case VAR_DECL:
@@ -159,7 +159,7 @@ fn String LocalBinding.type(self, AnalyzerContext* context, SourceFile* sf)
 			if (self.parent && self.parent.kind == MACRO_BODY_EXPR)
 			{
 				@resolving(self.node) { return body_binding_type(context, sf, self.parent.as(MacroBodyExpr), self.node); };
-				return "";
+				return null;
 			}
 			if (try init = self.node.as(VarDecl).init_expr.get())
 			{
@@ -168,14 +168,14 @@ fn String LocalBinding.type(self, AnalyzerContext* context, SourceFile* sf)
 		case TRY_EXPR:
 			if (try init = self.node.as(TryExpr).init.get())
 			{
-				@resolving(self.node) { return type_of(context, sf, init).trim_right("? \t"); };
+				@resolving(self.node) { return value_type(type_of(context, sf, init)); };
 			}
 		case CATCH_EXPR:
-			return "fault";
+			return context.lookup.builtin(FAULT);
 		default:
 			break;
 	}
-	return "";
+	return null;
 }
 
 <*
@@ -183,47 +183,47 @@ fn String LocalBinding.type(self, AnalyzerContext* context, SourceFile* sf)
  sz for the index and the element type for the value, a pointer to it when
  bound by reference.
 *>
-fn String foreach_binding_type(AnalyzerContext* context, SourceFile* sf, ForeachStmt* fst, Node* binding)
+fn Type* foreach_binding_type(AnalyzerContext* context, SourceFile* sf, ForeachStmt* fst, Node* binding)
 {
 	VarDecl* vd = binding.as(VarDecl);
-	if (try type = vd.type.get()) return cursor::instance_name(type);
-	if (fst.index.is(binding)) return "sz";
+	if (try type = vd.type.get()) return resolve(context, sf, type);
+	if (fst.index.is(binding)) return context.lookup.builtin(SZ);
 	@resolving(binding)
 	{
-		String element = element_type(context, sf, type_of(context, sf, fst.enumeration), fst.enumeration.range.start);
-		return fst.value_by_ref && element.len ? string::tformat("%s*", element) : element;
+		Type* element = element_type(context, sf, type_of(context, sf, fst.enumeration), fst.enumeration.range.start);
+		return fst.value_by_ref && element ? context.lookup.pointer_to(element) : element;
 	};
-	return "";
+	return null;
 }
 
 <*
  Type of the trailing body parameter `binding` of `body`: that of the macro's own `@body` parameter, else of what
  the macro passes in its place to `@body(...)`, with the generic arguments of the call bound.
 *>
-fn String body_binding_type(AnalyzerContext* context, SourceFile* sf, MacroBodyExpr* body, Node* binding) @local
+fn Type* body_binding_type(AnalyzerContext* context, SourceFile* sf, MacroBodyExpr* body, Node* binding) @local
 {
 	sz position = array::index_of(body.args, binding) ?? -1;
-	if (position < 0) return "";
+	if (position < 0) return null;
 	List{Node*} chain = ancestors_of(sf, body);
-	if (chain.len() < 2 || chain[^2].kind != CALL_EXPR) return "";
+	if (chain.len() < 2 || chain[^2].kind != CALL_EXPR) return null;
 	CallTarget target = call_target(context, sf, chain[^2].as(CallExpr));
-	if (!target.decl || target.decl.kind != MACRO_DECL) return "";
+	if (!target.decl || target.decl.kind != MACRO_DECL) return null;
 	MacroDecl* mac = target.decl.as(MacroDecl);
 	Node*? params = mac.body_params.get();
-	if (catch params) return "";
+	if (catch params) return null;
 	BodyParamDecl* bp = params.as(BodyParamDecl);
-	if (position >= bp.params.len || !bp.params[position] || bp.params[position].kind != VAR_DECL) return "";
-	if (try type = bp.params[position].as(VarDecl).type.get()) return bound_type(context, sf, cursor::instance_name(type), target.binding);
+	if (position >= bp.params.len || !bp.params[position] || bp.params[position].kind != VAR_DECL) return null;
+	if (try type = bp.params[position].as(VarDecl).type.get()) return substitute(context, resolve_in_place(context, type), target.binding);
 
 	Ident*? name = bp.name.get();
 	Node*? macro_body = mac.body.get();
-	if (catch name, macro_body) return "";
+	if (catch name, macro_body) return null;
 	BodyCallSearch search = { .name = name.text };
 	cursor::visit(macro_body, null, { .on_enter = &find_body_call_callback }, &search);
-	if (!search.call || position >= search.call.args.len || !search.call.args[position]) return "";
+	if (!search.call || position >= search.call.args.len || !search.call.args[position]) return null;
 	Node* arg = search.call.args[position];
 	SourceFile* macro_sf = source_file::file_of(context, target.decl) ?? sf;
-	return bound_type(context, sf, type_of(context, macro_sf, arg, arg.range.start), target.binding);
+	return substitute(context, type_of(context, macro_sf, arg, arg.range.start), target.binding);
 }
 
 <*
@@ -250,7 +250,7 @@ fn ChildVisitResult find_body_call_callback(Node* c, Node* p, void* user_data) @
  The local named `name` in scope at `loc` in `sf`, its type in `out_type`; any local of `sf` so named when the line is negative.
  @param [&in] context
 *>
-fn Node*? find_local_decl_in_file(SourceFile* sf, String name, String* out_type, AnalyzerContext* context, Location loc = { -1, -1 })
+fn Node*? find_local_decl_in_file(SourceFile* sf, String name, Type** out_type, AnalyzerContext* context, Location loc = { -1, -1 })
 {
 	if (!sf || name.len == 0) return NOT_FOUND~;
 	foreach (stmt : sf.ast.statements)
@@ -289,23 +289,16 @@ fn Node*? enum_value_by_target(AnalyzerContext* context, SourceFile* sf, Node*[]
 
 <*
  The value, or with `associated` the associated value, `name` of the enum `type`, through aliases.
+ @return? NOT_FOUND
 *>
-fn Node*? enum_member(AnalyzerContext* context, SourceFile* sf, String type, String name, Location loc, bool associated) @local
+fn Node*? enum_member(AnalyzerContext* context, SourceFile* sf, Type* type, String name, Location loc, bool associated) @local
 {
-	for (int depth = 0; depth < MAX_ALIAS_DEPTH && type.len; depth++)
+	Node* decl = decl_of(context, canonical(context, value_type(type)), sf, loc)!;
+	if (decl.kind != ENUM_DECL) return NOT_FOUND~;
+	EnumDecl* ed = decl.as(EnumDecl);
+	foreach (member : associated ? ed.assoc_params : ed.variants)
 	{
-		Node* decl = find_type_node_in_context(context, sf, generic_base(type), loc)!;
-		if (decl.kind == ENUM_DECL)
-		{
-			EnumDecl* ed = decl.as(EnumDecl);
-			foreach (member : associated ? ed.assoc_params : ed.variants)
-			{
-				if (member && member.kind == VAR_DECL && member.as(VarDecl).name.is(name)) return member;
-			}
-			return NOT_FOUND~;
-		}
-		if (decl.kind != ALIAS_DECL) return NOT_FOUND~;
-		type = aliased_type(context, sf, type);
+		if (member && member.kind == VAR_DECL && member.as(VarDecl).name.is(name)) return member;
 	}
 	return NOT_FOUND~;
 }
@@ -330,12 +323,6 @@ fn bool is_swizzle(String name)
 	return false;
 }
 
-fn bool is_vector_type(String type_name)
-{
-	if (type_name.len == 0) return false;
-	return type_name.contains("[<") && type_name.contains(">]");
-}
-
 fn String get_source_file_module_name(SourceFile* sf)
 {
 	if (!sf) return "";
@@ -347,7 +334,7 @@ fn String get_source_file_module_name(SourceFile* sf)
 	return file_stem_from_path(sf.path);
 }
 
-fn String module_decl_name(Node* stmt) @local
+fn String module_decl_name(Node* stmt)
 {
 	ModuleDecl* md = stmt.as(ModuleDecl);
 	return md.path.get().as(PathExpr).path.text ?? "";
@@ -771,36 +758,24 @@ fn bool in_generic_module(AnalyzerContext* context, Node* type, String module_na
 }
 
 <*
+ Declaration of the type named `type_name`, `Name` or `mod::Name`, at `loc` of `sf`.
  @param [&in] context
 *>
 fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, String type_name, Location loc = { -1, -1 })
 {
 	if (type_name.len == 0) return NOT_FOUND~;
 
-	String clean_type = bare_type_name(type_name);
+	if (constants::is_primitive(type_name)) return NOT_FOUND~;
 
-	if (constants::is_primitive(clean_type)) return NOT_FOUND~;
-
-	if (try dot_idx = clean_type.rindex_of_char('.'))
+	if (type_name.contains("::"))
 	{
-		String parent_type = clean_type[:dot_idx].trim();
-		String child_name = clean_type[dot_idx + 1..].trim();
-		if (try parent_node = find_type_node_in_context(context, sf, parent_type, loc) && parent_node.kind == STRUCT_DECL)
-		{
-			if (try child = cursor::find_member_in_type(parent_node, child_name) && child.kind == STRUCT_DECL) return child;
-		}
-		return NOT_FOUND~;
-	}
-
-	if (clean_type.contains("::"))
-	{
-		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(clean_type) ?? (DeclInfo*)null)) return accessible;
+		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(type_name) ?? (DeclInfo*)null)) return accessible;
 	}
 
 	String caller_mod = caller_module(sf, loc);
 	if (caller_mod.len > 0)
 	{
-		String local_qname = string::tformat("%s::%s", caller_mod, clean_type);
+		String local_qname = string::tformat("%s::%s", caller_mod, type_name);
 		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(local_qname) ?? (DeclInfo*)null)) return accessible;
 	}
 
@@ -808,7 +783,7 @@ fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, St
 	{
 		foreach (imp : explicit_imports_at(sf, loc))
 		{
-			String imp_qname = string::tformat("%s::%s", imp, clean_type);
+			String imp_qname = string::tformat("%s::%s", imp, type_name);
 			// A generic module's type yields to any other, which the search below finds.
 			if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (DeclInfo*)null) && !in_generic_module(context, accessible, imp)) return accessible;
 		}
@@ -816,7 +791,7 @@ fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, St
 
 	// c3c takes the one visible type of that name: an imported one before one of the implicit imports, and one
 	// of a generic module only when there is no other. Two equally visible ones are ambiguous: none.
-	String suffix = string::tformat("::%s", clean_type);
+	String suffix = string::tformat("::%s", type_name);
 	Node* plain;
 	Node* implicit;
 	Node* generic;
@@ -825,7 +800,7 @@ fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, St
 	bool generic_ambiguous;
 	context.registry.types.@each(; qname, tinfo)
 	{
-		if (qname == clean_type || qname.ends_with(suffix))
+		if (qname == type_name || qname.ends_with(suffix))
 		{
 			foreach (curr : ranked(context, sf, loc, tinfo))
 			{
@@ -856,94 +831,22 @@ fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, St
 	return NOT_FOUND~;
 }
 
-fn bool module_paths_match(String p1, String p2) @local
-{
-	if (p1 == p2) return true;
-	if (p1.len > p2.len)
-	{
-		sz diff = p1.len - p2.len;
-		if (diff >= 2 && p1.ends_with(p2) && p1[diff - 2] == ':' && p1[diff - 1] == ':') return true;
-	}
-	else if (p2.len > p1.len)
-	{
-		sz diff = p2.len - p1.len;
-		if (diff >= 2 && p2.ends_with(p1) && p2[diff - 2] == ':' && p2[diff - 1] == ':') return true;
-	}
-	return false;
-}
-
 <*
- Whether a method declared on the slice, array or vector type `receiver`
- applies to a value of type `target`; a receiver whose length is `*` takes any length.
- With `any_element`, the element types are not compared.
+ Whether the method `method` applies to a value of type `target`: its receiver is that type, or an array
+ or vector of inferred length, as `int[*]`, taking those of its element of any length. With `any_element`,
+ the elements are not compared.
 *>
-fn bool receiver_accepts(String receiver, String target, bool any_element) @local
+fn bool receiver_matches(AnalyzerContext* context, Node* method, Type* target, bool any_element = false)
 {
+	Type* receiver = canonical(context, resolve_in_place(context, receiver_type_expr(method) ?? null));
+	target = canonical(context, target);
+	if (!receiver || !target) return false;
+	receiver = receiver.generic_base();
+	target = target.generic_base();
 	if (receiver == target) return true;
-	String open = receiver.ends_with("[<*>]") ? "[<" : receiver.ends_with("[*]") ? "[" : "";
-	if (!open.len) return false;
-	String base = receiver[:receiver.len - (open.len == 1 ? 3 : 5)];
-	if (any_element) base = target[:target.rindex_of(open) ?? 0];
-	if (!target.starts_with(base)) return false;
-	String dims = target[base.len..];
-	if (!dims.starts_with(open) || dims.starts_with("[<") != (open.len == 2) || !dims.ends_with("]")) return false;
-	return !@ok(dims[1..].index_of_char('[')) && dims != "[]";
-}
-
-fn bool is_matching_associated_type(Node* assoc_type_node, String clean_type, String type_name = "", bool any_element = false)
-{
-	if (!assoc_type_node) return false;
-
-	String target_clean = bare_type_name(clean_type);
-
-	String target_path = "";
-	String target_base = target_clean;
-	if (try sc_idx = target_clean.rindex_of("::"))
-	{
-		target_path = target_clean[:sc_idx];
-		target_base = target_clean[sc_idx + 2..];
-	}
-
-	String assoc_raw = "";
-	String assoc_path = "";
-
-	if (assoc_type_node.kind == TYPE_EXPR)
-	{
-		TypeExpr* te = assoc_type_node.as(TypeExpr);
-		if (te.type_kind == TYPE_IDENTIFIER)
-		{
-			assoc_raw = te.unresolved.name.text();
-			if (try path = te.unresolved.path.get() && path.kind == PATH_EXPR) assoc_path = path.as(PathExpr).path.text.strip_suffix("::");
-		}
-	}
-
-	TypeExprKind assoc_kind = assoc_type_node.kind == TYPE_EXPR ? assoc_type_node.as(TypeExpr).type_kind : TYPE_IDENTIFIER;
-	// A slice, array or vector receiver is matched as a whole type, never by its element type alone.
-	if (assoc_kind == TYPE_SLICE || assoc_kind == TYPE_ARRAY || assoc_kind == TYPE_VECTOR) return receiver_accepts(cursor::instance_name(assoc_type_node), target_clean, any_element);
-	if (assoc_raw.len == 0 && assoc_kind != TYPE_VECTOR)
-	{
-		assoc_raw = cursor::raw_type_identifier(assoc_type_node) ?? "";
-		assoc_raw = assoc_raw.trim_right("*&? \t");
-	}
-
-	if (assoc_raw.len > 0 && target_base.len > 0 && assoc_raw == target_base)
-	{
-		if (assoc_path.len == 0 || target_path.len == 0) return true;
-		return module_paths_match(assoc_path, target_path);
-	}
-
-	if (type_name.len > 0 && type_name != clean_type)
-	{
-		if (is_matching_associated_type(assoc_type_node, type_name, any_element: any_element)) return true;
-	}
-
-	if (is_vector_type(target_clean))
-	{
-		String assoc_spell = cursor::spelling(assoc_type_node, tmem).trim_right("*&? \t");
-		if (is_vector_type(assoc_spell) || is_vector_type(assoc_raw)) return true;
-	}
-
-	return false;
+	if (receiver.kind != target.kind || (receiver.kind != TYPE_ARRAY && receiver.kind != TYPE_VECTOR)) return false;
+	if (receiver.len != "*" && receiver.len != target.len) return false;
+	return any_element || same_type(context, receiver.inner, target.inner);
 }
 
 fn Node*? first_callable(AnalyzerContext* context, DeclInfo* head, SourceFile* sf = null, Location loc = { -1, -1 })
@@ -1129,34 +1032,28 @@ fn Node*? find_callable_in_scope(AnalyzerContext* context, SourceFile* sf, Strin
 }
 
 <*
- Whether the element type of the vector `type` is no type known at `loc`,
- as in generic code where it is a parameter.
+ Whether the element type of the vector `type` is no known type, as in
+ generic code where it is a parameter.
 *>
-fn bool has_unknown_element(AnalyzerContext* context, SourceFile* sf, String type, Location loc)
+fn bool has_unknown_element(AnalyzerContext* context, Type* type)
 {
-	if (!is_vector_type(type)) return false;
-	String element = type[:type.index_of("[<") ?? 0];
-	return !constants::is_primitive(element) && !@ok(find_type_node_in_context(context, sf, element, loc));
+	if (!type || type.kind != TYPE_VECTOR) return false;
+	Type* element = canonical(context, type.inner);
+	return !element || element.kind == TYPE_GENERIC_PARAM || (element.kind == TYPE_NAMED && !@ok(decl_of(context, element)));
 }
 
 <*
- Key of the methods of vectors whose element type is not known, as in
- generic code where it is a parameter.
-*>
-const String ANY_VECTOR = "[<>]";
-
-<*
- Method `name` of `type` indexed under `key` and visible from `sf`,
+ Method `name` of `type` among `candidates` and visible from `sf`,
  preferring one declared in `caller_mod`, or null. With `all`, every such
  method is added to it in declaration order and the first is returned.
 *>
-fn Node* pick_method(AnalyzerContext* context, String key, String name, String type, SourceFile* sf, Location loc, String caller_mod, List{Node*}* all = null, bool any_element = false) @local
+fn Node* pick_method(AnalyzerContext* context, DeclInfo* candidates, String name, Type* type, SourceFile* sf, Location loc, String caller_mod, List{Node*}* all = null, bool any_element = false) @local
 {
 	Node* found = null;
-	foreach (m : ranked(context, sf, loc, context.registry.methods_by_type.get(key) ?? (DeclInfo*)null))
+	foreach (m : ranked(context, sf, loc, candidates))
 	{
 		if (cursor::spelling(m.node, tmem).strip_prefix("@") != name) continue;
-		if (!(is_matching_associated_type(receiver_type_expr(m.node), type, any_element: any_element) ?? false)) continue;
+		if (!receiver_matches(context, m.node, type, any_element)) continue;
 		if (sf && !is_symbol_accessible_at(context, sf, loc, m.node, m.mod)) continue;
 		if (all)
 		{
@@ -1183,33 +1080,41 @@ fn int declared_before(Node* a, Node* b) @local
  base of an inline typedef, what an alias names, the interfaces a struct
  implements or an interface extends, and a struct's inline members.
 *>
-fn List{String} method_sources(AnalyzerContext* context, SourceFile* sf, Location loc, String type)
+fn List{Type*} method_sources(AnalyzerContext* context, SourceFile* sf, Location loc, Type* type)
 {
-	List{String} sources;
+	List{Type*} sources;
 	sources.tinit();
-	sources.push(type);
+	add_method_source(&sources, type);
 	for (sz i = 0; i < sources.len() && i < MAX_ALIAS_DEPTH; i++)
 	{
-		String clean = generic_base(sources[i]).trim_right("*&? \t");
-		Node*? decl = find_type_node_in_context(context, sf, clean, loc);
-		if (catch decl) continue;
+		Type* source = sources[i];
+		Node*? decl = decl_of(context, source, sf, loc);
+		if (catch decl)
+		{
+			// `String` inlines what it wraps.
+			if (source.kind == TYPE_STRING) add_method_source(&sources, aliased(context, source));
+			continue;
+		}
+		GenericBinding binding = binding_of(context, source);
 		switch (decl.kind)
 		{
 			case TYPEDEF_DECL:
-				TypedefDecl* td = decl.as(TypedefDecl);
+				if (!decl.as(TypedefDecl).is_inline) break;
 				// A typedef of a pointer does not reach the pointee's methods.
-				if (try base = td.base_type.get() && td.is_inline && !(base.kind == TYPE_EXPR && base.as(TypeExpr).type_kind == TYPE_POINTER)) add_method_source(&sources, cursor::instance_name(base));
+				Type* base = aliased(context, source);
+				if (base && base.kind != TYPE_POINTER) add_method_source(&sources, base);
 			case ALIAS_DECL:
-				foreach (aliased : alias_targets(decl.as(AliasDecl))) add_method_source(&sources, aliased);
+				foreach (target : alias_target_types(context, source)) add_method_source(&sources, target);
 			case STRUCT_DECL:
 				StructDecl* sd = decl.as(StructDecl);
-				foreach (inter : sd.interfaces) add_method_source(&sources, cursor::raw_type_identifier(inter) ?? "");
+				foreach (inter : sd.interfaces) add_method_source(&sources, substitute(context, resolve_in_place(context, inter), binding));
 				foreach (field : sd.fields)
 				{
-					if (field && field.kind == VAR_DECL) add_method_source(&sources, cursor::inline_type(field.as(VarDecl)) ?? "");
+					if (!field || field.kind != VAR_DECL || !field.as(VarDecl).var_flags.is_inline) continue;
+					add_method_source(&sources, substitute(context, resolve_in_place(context, field.as(VarDecl).type.get() ?? null), binding));
 				}
 			case INTERFACE_DECL:
-				foreach (parent : decl.as(InterfaceDecl).interfaces) add_method_source(&sources, cursor::raw_type_identifier(parent) ?? "");
+				foreach (parent : decl.as(InterfaceDecl).interfaces) add_method_source(&sources, resolve_in_place(context, parent));
 			default:
 				break;
 		}
@@ -1217,36 +1122,39 @@ fn List{String} method_sources(AnalyzerContext* context, SourceFile* sf, Locatio
 	return sources;
 }
 
-fn void add_method_source(List{String}* sources, String type) @local
+fn void add_method_source(List{Type*}* sources, Type* type) @local
 {
-	String source = type.trim_right("*&? \t");
-	if (source.len && !array::contains(sources.array_view(), source)) sources.push(source);
+	type = value_type(type);
+	if (type && !array::contains(sources.array_view(), type)) sources.push(type);
 }
 
 <*
- Method `method_name` of `type_name`. When the type is a vector of a generic
- element, any vector method of that name fits; `overloads`, if given,
- receives all of them.
+ Method `method_name` of `type`, or of what a pointer `type` points to. When the
+ type is a vector of a generic element, any vector method of that name fits;
+ `overloads`, if given, receives all of them.
  @param [&in] context
+ @return? NOT_FOUND
 *>
-fn Node*? find_method_in_type(AnalyzerContext* context, String type_name, String method_name, SourceFile* sf = null, Location loc = { -1, -1 }, List{Node*}* overloads = null)
+fn Member? find_method(AnalyzerContext* context, Type* type, String method_name, SourceFile* sf = null, Location loc = { -1, -1 }, List{Node*}* overloads = null)
 {
-	if (type_name.len == 0 || method_name.len == 0) return NOT_FOUND~;
+	type = receiver_value(type);
+	if (!type || method_name.len == 0) return NOT_FOUND~;
 	String name = method_name.strip_prefix("@");
 	String caller_mod = caller_module(sf, loc);
-	foreach (source : method_sources(context, sf, loc, type_name))
+	foreach (source : method_sources(context, sf, loc, type))
 	{
-		String clean_type = generic_base(source).trim_right("*&? \t");
-		if (Node* m = pick_method(context, method_key(clean_type), name, clean_type, sf, loc, caller_mod)) return m;
-		if (is_vector_type(clean_type))
+		DeclInfo* by_type = context.registry.methods_by_type.get(method_key(source)) ?? null;
+		if (Node* m = pick_method(context, by_type, name, source, sf, loc, caller_mod)) return { m, source };
+		if (has_unknown_element(context, source))
 		{
-			if (Node* m = pick_method(context, ANY_VECTOR, name, clean_type, sf, loc, caller_mod, overloads, has_unknown_element(context, sf, clean_type, loc))) return m;
+			DeclInfo* on_vectors = context.registry.vector_methods.get(name) ?? null;
+			if (Node* m = pick_method(context, on_vectors, name, source, sf, loc, caller_mod, overloads, true)) return { m, source };
 		}
-		if (try decl = find_type_node_in_context(context, sf, clean_type, loc) && decl.kind == INTERFACE_DECL)
+		if (try decl = decl_of(context, source, sf, loc) && decl.kind == INTERFACE_DECL)
 		{
 			foreach (m : decl.as(InterfaceDecl).methods)
 			{
-				if (m && m.kind == FN_DECL && m.as(FnDecl).name.is(name)) return m;
+				if (m && m.kind == FN_DECL && m.as(FnDecl).name.is(name)) return { m, source };
 			}
 		}
 	}
@@ -1254,36 +1162,35 @@ fn Node*? find_method_in_type(AnalyzerContext* context, String type_name, String
 }
 
 <*
- Types the alias `ad` stands for: its target, or both branches of a ternary target.
+ A member of a type: a field, method or nested type, and the type declaring it, whose generic arguments
+ its type uses.
 *>
-fn FixedList{String, 2} alias_targets(AliasDecl* ad)
+struct Member
 {
-	FixedList{String, 2} out;
-	Node*? target = ad.target.get();
-	if (catch target) return out;
-	if (target.kind == TERNARY_EXPR)
-	{
-		out.push(cursor::instance_name(target.as(TernaryExpr).then_expr));
-		out.push(cursor::instance_name(target.as(TernaryExpr).else_expr));
-	}
-	else
-	{
-		out.push(cursor::instance_name(target));
-	}
-	return out;
+	Node* node;
+	Type* owner;
 }
 
 <*
- @param [&in] context
+ The type whose members a value of `type` reaches: itself, or what a pointer to it points to.
 *>
-fn Node*? find_member_in_type(AnalyzerContext* context, String type_name, String member_name, SourceFile* sf = null, Location loc = { -1, -1 })
+fn Type* receiver_value(Type* type) @local
 {
-	if (type_name.len == 0 || member_name.len == 0) return NOT_FOUND~;
+	type = value_type(type);
+	return type && type.kind == TYPE_POINTER ? type.inner : type;
+}
 
-	String clean_type = bare_type_name(type_name);
-
-	Node* type_node = find_type_node_in_context(context, sf, clean_type, loc) ?? find_type_node_in_context(context, null, clean_type)!;
-
+<*
+ Field, enum value or nested type `member_name` of `type`, or of what a pointer `type` points to,
+ including those of what it embeds or wraps.
+ @param [&in] context
+ @return? NOT_FOUND
+*>
+fn Member? find_member(AnalyzerContext* context, Type* type, String member_name, SourceFile* sf = null, Location loc = { -1, -1 })
+{
+	type = receiver_value(type);
+	if (!type || member_name.len == 0) return NOT_FOUND~;
+	Node* type_node = decl_of(context, type, sf, loc)!;
 	@resolving(type_node)
 	{
 		List{Node*} variants;
@@ -1291,115 +1198,81 @@ fn Node*? find_member_in_type(AnalyzerContext* context, String type_name, String
 		usable_variants(context, sf, loc, type_node, &variants);
 		foreach (variant : variants)
 		{
-			if (try member = member_of_type_node(context, variant, type_name, clean_type, member_name, sf, loc)) return member;
+			if (try member = member_of_type_node(context, variant, type, member_name, sf, loc)) return member;
 		}
 	};
 	return NOT_FOUND~;
 }
 
 <*
- Member `member_name` of the type declaration `type_node`, named `type_name`
- and `clean_type` without generic arguments, including those it embeds.
+ Member `member_name` of `type_node`, a declaration of `type`, including those it embeds.
+ @return? NOT_FOUND
 *>
-fn Node*? member_of_type_node(AnalyzerContext* context, Node* type_node, String type_name, String clean_type, String member_name, SourceFile* sf, Location loc) @local
+fn Member? member_of_type_node(AnalyzerContext* context, Node* type_node, Type* type, String member_name, SourceFile* sf, Location loc) @local
 {
-	if (try field = cursor::find_member_in_type(type_node, member_name)) return field;
-
-	if (type_node.kind == STRUCT_DECL)
+	if (try field = cursor::find_member_in_type(type_node, member_name)) return { field, type };
+	switch (type_node.kind)
 	{
-		StructDecl* sd = type_node.as(StructDecl);
-		foreach (inter : sd.interfaces)
-		{
-			String sub_type = cursor::raw_type_identifier(inter) ?? "";
-			if (sub_type.len > 0 && sub_type != type_name)
-			{
-				if (try res = find_member_in_type(context, sub_type, member_name, sf, loc)) return res;
-			}
-		}
-		foreach (f : sd.fields)
-		{
-			if (!f || f.kind != VAR_DECL) continue;
-			VarDecl* vd = f.as(VarDecl);
-			if (try sub_type = cursor::inline_type(vd) && sub_type != type_name)
-			{
-				if (try res = find_member_in_type(context, sub_type, member_name, sf, loc)) return res;
-			}
-		}
-	}
-	else if (type_node.kind == TYPEDEF_DECL)
-	{
-		// A typedef keeps the fields of what it wraps; only `inline` keeps the methods.
-		TypedefDecl* td = type_node.as(TypedefDecl);
-		if (try base = td.base_type.get())
-		{
-			String base_type = cursor::instance_name(base);
-			base_type = base_type.trim_right("*&? \t");
-			if (base_type.len > 0 && base_type != clean_type)
-			{
-				if (try res = find_member_in_type(context, base_type, member_name, sf, loc)) return res;
-			}
-		}
-	}
-	else if (type_node.kind == ALIAS_DECL)
-	{
-		AliasDecl* ad = type_node.as(AliasDecl);
-		foreach (aliased : alias_targets(ad))
-		{
-			String target_type = aliased.trim_right("*&? \t");
-			if (target_type.len > 0 && target_type != clean_type)
-			{
-				if (try res = find_member_in_type(context, target_type, member_name, sf, loc)) return res;
-			}
-		}
-	}
-
-	return NOT_FOUND~;
-}
-
-fn String type_of_symbol(AnalyzerContext* context, SourceFile* sf, Node* sym, Location loc = { -1, -1 })
-{
-	if (!sym) return "";
-	switch (sym.kind)
-	{
-		case VAR_DECL:
-			{
-				VarDecl* vd = sym.as(VarDecl);
-				if (try type = vd.type.get())
-				{
-					String t = cursor::instance_name(type);
-					if (t.len > 0) return t;
-				}
-				if (try init_expr = vd.init_expr.get())
-				{
-					@resolving(sym) { return type_of(context, sf, init_expr, loc); };
-				}
-			}
 		case STRUCT_DECL:
-		case ENUM_DECL:
-		case TYPEDEF_DECL:
-			return cursor::spelling(sym, tmem);
-		case ALIAS_DECL:
+			GenericBinding binding = binding_of(context, type);
+			StructDecl* sd = type_node.as(StructDecl);
+			foreach (inter : sd.interfaces)
 			{
-				AliasDecl* ad = sym.as(AliasDecl);
-				Node*? alias_target = ad.target.get();
-				if (catch alias_target) break;
-				if (ad.alias_kind != IDENT_ALIAS)
-				{
-					String t = cursor::instance_name(alias_target);
-					if (t.len > 0) return t;
-					break;
-				}
-				// `alias tmem = current_temp;` has the type of what it names.
-				Node* target = aliased_declaration(context, sym);
-				if (target != sym)
-				{
-					@resolving(sym) { return type_of_symbol(context, source_file::file_of(context, target) ?? sf, target); };
-				}
+				Type* sub = substitute(context, resolve_in_place(context, inter), binding);
+				if (!sub || sub == type) continue;
+				if (try res = find_member(context, sub, member_name, sf, loc)) return res;
+			}
+			foreach (f : sd.fields)
+			{
+				if (!f || f.kind != VAR_DECL || !f.as(VarDecl).var_flags.is_inline) continue;
+				Type* sub = substitute(context, resolve_in_place(context, f.as(VarDecl).type.get() ?? null), binding);
+				if (!sub || sub == type) continue;
+				if (try res = find_member(context, sub, member_name, sf, loc)) return res;
+			}
+		case TYPEDEF_DECL:
+		case ALIAS_DECL:
+			// A typedef keeps the fields of what it wraps; only `inline` keeps the methods.
+			foreach (target : alias_target_types(context, type))
+			{
+				if (target == type) continue;
+				if (try res = find_member(context, target, member_name, sf, loc)) return res;
 			}
 		default:
 			break;
 	}
-	return "";
+	return NOT_FOUND~;
+}
+
+fn Type* type_of_symbol(AnalyzerContext* context, SourceFile* sf, Node* sym, Location loc = { -1, -1 })
+{
+	if (!sym) return null;
+	switch (sym.kind)
+	{
+		case VAR_DECL:
+			VarDecl* vd = sym.as(VarDecl);
+			if (try type = vd.type.get()) return resolve_in_place(context, type);
+			if (try init_expr = vd.init_expr.get())
+			{
+				@resolving(sym) { return type_of(context, source_file::file_of(context, sym) ?? sf, init_expr, init_expr.range.start); };
+			}
+		case STRUCT_DECL:
+		case ENUM_DECL:
+		case TYPEDEF_DECL:
+		case INTERFACE_DECL:
+			return type_of_decl(context, sym, sf, loc);
+		case ALIAS_DECL:
+			AliasDecl* ad = sym.as(AliasDecl);
+			if (ad.alias_kind != IDENT_ALIAS) return type_of_decl(context, sym, sf, loc);
+			// `alias tmem = current_temp;` has the type of what it names.
+			Node* target = aliased_declaration(context, sym);
+			if (target != sym)
+			{
+				@resolving(sym) { return type_of_symbol(context, source_file::file_of(context, target) ?? sf, target); };
+			}
+		default:
+			break;
+	}
+	return null;
 }
 
 <*
@@ -1460,7 +1333,7 @@ fn Node*? find_symbol_in_context(AnalyzerContext* context, SourceFile* sf, Strin
 <*
  Whether `decl` declares a type, which other modules name without their module.
 *>
-fn bool is_type_decl(Node* decl) @local
+fn bool is_type_decl(Node* decl)
 {
 	switch (decl.kind)
 	{
@@ -1477,190 +1350,161 @@ fn bool is_type_decl(Node* decl) @local
 }
 
 <*
- Canonical unified type evaluator for AST expressions.
+ Type of the expression `expr` at `loc` of `sf`; null when unknown.
  @param [&in] context
 *>
-fn String type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location loc = { -1, -1 })
+fn Type* type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location loc = { -1, -1 })
 {
-	if (!expr || expr.kind == ERROR) return "";
-
-	Location effective_loc = (loc.line >= 0) ? loc : (expr ? expr.range.start : (Location){ -1, -1 });
+	if (!expr || expr.kind == ERROR) return null;
+	Location effective_loc = loc.line >= 0 ? loc : expr.range.start;
+	Lookup* lookup = &context.lookup;
 
 	switch (expr.kind)
 	{
 		case LITERAL_EXPR:
+			switch (expr.as(LiteralExpr).literal_kind)
 			{
-				LiteralExpr* lit = expr.as(LiteralExpr);
-				switch (lit.literal_kind)
-				{
-					case INT_LITERAL: return "int";
-					case REAL_LITERAL: return "double";
-					case STRING_LITERAL: return "String";
-					case BOOL_LITERAL: return "bool";
-					case BYTES_LITERAL: return "char[]";
-					case NULL_LITERAL: return "void*";
-					default: return "";
-				}
+				case INT_LITERAL: return lookup.builtin(INT);
+				case REAL_LITERAL: return lookup.builtin(DOUBLE);
+				case STRING_LITERAL: return lookup.string;
+				case BOOL_LITERAL: return lookup.builtin(BOOL);
+				case BYTES_LITERAL: return lookup.slice_of(lookup.builtin(CHAR));
+				case NULL_LITERAL: return lookup.pointer_to(lookup.builtin(VOID));
+				default: return null;
 			}
-
 		case GROUP_EXPR:
-			{
-				GroupExpr* ge = expr.as(GroupExpr);
-				return type_of(context, sf, ge.inner, effective_loc);
-			}
+			return type_of(context, sf, expr.as(GroupExpr).inner, effective_loc);
 		case COND_EXPR:
 			// A condition, `if (int x = f(), x > 0)`, has the value of its last expression.
 			NodeArray exprs = expr.as(CondExpr).exprs;
-			return exprs.len ? type_of(context, sf, exprs[^1], effective_loc) : "";
-
+			return exprs.len ? type_of(context, sf, exprs[^1], effective_loc) : null;
+		case TRY_UNWRAP_CHAIN_EXPR:
+			return lookup.builtin(BOOL);
 		case CAST_EXPR:
-			{
-				CastExpr* ce = expr.as(CastExpr);
-				return cursor::spelling(ce.inner, tmem);
-			}
-
+			return resolve(context, sf, expr.as(CastExpr).inner);
 		case TYPE_EXPR:
-			{
-				TypeExpr* te = expr.as(TypeExpr);
-				if (te.type_kind == TYPE_TYPEOF || te.type_kind == TYPE_TYPEFROM) return type_of(context, sf, te.expr, effective_loc);
-				return cursor::raw_type_identifier(expr) ?? "";
-			}
-
+			return resolve(context, sf, expr, effective_loc);
 		case UNARY_EXPR:
 			return unary_type(context, sf, expr.as(UnaryExpr), effective_loc);
-
 		case BINARY_EXPR:
 			return binary_type(context, sf, expr.as(BinaryExpr), effective_loc);
-
 		case POST_UNARY_EXPR:
-			{
-				PostUnaryExpr* pue = expr.as(PostUnaryExpr);
-				return type_of(context, sf, pue.unary.expr, effective_loc);
-			}
-
+			return type_of(context, sf, expr.as(PostUnaryExpr).unary.expr, effective_loc);
 		case DESIGNATOR_EXPR:
+			DesignatorExpr* des = expr.as(DesignatorExpr);
+			Type* collection = type_of(context, sf, des.path.get() ?? null, effective_loc);
+			switch (des.designator_kind)
 			{
-				DesignatorExpr* des = expr.as(DesignatorExpr);
-				String collection = type_of(context, sf, des.path.get(), effective_loc) ?? "";
-				switch (des.designator_kind)
-				{
-					case INDEX:
-						return element_type(context, sf, collection, effective_loc);
-					case RANGE:
-						String element = element_type(context, sf, collection, effective_loc);
-						return element.len ? string::tformat("%s[]", element) : "";
-					case PERIOD:
-						return collection;
-				}
+				case INDEX:
+					return element_type(context, sf, collection, effective_loc);
+				case RANGE:
+					Type* element = element_type(context, sf, collection, effective_loc);
+					if (!element) return null;
+					// Slicing a slice, even through a typedef or alias, keeps its type.
+					Type* flat = flatten(context, value_type(collection));
+					return flat && flat.kind == TYPE_SLICE ? collection : lookup.slice_of(element);
+				case PERIOD:
+					return collection;
 			}
-
 		case MAYBE_DEREF_EXPR:
-			{
-				String pointer = type_of(context, sf, expr.as(MaybeDerefExpr).left, effective_loc);
-				return pointer.ends_with("*") ? pointer[:pointer.len - 1] : pointer;
-			}
-
+			Type* pointer = type_of(context, sf, expr.as(MaybeDerefExpr).left, effective_loc);
+			return pointer && pointer.kind == TYPE_POINTER ? pointer.inner : pointer;
 		case IDENT_EXPR:
+			IdentExpr* ident = expr.as(IdentExpr);
+			String id_name = ident.ident.text;
+			if (id_name.len == 0) return null;
+			if (try path = ident.path_expr.get())
 			{
-				IdentExpr* ident = expr.as(IdentExpr);
-				String id_name = ident.ident.text;
-				if (id_name.len == 0) return "";
-
-				if (try path = ident.path_expr.get())
-				{
-					String mod_name = path.as(PathExpr).path.text.strip_suffix("::");
-					if (try mod = resolve_module_for_prefix(context, sf, effective_loc, mod_name, id_name))
-					{
-						if (try sym = find_symbol_in_module(context, mod, id_name, sf, effective_loc))
-						{
-							String t = type_of_symbol(context, sf, sym, effective_loc);
-							if (t.len > 0) return t;
-						}
-					}
-				}
-
-				String local_type;
-				if (sf && @ok(find_local_decl_in_file(sf, id_name, &local_type, context, effective_loc)))
-				{
-					if (local_type.len > 0) return local_type;
-				}
-
-				if (try sym = find_symbol_in_context(context, sf, id_name, effective_loc))
-				{
-					String t = type_of_symbol(context, sf, sym, effective_loc);
-					if (t.len > 0) return t;
-				}
-
-				return id_name;
+				String mod_name = path.as(PathExpr).path.text.strip_suffix("::");
+				Module* mod = resolve_module_for_prefix(context, sf, effective_loc, mod_name, id_name) ?? null;
+				if (!mod) return null;
+				return type_of_symbol(context, sf, find_symbol_in_module(context, mod, id_name, sf, effective_loc) ?? null, effective_loc);
 			}
-
+			Type* local_type;
+			if (sf && @ok(find_local_decl_in_file(sf, id_name, &local_type, context, effective_loc))) return local_type;
+			if (try sym = find_symbol_in_context(context, sf, id_name, effective_loc)) return type_of_symbol(context, sf, sym, effective_loc);
+			return null;
 		case ACCESS_EXPR:
+			AccessExpr* acc = expr.as(AccessExpr);
+			// `T::kind` is a TypeKind whatever `T` is, even a compile-time `$Type`.
+			if (acc.access_kind == STATIC && @ok(acc.member.get()))
 			{
-				AccessExpr* acc = expr.as(AccessExpr);
-				// `T::kind` is a TypeKind whatever `T` is, even a compile-time `$Type`.
-				if (acc.access_kind == STATIC && @ok(acc.member.get()))
+				if (try p = TypeProperty::lookup_field(name, acc.member.spelling()))
 				{
-					if (try p = TypeProperty::lookup_field(name, acc.member.spelling()))
+					switch (p)
 					{
-						switch (p)
-						{
-							case VALUES: return string::tformat("%s[]", cursor::spelling(acc.left, tmem));
-							case MAX:
-							case MIN:
-							case NAN:
-							case INF: return cursor::spelling(acc.left, tmem);
-							default: if (!p.type_desc.starts_with("any") && !p.type_desc.starts_with("fn")) return p.type_desc;
-						}
+						case VALUES:
+							Type* type = type_of(context, sf, acc.left, effective_loc);
+							return type ? lookup.slice_of(type) : null;
+						case MAX:
+						case MIN:
+						case NAN:
+						case INF:
+							return type_of(context, sf, acc.left, effective_loc);
+						case ALIGNMENT:
+						case SIZE:
+						case LEN:
+							return lookup.builtin(SZ);
+						case HAS_EQUALS:
+						case IS_ORDERED:
+						case IS_SUBSTRUCT:
+							return lookup.builtin(BOOL);
+						case TYPEID:
+						case INNER:
+						case PARENT:
+						case RETURNS:
+						case PARAM_STRUCT:
+							return lookup.builtin(TYPEID);
+						case GENERIC_ARGS:
+							return lookup.slice_of(lookup.builtin(TYPEID));
+						case NAME:
+						case QNAME:
+						case CNAME:
+						case GENERIC_QNAME:
+							return lookup.string;
+						case NAMES:
+							return lookup.slice_of(lookup.string);
+						case KIND:
+							return named_type(context, sf, effective_loc, "TypeKind");
+						default:
+							break;
 					}
 				}
-				String parent_type = type_of(context, sf, acc.left, effective_loc);
-				if (parent_type.len == 0) return "";
-				return member_type(context, sf, parent_type, acc.member.spelling(), effective_loc);
 			}
-
+			Type* parent_type = type_of(context, sf, acc.left, effective_loc);
+			if (!parent_type) return null;
+			return member_type(context, sf, parent_type, acc.member.spelling(), effective_loc);
 		case CALL_EXPR:
+			CallExpr* call = expr.as(CallExpr);
+			if (call.callee.kind == ACCESS_EXPR && call.callee.as(AccessExpr).access_kind == STATIC)
 			{
-				CallExpr* call = expr.as(CallExpr);
-
-				String full_name;
-				Node* name_node = call.callee.kind == GENERIC_IDENT_EXPR ? call.callee.as(GenericIdentExpr).left : call.callee;
-				if (call.callee.kind == ACCESS_EXPR)
+				AccessExpr* acc = call.callee.as(AccessExpr);
+				switch (TypeProperty::lookup_field(name, acc.member.spelling()) ?? TypeProperty.TYPEID)
 				{
-					AccessExpr* acc = call.callee.as(AccessExpr);
-					if (acc.access_kind == STATIC)
-					{
-						switch (TypeProperty::lookup_field(name, acc.member.spelling()) ?? TypeProperty.TYPEID)
-						{
-							case FROM_ORDINAL: return cursor::spelling(acc.left, tmem);
-							case LOOKUP_FIELD: return string::tformat("%s?", cursor::spelling(acc.left, tmem));
-							default: break;
-						}
-					}
-					String parent_type = type_of(context, sf, acc.left, effective_loc);
-					String method_name = acc.member.spelling();
-					if (parent_type.len > 0 && method_name.len > 0)
-					{
-						String t = member_type(context, sf, parent_type, method_name, effective_loc);
-						if (t.len > 0) return t;
-					}
-					full_name = string::tformat("%s.%s", cursor::spelling(acc.left, tmem), method_name);
+					case FROM_ORDINAL: return type_of(context, sf, acc.left, effective_loc);
+					case LOOKUP_FIELD:
+						Type* type = type_of(context, sf, acc.left, effective_loc);
+						return type ? lookup.optional_of(type) : null;
+					default: break;
 				}
-				else if (name_node && name_node.kind == IDENT_EXPR)
-				{
-					IdentExpr* ie = name_node.as(IdentExpr);
-					full_name = ie.ident.text;
-					if (try path = ie.path_expr.get()) full_name = string::tformat("%s%s", path.as(PathExpr).path.text, full_name);
-				}
-				Node* callee_decl = resolve_callee_by_name(context, sf, full_name, effective_loc) ?? null;
-				Node*? ret = return_type(callee_decl);
-				if (catch ret) return macro_result_type(context, sf, call);
-				GenericIdentExpr* generic = call.callee.kind == GENERIC_IDENT_EXPR ? call.callee.as(GenericIdentExpr) : null;
-				return bound_type(context, sf, cursor::instance_name(ret), call_binding(context, sf, callee_decl, null, generic));
 			}
-
+			CallTarget target = call_target(context, sf, call);
+			if (!target.decl) return null;
+			Node*? ret = return_type(target.decl);
+			if (catch ret) return macro_result_type(context, sf, call);
+			return substitute(context, bind_type_arguments(context, resolve_in_place(context, ret), target, call), target.binding);
 		default:
-			return "";
+			return null;
 	}
+}
+
+<*
+ The type named `name` at `loc` of `sf`, as `String` for a string literal; without a declaration when none is visible.
+*>
+fn Type* named_type(AnalyzerContext* context, SourceFile* sf, Location loc, String name) @local
+{
+	if (try decl = find_type_node_in_context(context, sf, name, loc)) return type_of_decl(context, decl, sf, loc);
+	return context.lookup.named(name, name);
 }
 
 struct AccessSearchContext
@@ -1795,23 +1639,14 @@ fn List{Node*} enclosing_labeled(SourceFile* sf, Location loc)
 <*
  Type reached by applying a `.a[i].b` designator chain to `owner`.
 *>
-fn String designator_chain_type(AnalyzerContext* context, SourceFile* sf, String owner, Node* des) @local
+fn Type* designator_chain_type(AnalyzerContext* context, SourceFile* sf, Type* owner, Node* des) @local
 {
-	if (!des || des.kind != DESIGNATOR_EXPR || owner.len == 0) return "";
+	if (!des || des.kind != DESIGNATOR_EXPR || !owner) return null;
 	DesignatorExpr* d = des.as(DesignatorExpr);
-	String base = designator_chain_type(context, sf, owner, d.path.get()) ?? owner;
+	Type* base = designator_chain_type(context, sf, owner, d.path.get() ?? null) ?: owner;
 	if (d.designator_kind != PERIOD) return element_type(context, sf, base);
-	if (try field = d.data.field.get() && base.len > 0 && field.kind == IDENT_EXPR) return member_type(context, sf, base, field.as(IdentExpr).ident.text);
-	return "";
-}
-
-<*
- Generic parameters and the arguments bound to them.
-*>
-struct GenericBinding
-{
-	NullableGenerics params;
-	String[] args;
+	if (try field = d.data.field.get() && field.kind == IDENT_EXPR) return member_type(context, sf, base, field.as(IdentExpr).ident.text);
+	return null;
 }
 
 <*
@@ -1920,14 +1755,13 @@ fn GenericBinding call_binding(AnalyzerContext* context, SourceFile* sf, Node* d
 {
 	if (access && access.left.kind != TYPE_EXPR)
 	{
-		String receiver = type_of(context, sf, access.left, access.range.start);
-		return receiver.len ? member_binding(context, sf, receiver, decl) : {};
+		Type* receiver = type_of(context, sf, access.left, access.range.start);
+		return receiver ? member_binding(context, sf, receiver, decl) : {};
 	}
 	if (!generic) return {};
-	List{String} args;
-	args.tinit();
-	foreach (arg : generic.exprs) args.push(arg ? cursor::instance_name(arg) : "");
-	return { ast::@nullable(generic_params(context, decl)), args.array_view() };
+	Type*[] args = alloc::new_array(tmem, Type*, generic.exprs.len);
+	foreach (i, arg : generic.exprs) args[i] = resolve_argument(context, sf, arg, arg ? arg.range.start : generic.range.start);
+	return { generic_param_types(context, decl), args };
 }
 
 <*
@@ -1970,33 +1804,33 @@ fn bool names_param(Node* expr, String name) @local
  `*val = #init` for a `$Type* val`, with the macro's `$` type parameters
  bound to the call's arguments.
 *>
-fn String param_type(AnalyzerContext* context, SourceFile* sf, CallTarget target, CallExpr* call, VarDecl* param) @local
+fn Type* param_type(AnalyzerContext* context, SourceFile* sf, CallTarget target, CallExpr* call, VarDecl* param) @local
 {
-	if (try type = param.type.get()) return bound_type(context, sf, cursor::instance_name(type), target.binding);
+	if (try type = param.type.get()) return substitute(context, bind_type_arguments(context, resolve_in_place(context, type), target, call), target.binding);
 	Ident*? ident = param.name.get();
-	if (catch ident) return "";
-	if (!target.decl || target.decl.kind != MACRO_DECL) return "";
+	if (catch ident) return null;
+	if (!target.decl || target.decl.kind != MACRO_DECL) return null;
 	Node*? body = target.decl.as(MacroDecl).body.get();
-	if (catch body) return "";
+	if (catch body) return null;
 	ExpansionSearch search = { .name = ident.text };
 	cursor::visit(body, null, { .on_enter = &find_expansion_callback }, &search);
 	SourceFile* macro_sf = source_file::file_of(context, target.decl) ?? sf;
-	String type;
-	if (search.declared_type) type = cursor::instance_name(search.declared_type);
+	Type* type;
+	if (search.declared_type) type = resolve_in_place(context, search.declared_type);
 	if (search.assigned_to) type = type_of(context, macro_sf, search.assigned_to, search.assigned_to.range.start);
-	return bind_type_arguments(type, target, call);
+	return bind_type_arguments(context, type, target, call);
 }
 
 <*
  Type a macro without a declared return type gives `call`: that of its `return` values, when they agree,
  with the call's type and generic arguments bound.
 *>
-fn String macro_result_type(AnalyzerContext* context, SourceFile* sf, CallExpr* call) @local
+fn Type* macro_result_type(AnalyzerContext* context, SourceFile* sf, CallExpr* call) @local
 {
 	CallTarget target = call_target(context, sf, call);
-	if (!target.decl || target.decl.kind != MACRO_DECL) return "";
+	if (!target.decl || target.decl.kind != MACRO_DECL) return null;
 	Node*? body = target.decl.as(MacroDecl).body.get();
-	if (catch body) return "";
+	if (catch body) return null;
 	List{Node*} returns;
 	returns.tinit();
 	cursor::visit(body, null, { .on_enter = fn ChildVisitResult(Node* c, Node* p, void* user_data)
@@ -2006,144 +1840,147 @@ fn String macro_result_type(AnalyzerContext* context, SourceFile* sf, CallExpr* 
 		return RECURSE;
 	} }, &returns);
 	SourceFile* macro_sf = source_file::file_of(context, target.decl) ?? sf;
-	String type;
+	Type* type;
 	@resolving(target.decl)
 	{
 		foreach (expr : returns)
 		{
-			String each = type_of(context, macro_sf, expr, expr.range.start);
-			if (!each.len || (type.len && each != type)) return "";
+			Type* each = type_of(context, macro_sf, expr, expr.range.start);
+			if (!each || (type && each != type)) return null;
 			type = each;
 		}
 	};
-	return bound_type(context, sf, bind_type_arguments(type, target, call), target.binding);
+	return substitute(context, bind_type_arguments(context, type, target, call), target.binding);
 }
 
 <*
- `type`, spelled in a macro, with the compile-time type parameter it starts with, as `$Type` in `$Type*`, replaced
- by the type `call` passes for it; "" when it starts with one the call does not bind.
+ `type`, written in a macro, with its compile-time type parameters, as `$Type` in `$Type*`, bound to the
+ types `call` passes for them; null when it is built on one the call does not bind.
 *>
-fn String bind_type_arguments(String type, CallTarget target, CallExpr* call) @local
+fn Type* bind_type_arguments(AnalyzerContext* context, Type* type, CallTarget target, CallExpr* call) @local
 {
-	if (!type.len) return "";
+	if (!type) return null;
+	List{Type*} params;
+	params.tinit();
+	List{Type*} args;
+	args.tinit();
+	String owner = qualified_name(context, target.decl);
 	foreach (pi, p : target.params)
 	{
 		if (!p || p.kind != VAR_DECL || pi < target.first_param) continue;
 		Ident*? param_name = p.as(VarDecl).name.get();
 		if (catch param_name) continue;
-		String name = param_name.text;
 		sz ai = pi - target.first_param;
-		if (!name.starts_with("$") || ai >= call.args.len || !call.args[ai] || call.args[ai].kind != TYPE_EXPR) continue;
-		if (!type.starts_with(name) || (type.len > name.len && lexer::is_ident(type[name.len]))) continue;
-		return string::tformat("%s%s", cursor::instance_name(call.args[ai]), type[name.len..]);
+		if (!param_name.text.starts_with("$") || ai >= call.args.len || !call.args[ai] || call.args[ai].kind != TYPE_EXPR) continue;
+		params.push(context.lookup.generic_param(owner, param_name.text));
+		args.push(resolve(context, source_file::file_of(context, call) ?? null, call.args[ai]));
 	}
-	return type.starts_with("$") ? "" : type;
+	Type* bound = substitute(context, type, { params.array_view(), args.array_view() });
+	Type* root = bound;
+	while (root.inner && root.kind != TYPE_NAMED && root.kind != TYPE_FUNCTION) root = root.inner;
+	return root.kind == TYPE_GENERIC_PARAM && root.name.starts_with("$") ? null : bound;
 }
 
 <*
- Type of the parameter receiving argument `arg` of `call`, or "".
+ Type of the parameter receiving argument `arg` of `call`, or null.
  `arg` is either a positional argument or the value of a named one.
 *>
-fn String call_param_type(AnalyzerContext* context, SourceFile* sf, CallExpr* call, Node* arg, String arg_name) @local
+fn Type* call_param_type(AnalyzerContext* context, SourceFile* sf, CallExpr* call, Node* arg, String arg_name) @local
 {
 	CallTarget target = call_target(context, sf, call);
-	if (!target.decl) return "";
+	if (!target.decl) return null;
 	NodeArray params = target.params;
 
 	if (arg_name.len > 0)
 	{
 		foreach (p : params)
 		{
-			if (p && p.kind == VAR_DECL && p.as(VarDecl).name.is(arg_name))
-			{
-				return param_type(context, sf, target, call, p.as(VarDecl));
-			}
+			if (p && p.kind == VAR_DECL && p.as(VarDecl).name.is(arg_name)) return param_type(context, sf, target, call, p.as(VarDecl));
 		}
-		return "";
+		return null;
 	}
 
 	foreach (i, a : call.args)
 	{
 		if (a != arg) continue;
 		sz pi = i + target.first_param;
-		if (pi >= params.len || !params[pi] || params[pi].kind != VAR_DECL) return "";
+		if (pi >= params.len || !params[pi] || params[pi].kind != VAR_DECL) return null;
 		return param_type(context, sf, target, call, params[pi].as(VarDecl));
 	}
-	return "";
+	return null;
 }
 
 <*
- Type of the value of the DESIGNATED_INITIALIZER_EXPR at `stack[idx]`, or "".
+ Type of the value of the DESIGNATED_INITIALIZER_EXPR at `stack[idx]`, or null.
 *>
-fn String designated_value_type(AnalyzerContext* context, SourceFile* sf, Node*[] stack, sz idx) @local
+fn Type* designated_value_type(AnalyzerContext* context, SourceFile* sf, Node*[] stack, sz idx) @local
 {
-	if (idx < 1 || stack[idx - 1].kind != INITIALIZER_LIST_EXPR) return "";
-	String owner = expected_type(context, sf, stack, idx - 1);
+	if (idx < 1 || stack[idx - 1].kind != INITIALIZER_LIST_EXPR) return null;
+	Type* owner = expected_type(context, sf, stack, idx - 1);
 	return designator_chain_type(context, sf, owner, stack[idx].as(DesignatedInitializerExpr).path);
 }
 
 <*
  Type the expression at `stack[idx]` is expected to have from where it is used, as c3c infers an
  initializer list or a bare enum value: what it initializes or is assigned, compared or passed to,
- the `switch` it is a case of, what the function returns, or its slot in an initializer. Empty
+ the `switch` it is a case of, what the function returns, or its slot in an initializer. Null
  elsewhere, as in a cast.
  @require idx >= 0
 *>
-fn String expected_type(AnalyzerContext* context, SourceFile* sf, Node*[] stack, sz idx) @local
+fn Type* expected_type(AnalyzerContext* context, SourceFile* sf, Node*[] stack, sz idx) @local
 {
 	Node* list = stack[idx];
 	while (idx > 0 && stack[idx - 1].kind == GROUP_EXPR) list = stack[--idx];
-	if (idx == 0) return "";
+	if (idx == 0) return null;
 	Node* parent = stack[idx - 1];
 	switch (parent.kind)
 	{
 		case VAR_DECL:
 			VarDecl* vd = parent.as(VarDecl);
-			if (!vd.init_expr.is(list)) return "";
-			return cursor::instance_name(vd.type.get()) ?? "";
+			if (!vd.init_expr.is(list)) return null;
+			return resolve(context, sf, vd.type.get() ?? null);
 		case COMPOUND_LITERAL_EXPR:
-			Node* type = parent.as(CompoundLiteralExpr).type_expr;
-			return type ? cursor::instance_name(type) : "";
+			return resolve(context, sf, parent.as(CompoundLiteralExpr).type_expr);
 		case CAST_EXPR:
 			// `(Type){ ... }` compound literal.
 			CastExpr* ce = parent.as(CastExpr);
-			return ce.operand == list ? cursor::instance_name(ce.inner) : "";
+			return ce.operand == list ? resolve(context, sf, ce.inner) : null;
 		case INITIALIZER_LIST_EXPR:
 			sz position = array::index_of(parent.as(InitializerListExpr).exprs, list) ?? -1;
 			// An element of an enum variant's associated values has its parameter's type.
 			if (idx >= 3 && stack[idx - 2].kind == VAR_DECL && stack[idx - 2].as(VarDecl).assoc_values.is(parent) && stack[idx - 3].kind == ENUM_DECL)
 			{
 				NodeArray params = stack[idx - 3].as(EnumDecl).assoc_params;
-				if (position < 0 || position >= params.len || !params[position] || params[position].kind != VAR_DECL) return "";
-				return cursor::instance_name(params[position].as(VarDecl).type.get()) ?? "";
+				if (position < 0 || position >= params.len || !params[position] || params[position].kind != VAR_DECL) return null;
+				return resolve(context, sf, params[position].as(VarDecl).type.get() ?? null);
 			}
-			String owner = expected_type(context, sf, stack, idx - 1);
-			if (owner.len == 0) return "";
-			Node*? type_node = find_type_node_in_context(context, sf, owner);
+			Type* owner = expected_type(context, sf, stack, idx - 1);
+			if (!owner) return null;
+			Node*? type_node = decl_of(context, flatten(context, owner), sf);
 			if (catch type_node) return element_type(context, sf, owner);
 			if (type_node.kind != STRUCT_DECL) return element_type(context, sf, owner);
 			NodeArray fields = type_node.as(StructDecl).fields;
-			if (position < 0 || position >= fields.len) return "";
+			if (position < 0 || position >= fields.len) return null;
 			Node* field = fields[position];
-			if (!field) return "";
-			return member_type(context, sf, owner, cursor::decl_name(field).text) ?? "";
+			if (!field) return null;
+			return member_type(context, sf, owner, cursor::decl_name(field).text ?? "");
 		case DESIGNATED_INITIALIZER_EXPR:
-			if (parent.as(DesignatedInitializerExpr).value != list) return "";
+			if (parent.as(DesignatedInitializerExpr).value != list) return null;
 			return designated_value_type(context, sf, stack, idx - 1);
 		case CALL_EXPR:
 			// Only an argument has a parameter's type; the callee is what names the call.
-			if (parent.as(CallExpr).callee == list) return "";
+			if (parent.as(CallExpr).callee == list) return null;
 			return call_param_type(context, sf, parent.as(CallExpr), list, "");
 		case NAMED_ARG_EXPR:
 			NamedArgExpr* na = parent.as(NamedArgExpr);
-			if (na.value != list || idx < 2 || stack[idx - 2].kind != CALL_EXPR) return "";
+			if (na.value != list || idx < 2 || stack[idx - 2].kind != CALL_EXPR) return null;
 			return call_param_type(context, sf, stack[idx - 2].as(CallExpr), parent, na.name.text);
 		case BINARY_EXPR:
 			BinaryExpr* be = parent.as(BinaryExpr);
 			switch (be.op)
 			{
 				case OP_ASSIGN:
-					return be.right == list ? type_of(context, sf, be.left, list.range.start) : "";
+					return be.right == list ? type_of(context, sf, be.left, list.range.start) : null;
 				// Only the right side takes the other's type.
 				case OP_EQ:
 				case OP_NE:
@@ -2151,47 +1988,143 @@ fn String expected_type(AnalyzerContext* context, SourceFile* sf, Node*[] stack,
 				case OP_GE:
 				case OP_LT:
 				case OP_LE:
-					return be.right == list ? type_of(context, sf, be.left, list.range.start) : "";
+					return be.right == list ? type_of(context, sf, be.left, list.range.start) : null;
 				// `a ?? b`: `b` is what the whole is.
 				case OP_ELSE:
-					return be.right == list ? expected_type(context, sf, stack, idx - 1) : "";
+					return be.right == list ? expected_type(context, sf, stack, idx - 1) : null;
 				default:
-					return "";
+					return null;
 			}
 		case TERNARY_EXPR:
-			return parent.as(TernaryExpr).cond == list ? "" : expected_type(context, sf, stack, idx - 1);
+			return parent.as(TernaryExpr).cond == list ? null : expected_type(context, sf, stack, idx - 1);
 		case CASE_STMT:
-			if (parent.as(CaseStmt).body == list) return "";
+			if (parent.as(CaseStmt).body == list) return null;
 			for (sz i = idx - 1; i > 0; i--)
 			{
 				if (stack[i - 1].kind == SWITCH_STMT) return type_of(context, sf, stack[i - 1].as(SwitchStmt).cond.get() ?? null, list.range.start);
 				if (stack[i - 1].kind == CT_SWITCH_STMT) return type_of(context, sf, stack[i - 1].as(CtSwitchStmt).cond.get() ?? null, list.range.start);
 			}
-			return "";
+			return null;
 		case RETURN_STMT:
 			for (sz i = idx; i > 0; i--)
 			{
 				Node* n = stack[i - 1];
-				if (n.kind == FN_DECL || n.kind == MACRO_DECL) return cursor::instance_name(return_type(n)) ?? "";
-				if (n.kind == LAMBDA_EXPR) return cursor::instance_name(n.as(LambdaExpr).return_type.get()) ?? "";
+				if (n.kind == FN_DECL || n.kind == MACRO_DECL) return resolve(context, sf, return_type(n) ?? null);
+				if (n.kind == LAMBDA_EXPR) return resolve(context, sf, n.as(LambdaExpr).return_type.get() ?? null);
 			}
-			return "";
+			return null;
 		default:
-			return "";
+			return null;
 	}
 }
 
 <*
- Type expected at `loc` inside an initializer list, or "": the list's type
+ The expression slot at `loc`: the gap of a missing expression or the expression written there.
+*>
+struct ExpressionSlot
+{
+	<* Type the slot is expected to have, by where it is used; null when nothing expects one. *>
+	Type* expected;
+	<* What holds the slot, groups skipped: a declaration, call, operator, statement or initializer. *>
+	Node* parent;
+}
+
+fn ExpressionSlot expression_slot_at(AnalyzerContext* context, SourceFile* sf, Location loc)
+{
+	Node*? node = node_at(sf, loc);
+	if (catch node) return {};
+	List{Node*} stack = ancestors_of(sf, node);
+	sz idx = stack.len() - 1;
+	// Right before an expression its parent holds, as in `int x = ⏎ y;`, that expression is the slot.
+	sz next = sf.lexer.first_token_at(loc);
+	if (next < sf.lexer.tokens.len() && node.kind != ERROR)
+	{
+		Location next_start = sf.lexer.tokens[next].start;
+		if (try after = node_at(sf, next_start))
+		{
+			List{Node*} chain = ancestors_of(sf, after);
+			foreach (i, n : chain)
+			{
+				if (n != node || i + 1 >= chain.len() || chain[i + 1].range.start != next_start) continue;
+				stack = chain;
+				idx = i + 1;
+				break;
+			}
+		}
+	}
+	// Inside a call's parentheses where no argument is written yet: the slot of the next argument.
+	if (node.kind == CALL_EXPR && stack[idx] == node && node.as(CallExpr).callee.range.end.before(loc))
+	{
+		CallExpr* call = node.as(CallExpr);
+		sz position;
+		foreach (arg : call.args)
+		{
+			if (arg && !loc.before(arg.range.end)) position++;
+		}
+		CallTarget target = call_target(context, sf, call);
+		sz pi = position + target.first_param;
+		if (!target.decl || pi >= target.params.len || !target.params[pi] || target.params[pi].kind != VAR_DECL) return { null, node };
+		return { param_type(context, sf, target, call, target.params[pi].as(VarDecl)), node };
+	}
+	if (idx < 1) return {};
+	sz parent = idx - 1;
+	while (parent > 0 && stack[parent].kind == GROUP_EXPR) parent--;
+	return { expected_type(context, sf, stack.array_view(), idx), stack[parent] };
+}
+
+<*
+ A call and the argument of it a location is in.
+*>
+struct CallSite
+{
+	CallExpr* call;
+	<* Index of the argument, counting from the first written one. *>
+	sz argument;
+}
+
+<*
+ The innermost call whose argument list holds `loc`: after its `(`, before its `)` when it has one.
+ @return? NOT_FOUND
+*>
+fn CallSite? call_site_at(SourceFile* sf, Location loc)
+{
+	Token[] tokens = sf.lexer.tokens.array_view();
+	Node* node = node_at(sf, loc)!;
+	foreach_r (n : ancestors_of(sf, node))
+	{
+		if (n.kind != CALL_EXPR) continue;
+		CallExpr* call = n.as(CallExpr);
+		if (!call.callee.range.end.before(loc)) continue;
+		// The token after the last argument, past a trailing comma, closes the list when it is `)`.
+		Location last_end = call.args.len ? call.args[^1].range.end : call.callee.range.end;
+		sz after = sf.lexer.first_token_at(last_end);
+		if (after < tokens.len && tokens[after].kind == LPAREN && !call.args.len) after++;
+		if (after < tokens.len && tokens[after].kind == COMMA) after++;
+		if (after < tokens.len && tokens[after].kind == RPAREN && tokens[after].start.before(loc)) continue;
+		sz argument;
+		foreach (i, arg : call.args)
+		{
+			if (!arg || loc.before(arg.range.end) || loc == arg.range.end) break;
+			// An argument before `loc` counts once the comma after it is written.
+			sz next = sf.lexer.first_token_at(arg.range.end);
+			if (next < tokens.len && tokens[next].kind == COMMA && tokens[next].start.before(loc)) argument = i + 1;
+		}
+		return { call, argument };
+	}
+	return NOT_FOUND~;
+}
+
+<*
+ Type expected at `loc` inside an initializer list, or null: the list's type
  at an element, the type whose member the designator `.a.|` names, or the
  type of the value after `.a =`.
 *>
-fn String initializer_slot_type(AnalyzerContext* context, SourceFile* sf, Location loc)
+fn Type* initializer_slot_type(AnalyzerContext* context, SourceFile* sf, Location loc)
 {
 	Node*? node = node_at(sf, loc);
-	if (catch node) return "";
+	if (catch node) return null;
 	List{Node*} stack = ancestors_of(sf, node);
-	if (stack.len() == 0) return "";
+	if (stack.len() == 0) return null;
 	Node*[] view = stack.array_view();
 	sz top = stack.len() - 1;
 	if (top > 0 && stack[top - 1].kind == DESIGNATOR_EXPR && stack[top - 1].as(DesignatorExpr).data.field == node) node = stack[--top];
@@ -2207,17 +2140,17 @@ fn String initializer_slot_type(AnalyzerContext* context, SourceFile* sf, Locati
 			sz i = top;
 			while (i > 0 && stack[i - 1].kind == DESIGNATOR_EXPR) i--;
 			if (i > 0 && stack[i - 1].kind == DESIGNATED_INITIALIZER_EXPR) i--;
-			if (i < 1 || stack[i - 1].kind != INITIALIZER_LIST_EXPR) return "";
-			String owner = expected_type(context, sf, view, i - 1);
-			return designator_chain_type(context, sf, owner, node.as(DesignatorExpr).path.get()) ?? owner;
+			if (i < 1 || stack[i - 1].kind != INITIALIZER_LIST_EXPR) return null;
+			Type* owner = expected_type(context, sf, view, i - 1);
+			return designator_chain_type(context, sf, owner, node.as(DesignatorExpr).path.get() ?? null) ?: owner;
 		case !parent:
-			return "";
+			return null;
 		case parent.kind == DESIGNATED_INITIALIZER_EXPR && parent.as(DesignatedInitializerExpr).value == node:
 			return designated_value_type(context, sf, view, top - 1);
 		case parent.kind == INITIALIZER_LIST_EXPR:
 			return expected_type(context, sf, view, top - 1);
 		default:
-			return "";
+			return null;
 	}
 }
 
@@ -2257,10 +2190,10 @@ fn Node*? resolve_designator_field(AnalyzerContext* context, SourceFile* sf, Nod
 	if (i < 1 || stack[i - 1].kind != INITIALIZER_LIST_EXPR) return NOT_FOUND~;
 
 	Node*[] view = stack.array_view();
-	String owner = expected_type(context, sf, view, i - 1);
-	String base = designator_chain_type(context, sf, owner, d.path.get()) ?? owner;
-	if (base.len == 0) return NOT_FOUND~;
-	return find_member_in_type(context, base, target.as(IdentExpr).ident.text, sf);
+	Type* owner = expected_type(context, sf, view, i - 1);
+	Type* base = designator_chain_type(context, sf, owner, d.path.get() ?? null) ?: owner;
+	if (!base) return NOT_FOUND~;
+	return find_member(context, base, target.as(IdentExpr).ident.text, sf).node;
 }
 
 <*
@@ -2382,159 +2315,148 @@ fn Node*? return_type(Node* callable)
 <*
  Type of `name` reached through a value of type `receiver`: the field's type,
  the method's return type, or `receiver.name` for a nested struct or union.
- Generic parameters are bound to the receiver's arguments. Empty when unknown.
+ Generic parameters are bound to the receiver's arguments. Null when unknown.
 *>
-fn String member_type(AnalyzerContext* context, SourceFile* sf, String receiver, String name, Location loc = { -1, -1 })
+fn Type* member_type(AnalyzerContext* context, SourceFile* sf, Type* receiver, String name, Location loc = { -1, -1 })
 {
-	String type = receiver.trim_right("*&? \t");
+	Type* type = receiver_value(receiver);
+	if (!type) return null;
 	if (try property = ValueProperty::lookup_field(name, name))
 	{
-		String t = value_property_type(context, sf, type, property);
-		if (t.len) return t;
+		if (Type* t = value_property_type(context, sf, type, property)) return t;
 	}
 	if (is_swizzle(name))
 	{
 		// One component is the element; several make a vector of them.
-		String vector = type;
-		for (int depth = 0; depth < MAX_ALIAS_DEPTH && vector.len && !is_vector_type(vector); depth++) vector = aliased_type(context, sf, vector);
-		if (is_vector_type(vector))
+		Type* vector = type;
+		for (int depth = 0; depth < MAX_ALIAS_DEPTH && vector && vector.kind != TYPE_VECTOR; depth++) vector = aliased(context, vector);
+		if (vector)
 		{
-			String element = element_type(context, sf, vector, loc);
-			return name.len == 1 ? element : string::tformat("%s[<%d>]", element, name.len);
+			return name.len == 1 ? vector.inner : context.lookup.vector_of(vector.inner, string::tformat("%d", name.len));
 		}
 	}
 
-	Node*? member = find_member_in_type(context, type, name, sf, loc);
-	if (try member && member.kind == VAR_DECL)
+	Member? member = find_member(context, type, name, sf, loc);
+	if (try member && member.node.kind == VAR_DECL)
 	{
-		VarDecl* vd = member.as(VarDecl);
-		if (try member_type = vd.type.get()) return instance_type(context, sf, type, member, member_type);
-		if (try owner = find_type_node_in_context(context, sf, generic_base(type)) && owner.kind == ENUM_DECL) return type;
-		return "";
+		if (try declared = member.node.as(VarDecl).type.get()) return substitute(context, resolve_in_place(context, declared), binding_of(context, member.owner));
+		// An enum value has its enum's type.
+		if (try owner = decl_of(context, member.owner, sf, loc) && owner.kind == ENUM_DECL) return member.owner;
+		return null;
 	}
-	if (try member && member.kind == STRUCT_DECL) return string::tformat("%s.%s", generic_base(type), name);
+	if (try member && member.node.kind == STRUCT_DECL) return context.lookup.nested(member.owner.generic_base(), name);
 
-	Node*? method = find_method_in_type(context, type, name, sf, loc);
-	if (catch method) return "";
-	return instance_type(context, sf, type, method, return_type(method)) ?? "";
+	Member? method = find_method(context, type, name, sf, loc);
+	if (catch method) return null;
+	return method_return_type(context, method.node, method.owner);
 }
 
 <*
- How many typedefs and aliases deep a type is followed, so that an
- invalid cycle cannot hang.
+ Return type of `method`, a member of `owner`, with the generic arguments of `owner` bound.
 *>
-const int MAX_ALIAS_DEPTH = 16;
+fn Type* method_return_type(AnalyzerContext* context, Node* method, Type* owner)
+{
+	return substitute(context, resolve_in_place(context, return_type(method) ?? null), binding_of(context, owner));
+}
 
 <*
- Type of the built-in `property` of a value of type `type`, or empty when
+ Type of the built-in `property` of a value of type `type`, or null when
  such values do not have it. Typedefs and aliases are followed.
 *>
-fn String value_property_type(AnalyzerContext* context, SourceFile* sf, String type, ValueProperty property)
+fn Type* value_property_type(AnalyzerContext* context, SourceFile* sf, Type* type, ValueProperty property)
 {
-	String t = type.trim_right("*&? \t");
-	for (int depth = 0; depth < MAX_ALIAS_DEPTH && t.len; depth++)
+	Lookup* lookup = &context.lookup;
+	Type* t = receiver_value(type);
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH && t; depth++)
 	{
-		t = builtin_definition(t);
-		if (t.ends_with("]"))
+		switch (t.kind)
 		{
-			switch (property)
-			{
-				case LEN: return "sz";
-				case PTR: return t.ends_with("[]") ? string::tformat("%s*", t[:t.len - 2]) : "";
-				default: return "";
-			}
-		}
-		if (t == "any") return property == ValueProperty.PTR ? "void*" : property == ValueProperty.TYPE ? "typeid" : "";
-		if (t == "fault") return property == ValueProperty.TYPE ? "typeid" : property == ValueProperty.DESCRIPTION ? "String" : "";
-		// The properties of a `typeid` available at runtime.
-		if (t == "typeid")
-		{
-			switch (property)
-			{
-				case KIND: return "TypeKind";
-				case SIZE:
-				case LEN: return "sz";
-				case PARENT:
-				case INNER: return "typeid";
-				case NAMES: return "String[]";
-				default: return "";
-			}
-		}
-		Node*? decl = find_type_node_in_context(context, sf, generic_base(t));
-		if (catch decl) return "";
-		switch (decl.kind)
-		{
-			case TYPEDEF_DECL:
-			case ALIAS_DECL:
-				t = aliased_type(context, sf, t);
-			case INTERFACE_DECL:
-				return property == ValueProperty.PTR ? "void*" : property == ValueProperty.TYPE ? "typeid" : "";
-			case ENUM_DECL:
-				EnumDecl* ed = decl.as(EnumDecl);
-				if (ed.is_constdef) return "";
-				if (property == ValueProperty.DESCRIPTION) return "String";
-				if (property != ValueProperty.ORDINAL) return "";
-				return cursor::instance_name(ed.backing_type.get()) ?? "int";
+			case TYPE_SLICE:
+			case TYPE_ARRAY:
+			case TYPE_VECTOR:
+				switch (property)
+				{
+					case LEN: return lookup.builtin(SZ);
+					case PTR: return t.kind == TYPE_SLICE ? lookup.pointer_to(t.inner) : null;
+					default: return null;
+				}
+			case TYPE_ANY:
+				if (property == ValueProperty.PTR) return lookup.pointer_to(lookup.builtin(VOID));
+				return property == ValueProperty.TYPE ? lookup.builtin(TYPEID) : null;
+			case TYPE_FAULT:
+				if (property == ValueProperty.TYPE) return lookup.builtin(TYPEID);
+				return property == ValueProperty.DESCRIPTION ? lookup.string : null;
+			case TYPE_TYPEID:
+				// The properties of a `typeid` available at runtime.
+				switch (property)
+				{
+					case KIND: return named_type(context, sf, { -1, -1 }, "TypeKind");
+					case SIZE:
+					case LEN: return lookup.builtin(SZ);
+					case PARENT:
+					case INNER: return lookup.builtin(TYPEID);
+					case NAMES: return lookup.slice_of(lookup.string);
+					default: return null;
+				}
+			case TYPE_STRING:
+				t = aliased(context, t);
+			case TYPE_NAMED:
+				Node*? decl = decl_of(context, t, sf);
+				if (catch decl) return null;
+				switch (decl.kind)
+				{
+					case TYPEDEF_DECL:
+					case ALIAS_DECL:
+						t = aliased(context, t);
+					case INTERFACE_DECL:
+						if (property == ValueProperty.PTR) return lookup.pointer_to(lookup.builtin(VOID));
+						return property == ValueProperty.TYPE ? lookup.builtin(TYPEID) : null;
+					case ENUM_DECL:
+						EnumDecl* ed = decl.as(EnumDecl);
+						if (ed.is_constdef) return null;
+						if (property == ValueProperty.DESCRIPTION) return lookup.string;
+						if (property != ValueProperty.ORDINAL) return null;
+						return resolve_in_place(context, ed.backing_type.get() ?? null) ?: lookup.builtin(INT);
+					default:
+						return null;
+				}
 			default:
-				return "";
+				return null;
 		}
 	}
-	return "";
-}
-
-<*
- Definition of a type the analyzer treats as built in: String is, as string
- literals are typed String without the stdlib.
-*>
-fn String builtin_definition(String type) @local => type == "String" ? "char[]" : type;
-
-<*
- Type `type` stands for through its typedef or alias, with generic arguments
- bound. With `inline_only`, typedefs that are not inline are not followed.
- Empty when `type` is no such typedef or alias.
-*>
-fn String aliased_type(AnalyzerContext* context, SourceFile* sf, String type, bool inline_only = false)
-{
-	Node*? decl = find_type_node_in_context(context, sf, generic_base(type));
-	if (catch decl) return "";
-	switch (decl.kind)
-	{
-		case TYPEDEF_DECL:
-			if (inline_only && !decl.as(TypedefDecl).is_inline) return "";
-		case ALIAS_DECL:
-			break;
-		default:
-			return "";
-	}
-	return substitute(cursor::instance_name(inner_type(decl)), ast::@nullable(generic_params(context, decl)), generic_args(type)) ?? "";
+	return null;
 }
 
 <*
  Type of `type[i]`: the element of an array, slice, vector, pointer or
- string, or what the type's `@operator([])` returns. Empty when unknown.
+ string, or what the type's `@operator([])` returns. Null when unknown.
 *>
-fn String element_type(AnalyzerContext* context, SourceFile* sf, String type, Location loc = { -1, -1 })
+fn Type* element_type(AnalyzerContext* context, SourceFile* sf, Type* type, Location loc = { -1, -1 })
 {
-	String t = type.trim();
+	Type* t = value_type(type);
 	bool past_typedef;
-	for (int depth = 0; depth < MAX_ALIAS_DEPTH && t.len; depth++)
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH && t; depth++)
 	{
-		t = builtin_definition(t);
-		if (t.ends_with(">]")) return t[:t.rindex_of("[<") ?? 0].trim();
-		if (t.ends_with("]")) return t[:t.rindex_of_char('[') ?? 0].trim();
-		if (t.ends_with("*")) return t[:t.len - 1].trim();
+		switch (t.kind)
+		{
+			case TYPE_POINTER:
+			case TYPE_SLICE:
+			case TYPE_ARRAY:
+			case TYPE_VECTOR:
+				return t.inner;
+			default:
+				break;
+		}
 		if (!past_typedef)
 		{
-			if (Node* method = operator_method(context, sf, t, OV_ELEMENT_AT, loc: loc).method)
-			{
-				return instance_type(context, sf, t, method, return_type(method)) ?? "";
-			}
+			OperatorMatch op = operator_method(context, sf, t, OV_ELEMENT_AT, loc: loc);
+			if (op.method) return method_return_type(context, op.method, op.owner);
 		}
 		// Only built-in indexing reaches through a typedef; overloads do not.
-		if (try decl = find_type_node_in_context(context, sf, generic_base(t), loc) && decl.kind == TYPEDEF_DECL) past_typedef = true;
-		t = aliased_type(context, sf, t);
+		if (try decl = decl_of(context, t, sf, loc) && decl.kind == TYPEDEF_DECL) past_typedef = true;
+		t = aliased(context, t);
 	}
-	return "";
+	return null;
 }
 
 <*
@@ -2553,6 +2475,8 @@ struct OperatorMatch
 {
 	Node* method;
 	MatchLevel level;
+	<* The type declaring `method`: the operand's type, or what an alias of it names. *>
+	Type* owner;
 }
 
 <*
@@ -2561,18 +2485,16 @@ struct OperatorMatch
  when it is the right one. The best match for the operand type `other` is
  taken, as c3c does; without `other` the first. Aliases of `type` are followed.
 *>
-fn OperatorMatch operator_method(AnalyzerContext* context, SourceFile* sf, String type, OverloadKind kind, bool reverse = false, String other = "", Location loc = { -1, -1 })
+fn OperatorMatch operator_method(AnalyzerContext* context, SourceFile* sf, Type* type, OverloadKind kind, bool reverse = false, Type* other = null, Location loc = { -1, -1 })
 {
-	String t = type.trim_right("? \t");
-	for (int depth = 0; depth < MAX_ALIAS_DEPTH && t.len; depth++)
+	Type* t = value_type(type);
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH && t; depth++)
 	{
 		OperatorMatch found = declared_operator_method(context, sf, t, kind, reverse, other, loc);
 		if (found.method) return found;
 		// A typedef, even an inline one, is a type of its own without the overloads of what it wraps.
-		Node*? decl = find_type_node_in_context(context, sf, generic_base(t), loc);
-		if (catch decl) return {};
-		if (decl.kind != ALIAS_DECL) return {};
-		t = aliased_type(context, sf, t);
+		if (!is_alias(context, t)) return {};
+		t = aliased(context, t);
 	}
 	return {};
 }
@@ -2580,29 +2502,30 @@ fn OperatorMatch operator_method(AnalyzerContext* context, SourceFile* sf, Strin
 <*
  Overload of `kind` declared on `type` itself; see `operator_method`.
  @param [&in] context
+ @param [&in] t
 *>
-fn OperatorMatch declared_operator_method(AnalyzerContext* context, SourceFile* sf, String t, OverloadKind kind, bool reverse, String other, Location loc) @local
+fn OperatorMatch declared_operator_method(AnalyzerContext* context, SourceFile* sf, Type* t, OverloadKind kind, bool reverse, Type* other, Location loc) @local
 {
 	OperatorMatch found;
-	if (!t.len || t.ends_with("*") || t.ends_with("]")) return found;
-	String base = generic_base(t);
-	foreach (op : ranked(context, sf, loc, context.registry.methods_by_type.get(method_key(base)) ?? (DeclInfo*)null))
+	if (t.kind != TYPE_NAMED) return found;
+	GenericBinding binding = binding_of(context, t);
+	foreach (op : ranked(context, sf, loc, context.registry.methods_by_type.get(method_key(t)) ?? (DeclInfo*)null))
 	{
 		if (found.level == EXACT) break;
 		Node* method = op.node;
 		if (!overloads(method, kind, reverse)) continue;
-		if (!(is_matching_associated_type(receiver_type_expr(method), base) ?? false)) continue;
+		if (!receiver_matches(context, method, t)) continue;
 		if (sf && !is_symbol_accessible_at(context, sf, loc, method, op.mod)) continue;
 		NodeArray params = method.kind == FN_DECL ? method.as(FnDecl).params : method.as(MacroDecl).params;
 		Node*? operand = params.len > 1 && params[1] && params[1].kind == VAR_DECL ? params[1].as(VarDecl).type.get() : NOT_FOUND~;
 		MatchLevel level = EXACT;
-		if (other.len)
+		if (other)
 		{
 			level = CONVERSION;
 			if (params.len > 1 && !@ok(operand)) level = WILDCARD;
-			if ((cursor::instance_name(operand) ?? "") == other) level = EXACT;
+			if (try operand && same_type(context, substitute(context, resolve_in_place(context, operand), binding), other)) level = EXACT;
 		}
-		if (level > found.level) found = { method, level };
+		if (level > found.level) found = { method, level, t };
 	}
 	return found;
 }
@@ -2636,36 +2559,36 @@ fn bool overloads(Node* method, OverloadKind kind, bool reverse) @local
  flattened.
  @param [&in] context
 *>
-fn String arithmetic_type(AnalyzerContext* context, SourceFile* sf, OperatorKind op, Node* left_expr, Node* right_expr, Location loc) @local
+fn Type* arithmetic_type(AnalyzerContext* context, SourceFile* sf, OperatorKind op, Node* left_expr, Node* right_expr, Location loc) @local
 {
-	String left = type_of(context, sf, left_expr, loc);
-	String right = type_of(context, sf, right_expr, loc);
+	Type* left = type_of(context, sf, left_expr, loc);
+	Type* right = type_of(context, sf, right_expr, loc);
 	OverloadCall call = binary_overload(context, sf, op.overload, left, right, loc);
-	if (call.method) return instance_type(context, sf, call.receiver, call.method, return_type(call.method)) ?? "";
+	if (call.method) return method_return_type(context, call.method, call.receiver);
 
 	if (op == OP_SHL || op == OP_SHR) return promoted(context, left);
-	if (left.ends_with("*"))
+	if (left && left.kind == TYPE_POINTER)
 	{
-		return op == OP_SUB && right.ends_with("*") ? "sz" : left;
+		return op == OP_SUB && right && right.kind == TYPE_POINTER ? context.lookup.builtin(SZ) : left;
 	}
-	if (right.ends_with("*") && op == OP_ADD) return right;
-	for (int depth = 0; depth < MAX_ALIAS_DEPTH && left.len && right.len; depth++)
+	if (right && right.kind == TYPE_POINTER && op == OP_ADD) return right;
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH && left && right; depth++)
 	{
 		if (left == right) return promoted(context, left);
-		if (left.ends_with(">]")) return left;
-		if (right.ends_with(">]")) return right;
-		Type*? a = numeric(context, left);
-		Type*? b = numeric(context, right);
-		if (try w = wider(a, b)) return promoted(context, w.name);
+		if (left.kind == TYPE_VECTOR) return left;
+		if (right.kind == TYPE_VECTOR) return right;
+		Type*? a = numeric(left);
+		Type*? b = numeric(right);
+		if (try w = wider(a, b)) return promoted(context, w);
 		if (@ok(b) && right_expr && right_expr.kind == LITERAL_EXPR) return left;
 		if (@ok(a) && left_expr && left_expr.kind == LITERAL_EXPR) return right;
-		String flat_left = @ok(a) ? left : aliased_type(context, sf, left, true);
-		String flat_right = @ok(b) ? right : aliased_type(context, sf, right, true);
-		if (flat_left == left && flat_right == right) return "";
+		Type* flat_left = @ok(a) ? left : aliased(context, left, true);
+		Type* flat_right = @ok(b) ? right : aliased(context, right, true);
+		if (flat_left == left && flat_right == right) return null;
 		left = flat_left;
 		right = flat_right;
 	}
-	return "";
+	return null;
 }
 
 <*
@@ -2674,7 +2597,7 @@ fn String arithmetic_type(AnalyzerContext* context, SourceFile* sf, OperatorKind
 struct OverloadCall
 {
 	Node* method;
-	String receiver;
+	Type* receiver;
 }
 
 <*
@@ -2682,12 +2605,12 @@ struct OverloadCall
  matches the other operand better, as c3c resolves them. c3c rejects a tie;
  the left one is taken then.
 *>
-fn OverloadCall binary_overload(AnalyzerContext* context, SourceFile* sf, OverloadKind kind, String left, String right, Location loc) @local
+fn OverloadCall binary_overload(AnalyzerContext* context, SourceFile* sf, OverloadKind kind, Type* left, Type* right, Location loc) @local
 {
-	OperatorMatch on_left = operator_method(context, sf, left, kind, false, right, loc);
-	OperatorMatch on_right = on_left.level == EXACT ? {} : operator_method(context, sf, right, kind, true, left, loc);
-	if (on_left.method && on_left.level >= on_right.level) return { on_left.method, left };
-	return on_right.method ? { on_right.method, right } : {};
+	OperatorMatch on_left = left ? operator_method(context, sf, left, kind, false, right, loc) : {};
+	OperatorMatch on_right = on_left.level == EXACT || !right ? {} : operator_method(context, sf, right, kind, true, left, loc);
+	if (on_left.method && on_left.level >= on_right.level) return { on_left.method, on_left.owner };
+	return on_right.method ? { on_right.method, on_right.owner } : {};
 }
 
 <*
@@ -2713,13 +2636,14 @@ fn void operator_overloads_at(AnalyzerContext* context, SourceFile* sf, Location
 			case BINARY_EXPR:
 				BinaryExpr* be = node.as(BinaryExpr);
 				if (at.before(be.left.range.end) || !at.before(be.right.range.start)) continue;
-				String left = type_of(context, sf, be.left, loc);
-				String right = type_of(context, sf, be.right, loc);
-				if (be.op.assign_overload != UNKNOWN)
+				Type* left = type_of(context, sf, be.left, loc);
+				Type* right = type_of(context, sf, be.right, loc);
+				if (be.op.assign_overload != UNKNOWN && left)
 				{
-					if (Node* method = operator_method(context, sf, left, be.op.assign_overload, false, right, loc).method)
+					OperatorMatch assign = operator_method(context, sf, left, be.op.assign_overload, false, right, loc);
+					if (assign.method)
 					{
-						out.push({ method, left });
+						out.push({ assign.method, assign.owner });
 						return;
 					}
 				}
@@ -2737,8 +2661,8 @@ fn void operator_overloads_at(AnalyzerContext* context, SourceFile* sf, Location
 					case UNARYOP_BITNEG: kind = OV_NEGATE;
 					default: return;
 				}
-				String operand = type_of(context, sf, ue.expr, loc);
-				if (Node* method = operator_method(context, sf, operand, kind, loc: loc).method) out.push({ method, operand });
+				OperatorMatch unary = operator_method(context, sf, type_of(context, sf, ue.expr, loc), kind, loc: loc);
+				if (unary.method) out.push({ unary.method, unary.owner });
 				return;
 			case DESIGNATOR_EXPR:
 				DesignatorExpr* d = node.as(DesignatorExpr);
@@ -2751,14 +2675,14 @@ fn void operator_overloads_at(AnalyzerContext* context, SourceFile* sf, Location
 				OverloadKind kind = OV_ELEMENT_AT;
 				if (parent && parent.kind == BINARY_EXPR && parent.as(BinaryExpr).op == OP_ASSIGN && parent.as(BinaryExpr).left == node) kind = OV_ELEMENT_SET;
 				if (parent && parent.kind == UNARY_EXPR && parent.as(UnaryExpr).operator == UNARYOP_ADDR) kind = OV_ELEMENT_REF;
-				String container = type_of(context, sf, path, loc);
-				if (Node* method = operator_method(context, sf, container, kind, loc: loc).method) out.push({ method, container });
+				OperatorMatch element = operator_method(context, sf, type_of(context, sf, path, loc), kind, loc: loc);
+				if (element.method) out.push({ element.method, element.owner });
 				return;
 			case LENGTHOF_EXPR:
 				Node* inner = node.as(LengthofExpr).inner_expr;
 				if (!inner || !at.before(inner.range.start)) continue;
-				String measured = type_of(context, sf, inner, loc);
-				if (Node* method = operator_method(context, sf, measured, OV_LEN, loc: loc).method) out.push({ method, measured });
+				OperatorMatch length = operator_method(context, sf, type_of(context, sf, inner, loc), OV_LEN, loc: loc);
+				if (length.method) out.push({ length.method, length.owner });
 				return;
 			default:
 				continue;
@@ -2767,11 +2691,11 @@ fn void operator_overloads_at(AnalyzerContext* context, SourceFile* sf, Location
 }
 
 <*
- Built-in numeric type named `name`, or null.
+ `t` when it is a built-in numeric type.
 *>
-fn Type*? numeric(AnalyzerContext* context, String name) @local
+fn Type*? numeric(Type* t) @local
 {
-	Type* t = lookup::get_type_by_name(&context.lookup, name)!;
+	if (!t) return NOT_FOUND~;
 	switch (t.kind)
 	{
 		case TYPE_I8: case TYPE_I16: case TYPE_I32: case TYPE_I64: case TYPE_I128:
@@ -2779,13 +2703,12 @@ fn Type*? numeric(AnalyzerContext* context, String name) @local
 		case TYPE_F16: case TYPE_BF16: case TYPE_F32: case TYPE_F64:
 		case TYPE_SZ: case TYPE_USZ: case TYPE_IPTR: case TYPE_UPTR:
 			return t;
-		case TYPE_VOID: case TYPE_BOOL: case TYPE_STRUCT: case TYPE_UNION: case TYPE_BITSTRUCT: case TYPE_ENUM:
+		default:
 			return NOT_FOUND~;
 	}
 }
 
 fn uint bits(Type* t) @local => BitSizes::from_ordinal(t.data.builtin.bitsize).bits;
-
 
 fn bool is_signed(Type* t) @local => (t.kind >= TYPE_I8 && t.kind <= TYPE_I128) || t.kind == TYPE_SZ || t.kind == TYPE_IPTR;
 
@@ -2811,12 +2734,12 @@ fn Type* wider(Type* a, Type* b) @local
  `type` after arithmetic promotion: integers narrower than int become int,
  16-bit floats become float.
 *>
-fn String promoted(AnalyzerContext* context, String type) @local
+fn Type* promoted(AnalyzerContext* context, Type* type) @local
 {
-	Type*? t = numeric(context, type);
+	Type*? t = numeric(type);
 	if (catch t) return type;
-	if (t.is_float()) return bits(t) < 32 ? "float" : type;
-	return bits(t) < 32 ? "int" : type;
+	if (bits(t) >= 32) return type;
+	return context.lookup.builtin(t.is_float() ? FLOAT : INT);
 }
 
 <*
@@ -2824,8 +2747,9 @@ fn String promoted(AnalyzerContext* context, String type) @local
  operators are bool, assignments have the left type, `??` and `?:` the left
  type without its optional.
 *>
-fn String binary_type(AnalyzerContext* context, SourceFile* sf, BinaryExpr* be, Location loc) @local
+fn Type* binary_type(AnalyzerContext* context, SourceFile* sf, BinaryExpr* be, Location loc) @local
 {
+	Lookup* lookup = &context.lookup;
 	switch (be.op)
 	{
 		case OP_GT:
@@ -2838,16 +2762,16 @@ fn String binary_type(AnalyzerContext* context, SourceFile* sf, BinaryExpr* be, 
 		case OP_OR:
 		case OP_CT_AND:
 		case OP_CT_OR:
-			return "bool";
+			return lookup.builtin(BOOL);
 		case OP_VEC_GT:
 		case OP_VEC_GE:
 		case OP_VEC_LT:
 		case OP_VEC_LE:
 		case OP_VEC_NE:
 		case OP_VEC_EQ:
-			String vec = type_of(context, sf, be.left, loc);
-			if (try i = vec.rindex_of("[<")) return string::tformat("bool%s", vec[i..]);
-			return "bool";
+			Type* vec = flatten(context, type_of(context, sf, be.left, loc));
+			if (vec && vec.kind == TYPE_VECTOR) return lookup.vector_of(lookup.builtin(BOOL), vec.len);
+			return lookup.builtin(BOOL);
 		case OP_ASSIGN:
 		case OP_ADD_ASSIGN:
 		case OP_BIT_AND_ASSIGN:
@@ -2877,7 +2801,7 @@ fn String binary_type(AnalyzerContext* context, SourceFile* sf, BinaryExpr* be, 
 		case OP_BIT_AND:
 			return arithmetic_type(context, sf, be.op, be.left, be.right, loc);
 		case OP_ERROR:
-			return "";
+			return null;
 	}
 }
 
@@ -2887,23 +2811,24 @@ fn String binary_type(AnalyzerContext* context, SourceFile* sf, BinaryExpr* be, 
  @param [&in] context
  @param [&in] ue
 *>
-fn String unary_type(AnalyzerContext* context, SourceFile* sf, UnaryExpr* ue, Location loc) @local
+fn Type* unary_type(AnalyzerContext* context, SourceFile* sf, UnaryExpr* ue, Location loc) @local
 {
-	String t = type_of(context, sf, ue.expr, loc);
-	if (!t.len) return "";
+	Type* t = type_of(context, sf, ue.expr, loc);
+	if (!t) return null;
 	switch (ue.operator)
 	{
 		case UNARYOP_DEREF:
-			return t.ends_with("*") ? t[:t.len - 1] : "";
+			return t.kind == TYPE_POINTER ? t.inner : null;
 		case UNARYOP_ADDR:
 		case UNARYOP_TADDR:
-			return string::tformat("%s*", t);
+			return context.lookup.pointer_to(t);
 		case UNARYOP_NOT:
-			return "bool";
+			return context.lookup.builtin(BOOL);
 		case UNARYOP_NEG:
 		case UNARYOP_BITNEG:
 			OverloadKind kind = ue.operator == UNARYOP_NEG ? OV_UNARY_MINUS : OV_NEGATE;
-			if (Node* method = operator_method(context, sf, t, kind, loc: loc).method) return instance_type(context, sf, t, method, return_type(method)) ?? "";
+			OperatorMatch op = operator_method(context, sf, t, kind, loc: loc);
+			if (op.method) return method_return_type(context, op.method, op.owner);
 			return promoted(context, t);
 		case UNARYOP_PLUS:
 			return promoted(context, t);
@@ -2911,7 +2836,7 @@ fn String unary_type(AnalyzerContext* context, SourceFile* sf, UnaryExpr* ue, Lo
 		case UNARYOP_DEC:
 			return t;
 		case UNARYOP_ERROR:
-			return "";
+			return null;
 	}
 }
 
@@ -2919,26 +2844,38 @@ fn String unary_type(AnalyzerContext* context, SourceFile* sf, UnaryExpr* ue, Lo
  Generic arguments `receiver` gives the type declaring `member`.
  Typedefs, aliases and inline members are followed from `receiver` to that type.
 *>
-fn GenericBinding member_binding(AnalyzerContext* context, SourceFile* sf, String receiver, Node* member)
+fn GenericBinding member_binding(AnalyzerContext* context, SourceFile* sf, Type* receiver, Node* member)
 {
-	String current = receiver;
-	for (int depth = 0; depth < MAX_ALIAS_DEPTH && current.len; depth++)
+	Type* current = receiver_value(receiver);
+	bool is_method = @ok(receiver_type_expr(member));
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH && current; depth++)
 	{
-		String base = generic_base(current);
-		Node*? decl = find_type_node_in_context(context, sf, base) ?? find_type_node_in_context(context, null, base);
+		// An alias is the type it names, with that type's arguments.
+		current = canonical(context, current);
+		Node*? decl = decl_of(context, current, sf);
 		if (catch decl) break;
-		NullableGenerics params = ast::@nullable(generic_params(context, decl));
-		String[] args = generic_args(current);
-		Node*? member_receiver = receiver_type_expr(member);
-		bool declared = @ok(member_receiver)
-			? (cursor::raw_type_identifier(member_receiver) ?? "") == base
+		bool declared = is_method
+			? receiver_matches(context, member, current, true)
 			: decl.range.contains_range(member.range) && ((source_file::file_of(context, decl) == source_file::file_of(context, member)) ?? false);
-		if (declared) return { params, args };
-		Node*? inner = inner_type(decl);
-		if (catch inner) break;
-		current = substitute(cursor::instance_name(inner), params, args);
+		if (declared) return binding_of(context, current);
+		current = embedded_type(context, current, decl);
 	}
 	return {};
+}
+
+<*
+ Type whose members `t`, declared by `decl`, exposes as its own: what a typedef or alias stands for, or
+ the type of a struct's inline member. Null when there is none.
+ @param [&in] decl
+*>
+fn Type* embedded_type(AnalyzerContext* context, Type* t, Node* decl) @local
+{
+	if (decl.kind != STRUCT_DECL) return aliased(context, t);
+	foreach (f : decl.as(StructDecl).fields)
+	{
+		if (f && f.kind == VAR_DECL && f.as(VarDecl).var_flags.is_inline) return substitute(context, resolve_in_place(context, f.as(VarDecl).type.get() ?? null), binding_of(context, t));
+	}
+	return null;
 }
 
 <*
@@ -2954,41 +2891,8 @@ fn GenericBinding member_binding_at(AnalyzerContext* context, SourceFile* sf, Lo
 	if (n < 2 || stack[n - 2].kind != ACCESS_EXPR) return {};
 	AccessExpr* access = stack[n - 2].as(AccessExpr);
 	if (!access.member.is(node) || access.left.kind == TYPE_EXPR) return {};
-	String receiver = type_of(context, sf, access.left, loc);
-	return receiver.len ? member_binding(context, sf, receiver, member) : {};
-}
-
-<*
- `type_expr`, declared by `member` of the type `receiver`, with the generic
- parameters of the type declaring `member` bound to the receiver's arguments.
-*>
-fn String instance_type(AnalyzerContext* context, SourceFile* sf, String receiver, Node* member, Node* type_expr) @local
-{
-	return bound_type(context, sf, cursor::instance_name(type_expr), member_binding(context, sf, receiver, member));
-}
-
-<*
- Type whose members `decl` exposes as its own: an inline member's, a typedef's
- or an alias's. Null when there is none.
-*>
-fn Node*? inner_type(Node* decl) @local
-{
-	switch (decl.kind)
-	{
-		case TYPEDEF_DECL:
-			return decl.as(TypedefDecl).base_type.get();
-		case ALIAS_DECL:
-			Node* target = decl.as(AliasDecl).target.get()!;
-			return target.kind == TYPE_EXPR ? target : NOT_FOUND~;
-		case STRUCT_DECL:
-			foreach (f : decl.as(StructDecl).fields)
-			{
-				if (f && f.kind == VAR_DECL && f.as(VarDecl).var_flags.is_inline) return f.as(VarDecl).type.get();
-			}
-			return NOT_FOUND~;
-		default:
-			return NOT_FOUND~;
-	}
+	Type* receiver = type_of(context, sf, access.left, loc);
+	return receiver ? member_binding(context, sf, receiver, member) : {};
 }
 
 <*
@@ -3004,130 +2908,9 @@ fn GenericDecl*? generic_params(AnalyzerContext* context, Node* decl) @private
 }
 
 <*
- `type` without pointer/optional markers and generic arguments: `List{int}*` is `List`.
+ Name the methods of `type` are indexed under, the name it is built on: `List` for `List{int}[]*`.
 *>
-fn String bare_type_name(String type)
-{
-	String clean = type.trim_right("*&? \t");
-	if (try idx = clean.index_of_char('{')) clean = clean[:idx].trim();
-	return clean.trim_right("*&? \t");
-}
-
-<*
- `type` without its generic arguments: `Queue{Timer}` is `Queue`.
-*>
-fn String generic_base(String type) => type[:type.index_of_char('{') ?? type.len].trim();
-
-<*
- Name the methods of `type` are indexed under: `std::List{int}[]*` is `List`.
-*>
-fn String method_key(String type)
-{
-	String t = type[:type.index_of_char('{') ?? type.len];
-	t = t[:t.index_of_char('[') ?? t.len].trim_right("*&? \t");
-	return t[(t.rindex_of("::") ?? -2) + 2..].trim();
-}
-
-<*
- Generic arguments of `type`: `Timer` and `false` of `Queue{Timer, false}`.
-*>
-fn String[] generic_args(String type) @private
-{
-	List{String} args;
-	args.tinit();
-	sz start = type.index_of_char('{') ?? type.len;
-	int depth = 0;
-	for (sz i = start; i < type.len; i++)
-	{
-		switch (type[i])
-		{
-			case '{':
-			case '(':
-			case '[':
-				if (depth++ == 0) start = i + 1;
-			case '}':
-			case ')':
-			case ']':
-				if (--depth > 0) break;
-				args.push(type[start:i - start].trim());
-				return args.array_view();
-			case ',':
-				if (depth > 1) break;
-				args.push(type[start:i - start].trim());
-				start = i + 1;
-			default:
-				break;
-		}
-	}
-	return args.array_view();
-}
-
-<*
- `type` with the generic parameters of `binding` bound to its arguments.
- A type declared under the same parameters and named without arguments, as `Box` inside `module box <Type>`,
- is that instance: `Box{args}`.
-*>
-fn String bound_type(AnalyzerContext* context, SourceFile* sf, String type, GenericBinding binding)
-{
-	String[] args = binding.args;
-	String bound = substitute(type, binding.params, args);
-	GenericDecl*? params = binding.params.get();
-	if (catch params) return bound;
-	if (!args.len || type.contains("{")) return bound;
-	sz end = 0;
-	while (end < type.len && (lexer::is_ident(type[end]) || type[end] == ':')) end++;
-	String name = type[:end];
-	Node*? decl = find_type_node_in_context(context, sf, name) ?? find_type_node_in_context(context, null, name);
-	if (catch decl) return bound;
-	if (try own = generic_params(context, decl) && own == params) return string::tformat("%s{%s}%s", name, string::join(tmem, args, ", "), type[end..]);
-	return bound;
-}
-
-<*
- `type` with each identifier naming one of `params` replaced by its argument in `args`.
-*>
-fn String substitute(String type, NullableGenerics generics, String[] args)
-{
-	GenericDecl*? params = generics.get();
-	if (catch params) return type;
-	if (!args.len) return type;
-	DString out;
-	out.tinit();
-	sz i = 0;
-	while (i < type.len)
-	{
-		char quote = type[i];
-		if (quote == '"' || quote == '\'' || quote == '`')
-		{
-			// Literals, as default values in a signature, are copied as written.
-			sz end = i + 1;
-			while (end < type.len && type[end] != quote) end += quote != '`' && type[end] == '\\' ? 2 : 1;
-			end = min(end + 1, type.len);
-			out.append(type[i:end - i]);
-			i = end;
-			continue;
-		}
-		sz start = i;
-		while (i < type.len && lexer::is_ident(type[i])) i++;
-		if (i == start)
-		{
-			out.append(type[i++]);
-			continue;
-		}
-		String word = type[start:i - start];
-		foreach (j, param : params.params)
-		{
-			if (j >= args.len) break;
-			if (param && param.kind != ERROR && generic_param_name(param) == word)
-			{
-				word = args[j];
-				break;
-			}
-		}
-		out.append(word);
-	}
-	return out.str_view();
-}
+fn String method_key(Type* type) => type ? type.root().generic_base().name : "";
 
 <*
  Value `name` of the enum typing the argument of an `ed` value at `loc`,
@@ -3145,8 +2928,7 @@ fn Node*? find_enum_argument_value(AnalyzerContext* context, SourceFile* sf, Enu
 		{
 			if (!arg || !arg.range.contains(loc)) continue;
 			if (i >= ed.assoc_params.len) return NOT_FOUND~;
-			String type_name = cursor::raw_type_identifier(ed.assoc_params[i].as(VarDecl).type.get()) ?? "";
-			Node* type_node = find_type_node_in_context(context, sf, type_name, loc)!;
+			Node* type_node = decl_of(context, canonical(context, resolve_in_place(context, ed.assoc_params[i].as(VarDecl).type.get() ?? null)), sf, loc)!;
 			if (type_node.kind != ENUM_DECL) return NOT_FOUND~;
 			foreach (value : type_node.as(EnumDecl).variants)
 			{
@@ -3235,7 +3017,7 @@ fn Node*? TypeNameScope.receiver_decl(&self, Node* stmt)
 	return find_type_node_in_context(self.context, self.sf, name.text, name.range.start);
 }
 
-fn Node*? find_generic_param(GenericDecl* gd, String name) @local
+fn Node*? find_generic_param(GenericDecl* gd, String name)
 {
 	foreach (param : gd.params)
 	{
@@ -3367,7 +3149,6 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 	{
 		symbol_name = cursor::spelling(target_node, tmem);
 	}
-	symbol_name = symbol_name.trim_right("*&? \t");
 	if (symbol_name.len == 0) return NOT_FOUND~;
 
 	if (target_node.kind == TYPE_EXPR && constants::is_primitive(symbol_name)) return target_node;
@@ -3400,16 +3181,10 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 	if (access)
 	{
 		AccessExpr* acc = access;
-		String receiver_type = type_of(context, sf, acc.left, loc);
-
-		if (receiver_type.len > 0)
-		{
-			if (try mnode = find_method_in_type(context, receiver_type, symbol_name, sf, loc, overloads)) return mnode;
-
-			if (try field = find_member_in_type(context, receiver_type, symbol_name, sf, loc)) return field;
-		}
-
-		return NOT_FOUND~;
+		Type* receiver_type = type_of(context, sf, acc.left, loc);
+		if (!receiver_type) return NOT_FOUND~;
+		if (try method = find_method(context, receiver_type, symbol_name, sf, loc, overloads)) return method.node;
+		return find_member(context, receiver_type, symbol_name, sf, loc).node;
 	}
 
 	List{Node*} chain;
@@ -3425,7 +3200,7 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 				AccessExpr* acc = call.callee.as(AccessExpr);
 				if (acc.access_kind == STATIC && acc.member.spelling() == TypeProperty.LOOKUP_FIELD.name)
 				{
-					return enum_member(context, sf, cursor::spelling(acc.left, tmem), symbol_name, loc, true);
+					return enum_member(context, sf, resolve(context, sf, acc.left), symbol_name, loc, true);
 				}
 			}
 		}
@@ -3517,39 +3292,6 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 	}
 
 	return NOT_FOUND~;
-}
-
-<*
- @param [&in] context
-*>
-fn Node*? resolve_callee_by_name(AnalyzerContext* context, SourceFile* sf, String callee_name, Location loc = { -1, -1 })
-{
-	if (callee_name.len == 0) return NOT_FOUND~;
-
-	String caller_mod = caller_module(sf, loc);
-
-	if (try idx = callee_name.rindex_of("::"))
-	{
-		String mod_name = callee_name[:idx];
-		String fn_name = callee_name[idx + 2..];
-
-		return find_callable_in_module(context, resolve_module_for_prefix(context, sf, loc, mod_name, fn_name), fn_name, sf, loc);
-	}
-
-	if (try dot_idx = callee_name.rindex_of_char('.'))
-	{
-		String recv_name = callee_name[:dot_idx].trim();
-		String method_name = callee_name[dot_idx + 1..].trim();
-
-		while (recv_name.starts_with("(") && recv_name.ends_with(")") && recv_name.len >= 2)
-		{
-			recv_name = recv_name[1 : ^2].trim();
-		}
-
-		return find_method_in_type(context, recv_name, method_name, sf, loc);
-	}
-
-	return find_callable_in_scope(context, sf, callee_name, caller_mod, loc);
 }
 
 fn String file_stem_from_path(String p)

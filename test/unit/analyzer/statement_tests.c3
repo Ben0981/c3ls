@@ -921,3 +921,60 @@ fn void ct_switch_empty_default_comment()
 	CtSwitchStmt* sw = body.statements[0].as(CtSwitchStmt);
 	test::eq(sw.cases.len, 2);
 }
+
+fn void declaration_after_unclosed_bracket_stays_a_statement()
+{
+	// Code being typed: a list or call left open before the next line's declaration.
+	foreach (open : (String[]){ "Point q = { .", "Point q = { .x = 1, ", "f(1, ", "Point q = { 1, " })
+	{
+		String source_code = string::tformat("module hello;\nstruct Point { int x; int y; }\nfn void f(int a, int b) {}\nfn void foo()\n{\n\t%s\n\tint z = 1;\n}\n", open);
+		AnalyzerContext* context = context::create(tmem);
+		context::process(context, source_code, "test");
+		FnDecl* fn_decl = context.registry.functions.get("hello::foo")!!.node.as(FnDecl);
+		NodeArray statements = fn_decl.body.get()!!.as(CompoundStmt).statements;
+		Node* last = statements[^1];
+		assert(last.kind == VAR_DECL && last.as(VarDecl).name.is("z"), "%s: last statement %s", open, last.kind);
+		test::eq(last.as(VarDecl).init_expr.get()!!.kind, NodeKind.LITERAL_EXPR);
+	}
+}
+
+fn void declaration_after_unfinished_type_slot_stays_whole()
+{
+	// Code being typed: a return type, parameter, alias target or constant left open before the next declaration.
+	foreach (open : (String[]){ "fn ", "fn void f(int a, ", "alias Ab = ", "alias ab = ", "alias A = ", "const " })
+	{
+		String source_code = string::tformat("module hello;\n%s\nfn void g() {}\n", open);
+		AnalyzerContext* context = context::create(tmem);
+		context::process(context, source_code, "test");
+		DeclInfo*? g = context.registry.functions.get("hello::g");
+		assert(@ok(g), "%s: `g` was swallowed", open);
+		assert(@ok(g.node.as(FnDecl).body.get()), "%s: `g` lost its body", open);
+	}
+}
+
+fn void lone_at_is_an_attribute_being_typed()
+{
+	// While typing, `@` before its name already belongs to what it follows.
+	String source_code = "module hello;\nfn void foo() @\n{\n\tint x @;\n}\n";
+	AnalyzerContext* context = context::create(tmem);
+	context::process(context, source_code, "test");
+	FnDecl* fn_decl = context.registry.functions.get("hello::foo")!!.node.as(FnDecl);
+	test::eq(fn_decl.attributes.len, 1);
+	assert(!@ok(fn_decl.attributes[0].as(AttributeDecl).name.get()));
+	VarDecl* x = fn_decl.body.get()!!.as(CompoundStmt).statements[0].as(VarDecl);
+	test::eq(x.attributes.len, 1);
+}
+
+fn void lone_at_belongs_to_parameters_values_calls_and_lambdas()
+{
+	String source_code = "module hello;\nenum Ex\n{\n\tA @,\n\tB\n}\nfn void g(int a @) {}\nfn void foo()\n{\n\tg(1) @;\n\tvar l = fn void() @ {};\n}\n";
+	AnalyzerContext* context = context::create(tmem);
+	context::process(context, source_code, "test");
+	FnDecl* g = context.registry.functions.get("hello::g")!!.node.as(FnDecl);
+	test::eq(g.params[0].as(VarDecl).attributes.len, 1);
+	EnumDecl* ex = context.registry.types.get("hello::Ex")!!.node.as(EnumDecl);
+	test::eq(ex.variants[0].as(VarDecl).attributes.len, 1);
+	NodeArray statements = context.registry.functions.get("hello::foo")!!.node.as(FnDecl).body.get()!!.as(CompoundStmt).statements;
+	test::eq(statements[0].as(ExprStmt).expr_stmt.as(CallExpr).attributes.len, 1);
+	test::eq(statements[1].as(VarDecl).init_expr.get()!!.as(LambdaExpr).attributes.len, 1);
+}

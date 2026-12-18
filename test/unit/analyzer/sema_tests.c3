@@ -327,5 +327,5 @@ macro String @type_at(AnalyzerContext* context, SourceFile* sf, String expr)
 	sz start = sf.content.index_of(expr)!!;
 	Range range = { core::location_at(sf.content, start), core::location_at(sf.content, start + expr.len) };
 	Node* parsed = parser::parse_expression(context, sf, range);
-	return parsed ? query::type_of(context, sf, parsed, range.start) : "";
+	return parsed ? query::type_name(query::type_of(context, sf, parsed, range.start)) : "";
 }

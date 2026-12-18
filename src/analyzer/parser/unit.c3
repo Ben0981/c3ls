@@ -285,11 +285,8 @@ fn NodeArray parse_arg_list(ContextScope scope) => @pool()
 
 		args.push(expr);
 
-		if (ctx.pos == pos_before)
-		{
-			diagnostics::error(ctx.context, ctx.current.range(), "Unexpected '%s' in the argument list.", ctx.current.value());
-			advance(ctx);
-		}
+		// What no argument starts, as a closing bracket or the next statement, ends the list.
+		if (ctx.pos == pos_before) break;
 
 		if (!consume(ctx, COMMA)) break;
 		if (ctx.is(RPAREN)) break;

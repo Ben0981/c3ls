@@ -16,7 +16,7 @@ fn String signature(AnalyzerContext* ctx, Node* node, String name, bool single_l
 			return string::tformat("type %s", name);
 		case TRY_EXPR:
 			String vtype = type_text(ctx, node.as(TryExpr).type);
-			if (try sf = source_file::file_of(ctx, node) && !vtype.len) vtype = (LocalBinding){ .node = node }.type(ctx, sf);
+			if (try sf = source_file::file_of(ctx, node) && !vtype.len) vtype = query::type_name((LocalBinding){ .node = node }.type(ctx, sf));
 			return string::tformat("try %s %s", vtype ?: "var", name);
 		case CATCH_EXPR:
 			return string::tformat("catch %s %s", type_text(ctx, node.as(CatchExpr).type) ?: "fault", name);
@@ -45,8 +45,7 @@ fn String signature(AnalyzerContext* ctx, Node* node, String name, bool single_l
 				ForeachStmt* fst = n >= 2 && stack[n - 2].kind == FOREACH_STMT ? stack[n - 2].as(ForeachStmt) : null;
 				if (fst && (fst.variable == node || fst.index.is(node)))
 				{
-					String type = query::foreach_binding_type(ctx, sf, fst, node);
-					if (type.len) return string::tformat("%s %s", type, vd.name.get().text ?? name);
+					if (Type* type = query::foreach_binding_type(ctx, sf, fst, node)) return string::tformat("%s %s", type, vd.name.get().text ?? name);
 				}
 			}
 			if (try owner = owner_enum_name(ctx, node)) return string::tformat("%s.%s", owner.text, text(ctx, node, single_line) ?: name);
@@ -64,7 +63,7 @@ fn String signature(AnalyzerContext* ctx, Node* node, String name, bool single_l
 *>
 fn String header(AnalyzerContext* ctx, Node* node, String name, GenericBinding binding = {})
 {
-	String sig = query::substitute(signature(ctx, node, name), binding.params, binding.args);
+	String sig = query::bind_text(ctx, signature(ctx, node, name), binding);
 	if (@ok(query::label_of(node))) return string::tformat("```c3\n%s\n```\nline %d", sig, node.range.start.line + 1);
 	// A function pointer's parameters are only in its alias.
 	if (try alias_decl = fn_alias_of(ctx, node)) sig = string::tformat("%s\n```\n```c3\n%s", sig, text(ctx, alias_decl, true));

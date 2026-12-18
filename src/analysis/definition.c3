@@ -124,7 +124,7 @@ fn LspLocation[]? goto_type_definition(LspProject* project, Uri uri, LspPosition
 	Location loc = analysis::to_location(pos);
 	Node* node = query::node_at(sf, loc)!;
 
-	String type;
+	Type* type;
 	if (@ok(cursor::decl_name(node)))
 	{
 		type = query::type_of_symbol(context, sf, node, loc);
@@ -143,9 +143,8 @@ fn LspLocation[]? goto_type_definition(LspProject* project, Uri uri, LspPosition
 		if (n >= 1 && stack[n - 1].kind == CALL_EXPR && stack[n - 1].as(CallExpr).callee == expr) expr = stack[n - 1];
 		type = query::type_of(context, sf, expr, loc);
 	}
-	String name = query::bare_type_name(type);
-	name = query::bare_type_name(name[:name.index_of_char('[') ?? name.len]);
-	Node* decl = query::find_type_node_in_context(context, sf, name, loc)!;
+	if (!type) return NOT_FOUND~;
+	Node* decl = query::decl_of(context, type.root(), sf, loc)!;
 
 	LspLocation location;
 	if (!node_to_location(project, uri, decl, &location)) return {};

@@ -162,24 +162,11 @@ fn Node* parse_expr(ContextScope scope, Precedence min_bp = LOWEST)
 		}
 
 		left = parse_infix(scope, left, (Precedence)rbp);
+		// An access missing its member, as `x.`, ends the expression.
+		if (left.kind == ACCESS_EXPR && (left.as(AccessExpr).member.get().kind ?? NodeKind.ERROR) == ERROR) break;
 	}
 
 	return left;
-}
-
-<*
- Expression where only a value fits. A declaration or statement there, as in
- `int a = ⏎ Foo b = 1;` or `int a = ⏎ if (x) {}` while typing, is left to
- the caller and the value is reported missing.
-*>
-fn Node* parse_value_expr(ContextScope scope)
-{
-	ParseContext* ctx = scope.ctx;
-	TokenKind kind = ctx.current.kind;
-	bool starts_statement_only = kind != LBRACE && is_token_start_of_stmt(kind) && !starts_expression_statement(kind);
-	if (!starts_statement_only && !starts_declaration(ctx)) return parse_expr(scope);
-	diagnostics::error(ctx.context, ctx.current.range(), "Expected an expression");
-	return ctx.ast.error(ctx.current.range());
 }
 
 <*
@@ -192,6 +179,15 @@ fn Node* parse_prefix_expr(ContextScope scope)
 	ParseContext* ctx = scope.ctx;
 	Token t = ctx.current;
 
+	// A declaration or statement, as in `f(1, ⏎ int z = 1;`, ends what is open before it: the expression is missing.
+	// ⏎ is a newline of course, nice unicode :) https://www.compart.com/en/unicode/U+23CE
+	bool starts_statement_only = t.kind != LBRACE && is_token_start_of_stmt(t.kind) && !starts_expression_statement(t.kind);
+	if (starts_statement_only || starts_declaration(ctx))
+	{
+		diagnostics::error(ctx.context, t.range(), "Expected an expression");
+		return ctx.ast.error(ctx.missing_token_range());
+	}
+
 	if (is_type(ctx))
 	{
 		return parse_type_expr(scope, null);
@@ -200,6 +196,12 @@ fn Node* parse_prefix_expr(ContextScope scope)
 	switch (t.kind)
 	{
 		case FN:
+			// A named `fn` starts a declaration; a lambda has no name.
+			if (starts_fn_declaration(ctx))
+			{
+				diagnostics::error(ctx.context, t.range(), "Expected an expression");
+				return ctx.ast.error(ctx.missing_token_range());
+			}
 			return parse_lambda_expr(scope);
 		case CT_EVAL:
 			return parse_ct_eval_expr(scope);
@@ -258,19 +260,27 @@ fn Node* parse_prefix_expr(ContextScope scope)
 		default:
 			// The lexer has reported its error tokens.
 			if (!ctx.is(ERROR)) diagnostics::error(ctx.context, ctx.current.range(), "An expression was expected.");
-			Node* error = ctx.ast.error(ctx.current.range());
-			// A closing token, as in `if (c == )`, ends the enclosing construct, which consumes it.
+			// A token ending the enclosing construct, as in `if (c == )`, `case :` or `f(, x)`, is left to it:
+			// the expression is missing before it. Any other token is the bad expression.
 			switch (t.kind)
 			{
 				case RPAREN:
 				case RBRACKET:
 				case RBRACE:
+				case COLON:
+				case COMMA:
 				case EOS:
-					break;
+				case CT_ELSE:
+				case CT_ENDIF:
+				case CT_ENDFOR:
+				case CT_ENDFOREACH:
+					return ctx.ast.error(ctx.missing_token_range());
 				default:
+					if (token_type_ends_case(t.kind)) return ctx.ast.error(ctx.missing_token_range());
+					Node* error = ctx.ast.error(t.range());
 					advance(ctx);
+					return error;
 			}
-			return error;
 	}
 }
 
@@ -376,7 +386,7 @@ fn Node* parse_decl_or_expr(ContextScope scope)
 		), null);
 	}
 
-	Node* expr = parse_expr(scope);
+	Node* expr = starts_declaration(ctx) ? parse_type_expr(scope) : parse_expr(scope);
 
 	diagnostics::log_debug("parse_decl_or_expr - (%s)", expr.kind.description);
 

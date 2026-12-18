@@ -149,27 +149,6 @@ fn Node*? decl_at(LspProject* project, Uri uri, LspPosition pos)
 }
 
 <*
- Range in `content` of `text`, a view into it.
-
- @require text.ptr >= content.ptr && text.ptr + text.len <= content.ptr + content.len
-*>
-fn Range range_of(String content, String text)
-{
-	sz start = (sz)(text.ptr - content.ptr);
-	return { core::location_at(content, start), core::location_at(content, start + text.len) };
-}
-
-<*
- Target of the call `info` describes, resolved through the last character of its callee name.
-*>
-fn CallTarget call_target_of(AnalyzerContext* context, SourceFile* sf, CallTargetInfo info)
-{
-	if (!info.is_valid || !info.callee_name.len) return {};
-	Location end = range_of(sf.content, info.callee_name).end;
-	return query::call_target_at(context, sf, { end.line, end.column - 1 });
-}
-
-<*
  `decl` as an item of a call or type hierarchy; a method's detail is the type it belongs to.
 *>
 fn HierarchyItem? hierarchy_item(AnalyzerContext* context, Node* decl)

@@ -5,14 +5,13 @@ fn SignatureHelpResult? signature_help(LspProject* project, Uri uri, LspPosition
 {
 	SourceFile* sf = project.workspace.get_source_file_by_path(uri.path)!;
 
-	sz offset = utils::compute_byte_offset(sf.content, pos.line, pos.character);
+	CallSite? site = query::call_site_at(sf, analysis::to_location(pos));
+	if (catch site) return {.signatures = {} };
+	sz active = site.argument;
 
-	CallTargetInfo target_info = utils::parse_call_context(sf, offset);
-	if (!target_info.is_valid) return {.signatures = {} };
-
-	if (target_info.callee_name.starts_with("$$"))
+	if (site.call.callee.kind == BUILTIN_EXPR)
 	{
-		Builtin? builtin = Builtin::lookup_field(name, target_info.callee_name[2..]);
+		Builtin? builtin = Builtin::lookup_field(name, site.call.callee.as(BuiltinExpr).name.text);
 		if (catch builtin) return {.signatures = {} };
 		List{ParameterInformation} params;
 		params.tinit();
@@ -22,34 +21,25 @@ fn SignatureHelpResult? signature_help(LspProject* project, Uri uri, LspPosition
 			.label = builtin.signature(),
 			.documentation = { .kind = MARKDOWN, .value = builtin.doc },
 			.parameters = params.array_view(),
-			.activeParameter = target_info.active_param
+			.activeParameter = active
 		};
-		return { .signatures = sigs, .activeParameter = target_info.active_param };
+		return { .signatures = sigs, .activeParameter = active };
 	}
 
 	AnalyzerContext* actx = project.workspace.ctx;
-	CallTarget target = analysis::call_target_of(actx, sf, target_info);
+	CallTarget target = query::call_target(actx, sf, site.call);
 	if (!target.decl) return {.signatures = {} };
-
-	String symbol_name = target_info.callee_name;
-	if (try dot_idx = symbol_name.rindex_of_char('.'))
-	{
-		symbol_name = symbol_name[dot_idx + 1..];
-	}
-	if (try sc_idx = symbol_name.rindex_of("::"))
-	{
-		symbol_name = symbol_name[sc_idx + 2..];
-	}
+	String symbol_name = target.name ? target.name.text : cursor::spelling(target.decl, tmem);
 
 	GenericBinding binding = target.binding;
-	String sig_label = query::substitute(declaration::signature(actx, target.decl, symbol_name, true), binding.params, binding.args);
+	String sig_label = query::bind_text(actx, declaration::signature(actx, target.decl, symbol_name, true), binding);
 	// A function pointer is declared with an alias; its parameters are in the `fn` type behind it.
 	if (target.decl.kind == VAR_DECL)
 	{
 		SourceFile* decl_sf = source_file::file_of(actx, target.decl) ?? sf;
 		if (try fn_type = query::function_type(actx, decl_sf, target.decl.as(VarDecl).type.get() ?? null))
 		{
-			sig_label = string::tformat("%s: %s", sig_label, query::substitute(declaration::node_text(actx, (Node*)fn_type), binding.params, binding.args));
+			sig_label = string::tformat("%s: %s", sig_label, query::bind_text(actx, declaration::node_text(actx, (Node*)fn_type), binding));
 		}
 	}
 
@@ -58,7 +48,7 @@ fn SignatureHelpResult? signature_help(LspProject* project, Uri uri, LspPosition
 	foreach (p : target.params[target.first_param..])
 	{
 		if (!p || p.kind != VAR_DECL) continue;
-		params.push({ .label = query::substitute(declaration::text(actx, p, true), binding.params, binding.args) });
+		params.push({ .label = query::bind_text(actx, declaration::text(actx, p, true), binding) });
 	}
 
 	SignatureInformation[] sig_list = alloc::alloc_array(tmem, SignatureInformation, 1);
@@ -69,12 +59,12 @@ fn SignatureHelpResult? signature_help(LspProject* project, Uri uri, LspPosition
 			.value = declaration::docs(target.decl)
 		},
 		.parameters = params.array_view(),
-		.activeParameter = target_info.active_param
+		.activeParameter = active
 	};
 
 	return {
 		.signatures = sig_list,
 		.activeSignature = 0,
-		.activeParameter = target_info.active_param
+		.activeParameter = active
 	};
 }

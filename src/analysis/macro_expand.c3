@@ -180,11 +180,7 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 				CallExpr* call = node.as(CallExpr);
 				if (cursor::spelling(call.callee, tmem) == "$Typeof" && call.args.len > 0)
 				{
-					String resolved = query::type_of(ctx, sf, call.args[0], {-1, -1});
-					if (resolved.len > 0)
-					{
-						return string::tformat("typeid (%s)", resolved);
-					}
+					if (Type* resolved = query::type_of(ctx, sf, call.args[0], {-1, -1})) return string::tformat("typeid (%s)", resolved);
 				}
 				if (cursor::spelling(call.callee, tmem) == "$stringify" && call.args.len > 0)
 				{
@@ -198,11 +194,7 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 				TypeExpr* te = node.as(TypeExpr);
 				if (te.type_kind == TYPE_TYPEOF && te.expr)
 				{
-					String resolved = query::type_of(ctx, sf, te.expr, {-1, -1});
-					if (resolved.len > 0)
-					{
-						return string::tformat("typeid (%s)", resolved);
-					}
+					if (Type* resolved = query::type_of(ctx, sf, te.expr, {-1, -1})) return string::tformat("typeid (%s)", resolved);
 				}
 			}
 
@@ -220,7 +212,7 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 						{
 							if (member_name == "size")
 							{
-								int sz_bytes = ty.size > 0 ? (int)ty.size : (int)ty.data.builtin.bytesize;
+								int sz_bytes = ty.data.builtin.bytesize;
 								return string::tformat("%d (bytes)", sz_bytes);
 							}
 							int align_bytes = ty.data.builtin.abi_alignment > 0 ? (int)ty.data.builtin.abi_alignment : (int)ty.data.builtin.bytesize;
@@ -324,17 +316,18 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 
 						String inner_text = inner_node ? get_node_source_text(sf, inner_node) : "";
 
+						// `Type.field`: the field reflected on and the type declaring it.
+						Type* field_owner;
+						String field_name = inner_text;
+						if (inner_node && inner_node.kind == ACCESS_EXPR)
+						{
+							field_owner = query::type_of(ctx, sf, inner_node.as(AccessExpr).left, {-1, -1});
+							field_name = inner_node.as(AccessExpr).member.spelling();
+						}
+
 						if (member_name == "bitoffset" || member_name == "bitsize")
 						{
-							String struct_name = "";
-							String field_name = inner_text;
-							if (try dot_idx = inner_text.rindex_of_char('.'))
-							{
-								struct_name = inner_text[:dot_idx].trim();
-								field_name = inner_text[dot_idx + 1..].trim();
-							}
-
-							if (try target_field = query::find_member_in_type(ctx, struct_name, field_name) && target_field.kind == VAR_DECL)
+							if (try target_field = query::find_member(ctx, field_owner, field_name).node && target_field.kind == VAR_DECL)
 							{
 								VarDecl* vd = target_field.as(VarDecl);
 								if (member_name == "bitoffset")
@@ -358,20 +351,9 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 							}
 						}
 
-						if (member_name == "offset")
+						if (member_name == "offset" && @ok(query::find_member(ctx, field_owner, field_name)))
 						{
-							String struct_name = "";
-							String field_name = inner_text;
-							if (try dot_idx = inner_text.rindex_of_char('.'))
-							{
-								struct_name = inner_text[:dot_idx].trim();
-								field_name = inner_text[dot_idx + 1..].trim();
-							}
-
-							if (@ok(query::find_member_in_type(ctx, struct_name, field_name)))
-							{
-								return string::tformat("offset of %s in %s", field_name, struct_name);
-							}
+							return string::tformat("offset of %s in %s", field_name, field_owner);
 						}
 
 						if (member_name == "name")

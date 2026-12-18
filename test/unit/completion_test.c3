@@ -1520,7 +1520,8 @@ fn void run() {
 }
 `;
 
-	proj.workspace.process_file("/virtual/type_pos_comp.c3", source);
+	// One line is typed at a time: `List{u` before `(u` would make it its argument, as c3c reads them.
+	proj.workspace.process_file("/virtual/type_pos_comp.c3", source.treplace("    (u\n", "\n"));
 	Uri doc_uri = uri::from_file_path(mem, "/virtual/type_pos_comp.c3");
 	defer doc_uri.free();
 
@@ -1540,6 +1541,7 @@ fn void run() {
 	assert(found_uint1);
 
 	// 2. Inside `(u` cast (line 4, col 6)
+	proj.workspace.process_file("/virtual/type_pos_comp.c3", source.treplace("    List{u\n", "    List{uint} l;\n"));
 	LspPosition pos2 = { .line = 4, .character = 6 };
 	CompletionItem[] items2 = completion::resolve(&proj, doc_uri, pos2)!!;
 
@@ -2210,7 +2212,9 @@ fn void test_enum_associated_param_completion()
 	assert(found_tag_instance);
 	assert(!found_variant_on_instance);
 
-	// 2. Enum constant dot completion `StandaloneAssocEnum.FIRST.` (line 9, col 30)
+	// 2. Enum constant dot completion `StandaloneAssocEnum.FIRST.` (line 9, col 30). One line is typed at a
+	// time: `asd.` before it would make it its member, as the two lines are one expression to c3c.
+	proj.workspace.process_file("/virtual/comp_assoc_enum.c3", source.treplace("    asd.\n", "    asd = FIRST;\n"));
 	LspPosition pos2 = { .line = 9, .character = 30 };
 	CompletionItem[] items2 = completion::resolve(&proj, doc_uri, pos2)!!;
 	bool found_tag_constant = false;
@@ -3426,13 +3430,12 @@ macro String enum_items_at(String marked)
 fn void enum_values_complete_by_expected_type_and_access() @test
 {
 	String head = "module t;\nenum Color { RED, GREEN, BLUE }\nfn void f(Color k)\n{\n";
-	test::eq(enum_items_at(string::tformat("%s\tColor c = |\n}\n", head)),
-		"RED|enum Color|RED|0000_RED|enum_variant:Color:RED GREEN|enum Color|GREEN|0000_GREEN|enum_variant:Color:GREEN BLUE|enum Color|BLUE|0000_BLUE|enum_variant:Color:BLUE ");
-	test::eq(enum_items_at(string::tformat("%s\tColor c = Color.|\n}\n", head)),
-		"RED|enum Color|RED|0000_RED|enum_variant:Color:RED GREEN|enum Color|GREEN|0000_GREEN|enum_variant:Color:GREEN BLUE|enum Color|BLUE|0000_BLUE|enum_variant:Color:BLUE ");
+	String all = "RED|enum Color|RED|0000_RED|decl:/virtual/enum_items.c3:1:13 GREEN|enum Color|GREEN|0000_GREEN|decl:/virtual/enum_items.c3:1:18 BLUE|enum Color|BLUE|0000_BLUE|decl:/virtual/enum_items.c3:1:25 ";
+	test::eq(enum_items_at(string::tformat("%s\tColor c = |\n}\n", head)), all);
+	test::eq(enum_items_at(string::tformat("%s\tColor c = Color.|\n}\n", head)), all);
 	// Cases already handled are left out.
 	test::eq(enum_items_at(string::tformat("%s\tswitch (k)\n\t{\n\t\tcase RED: break;\n\t\tcase |\n\t}\n}\n", head)),
-		"GREEN|enum Color|GREEN|0000_GREEN|enum_variant:Color:GREEN BLUE|enum Color|BLUE|0000_BLUE|enum_variant:Color:BLUE ");
+		"GREEN|enum Color|GREEN|0000_GREEN|decl:/virtual/enum_items.c3:1:18 BLUE|enum Color|BLUE|0000_BLUE|decl:/virtual/enum_items.c3:1:25 ");
 }
 
 fn void resolved_enum_value_documents_its_own_enum() @test
@@ -3440,13 +3443,20 @@ fn void resolved_enum_value_documents_its_own_enum() @test
 	LspProject proj;
 	proj.init(mem);
 	defer proj.free();
-	proj.workspace.process_file("/virtual/enum_docs.c3", "module t;\nenum Color\n{\n\t<* Red paint. *>\n\tRED,\n\tGREEN\n}\nenum Light\n{\n\t<* Red light, stop. *>\n\tRED,\n\tAMBER\n}\n");
-	foreach (enum_name : (String[]){ "Color", "Light" })
+	String source = "module t;\nenum Color\n{\n\t<* Red paint. *>\n\tRED,\n\tGREEN\n}\nenum Light\n{\n\t<* Red light, stop. *>\n\tRED,\n\tAMBER\n}\nfn void f()\n{\n\tColor c = \n\tLight l = \n}\n";
+	proj.workspace.process_file("/virtual/enum_docs.c3", source);
+	foreach (line, doc : (String[]){ "Red paint.", "Red light, stop." })
 	{
-		CompletionItem item = { .label = "RED", .kind = ENUMMEMBER, .data = string::tformat("enum_variant:%s:RED", enum_name) };
-		completion::resolve_item(&proj, &item);
-		String doc = enum_name == "Color" ? "Red paint." : "Red light, stop.";
-		assert(item.documentation.value.contains(doc), "%s: %s", enum_name, item.documentation.value);
+		bool found;
+		foreach (item : completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/enum_docs.c3"), { 15 + line, 11 }, { .triggerKind = INVOKED })!!)
+		{
+			if (item.label != "RED" || item.kind != ENUMMEMBER) continue;
+			CompletionItem resolved = item;
+			completion::resolve_item(&proj, &resolved);
+			assert(resolved.documentation.value.contains(doc), "%s: %s", item.data, resolved.documentation.value);
+			found = true;
+		}
+		assert(found, "no RED on line %d", 15 + line);
 	}
 }
 
@@ -3465,4 +3475,57 @@ fn void field_of_qualified_type_resolves_its_docs() @test
 		return;
 	}
 	assert(false, "no `x` item");
+}
+
+fn void completion_ranks_symbols_of_types_it_cannot_resolve() @test
+{
+	// `Num` is what a compile-time macro returns, a type the analyzer does not evaluate.
+	String source = "module t;\nmacro typeid pick(sz $bits)\n{\n\t$switch $bits:\n\t\t$case 32: return int;\n\t\t$default: return long;\n\t$endswitch\n}\nalias Num = pick(32);\nfn Num make() => 1;\nfn void f()\n{\n\tint x = make();\n\tx++;\n}\n";
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file("/virtual/unknown_alias.c3", source);
+	bool found;
+	foreach (item : completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/unknown_alias.c3"), { 12, 9 }, { .triggerKind = INVOKED })!!)
+	{
+		if (item.label == "make") found = true;
+	}
+	assert(found);
+}
+
+fn void named_args_leave_out_those_already_given() @test
+{
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file("/virtual/named_used.c3", "module t;\nfn void f(int a = 0, int b = 0, int c = 0) {}\nfn void main()\n{\n\tf(b: 1, c: 3);\n}\n");
+	// Before `c: 3`: `b` is named already; `a` is still open.
+	bool offers_a;
+	bool offers_b;
+	foreach (item : completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/named_used.c3"), { 4, 9 }, { .triggerKind = INVOKED })!!)
+	{
+		if (item.label == "a:") offers_a = true;
+		if (item.label == "b:") offers_b = true;
+	}
+	assert(offers_a && !offers_b, "a: %s b: %s", offers_a, offers_b);
+}
+
+fn void call_gets_a_semicolon_only_where_the_line_has_none() @test
+{
+	// A `;` in a comment is no `;` of the line.
+	foreach (i, line : (String[]){ "\tdo_th", "\tdo_th;", "\tdo_th // ;" })
+	{
+		LspProject proj;
+		proj.init(mem);
+		defer proj.free();
+		proj.workspace.process_file("/virtual/semi.c3", string::tformat("module t;\nfn void do_thing() {}\nfn void main()\n{\n%s\n}\n", line));
+		bool found;
+		foreach (item : completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/semi.c3"), { 4, 6 }, { .triggerKind = INVOKED })!!)
+		{
+			if (item.label != "do_thing") continue;
+			found = true;
+			assert(item.insertText.ends_with(";") == (i != 1), "%s: %s", line, item.insertText);
+		}
+		assert(found, "%s", line);
+	}
 }
