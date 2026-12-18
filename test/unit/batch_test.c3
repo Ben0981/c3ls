@@ -2,7 +2,7 @@ module lsp::batch_test;
 
 import lsp, lsp::server, lsp::analysis::completion, uri, std::collections::list, std::collections::object;
 
-macro LspMessage decoded(String json) => translator::decode(tmem, json)!!.message;
+macro LspMessage decoded(String json) => translator::decode(tmem, json)!!;
 
 fn void cancel_matches_its_request() @test
 {
@@ -39,12 +39,12 @@ fn void queued_edits_are_analyzed_once_with_the_latest_text() @test
 	defer proj.free();
 	Uri u = uri::from_file_path(tmem, "/virtual/batch.c3");
 	DocumentUri raw = u.to_raw_string(tmem);
-	proj.open_file({ .uri = raw, .language_id = "c3", .version = 1, .text = "module app;\nfn void one() {}\n" });
-	proj.update();
-	proj.change_file({ .document = { .uri = raw, .version = 2 }, .content_changes = (TextDocumentContentChangeEvent[]){ { .text = "module app;\nfn void two() {}\n" } } });
-	proj.change_file({ .document = { .uri = raw, .version = 3 }, .content_changes = (TextDocumentContentChangeEvent[]){ { .text = "module app;\nfn void three() {}\nfn void f() { thr }\n" } } });
+	core::open_file(&proj, { .uri = raw, .language_id = "c3", .version = 1, .text = "module app;\nfn void one() {}\n" });
+	core::update(&proj);
+	core::change_file(&proj, { .document = { .uri = raw, .version = 2 }, .content_changes = (TextDocumentContentChangeEvent[]){ { .text = "module app;\nfn void two() {}\n" } } });
+	core::change_file(&proj, { .document = { .uri = raw, .version = 3 }, .content_changes = (TextDocumentContentChangeEvent[]){ { .text = "module app;\nfn void three() {}\nfn void f() { thr }\n" } } });
 	assert(proj.process_queue.len() == 2);
-	proj.update();
+	core::update(&proj);
 	bool found;
 	foreach (item : completion::resolve(&proj, u, { 2, 17 })!!) if (item.label == "three") found = true;
 	assert(found);

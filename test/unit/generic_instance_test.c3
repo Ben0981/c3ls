@@ -49,7 +49,7 @@ fn LspPosition at(String needle, sz offset = 0)
 	sz index = SOURCE.index_of(needle)!!;
 	String before = SOURCE[:index];
 	sz line_start = (before.rindex_of_char('\n') ?? -1) + 1;
-	return { .line = (uint)before.count("\n"), .character = (uint)(index - line_start + offset) };
+	return { .line = before.count("\n"), .character = index - line_start + offset };
 }
 
 macro @with_project(; @body(LspProject* proj, Uri u))

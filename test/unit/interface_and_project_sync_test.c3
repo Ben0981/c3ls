@@ -102,12 +102,11 @@ fn void test_did_open_overrides_stale_workspace_scan()
 
 	// 1. Simulate workspace initialization scanning a file from disk
 	// (Passed positionally so it compiles across both commits)
-	proj.open_file({ .uri = raw_uri, .text = "module app;\n" }, true);
-	proj.update();
+	core::open_file(&proj, { .uri = raw_uri, .text = "module app;\n" }, true);
+	core::update(&proj);
 
 	// Initially, `my_new_helper` does not exist
-	List{SymbolEntry} initial_syms = proj.workspace.find_symbol_by_name("my_new_helper");
-	test::eq(initial_syms.len(), 0);
+	assert(@catch(proj.workspace.find_symbol_by_name("my_new_helper")));
 
 	// 2. Editor sends `didOpen` with unsaved / newly loaded buffer content
 	String editor_text = `module app;
@@ -116,13 +115,11 @@ fn void run() {
   my_new_
 }
 `;
-	proj.open_file({ .uri = raw_uri, .text = editor_text }, false);
-	proj.update();
+	core::open_file(&proj, { .uri = raw_uri, .text = editor_text }, false);
+	core::update(&proj);
 
 	// 3. The symbol from the editor buffer must now be analyzed and indexed
-	List{SymbolEntry} updated_syms = proj.workspace.find_symbol_by_name("my_new_helper");
-	assert(updated_syms.len() > 0);
-	test::eq(updated_syms.get(0).node.kind, NodeKind.FN_DECL);
+	test::eq(proj.workspace.find_symbol_by_name("my_new_helper")!!.kind, NodeKind.FN_DECL);
 
 	// 4. Completions for `my_new_` must resolve immediately
 	LspPosition pos = { .line = 3, .character = 9 };
@@ -177,13 +174,11 @@ fn void test_process_libs_matches_manifest_provides()
 	proj.config.dependency_search_paths = search_paths;
 
 	// Process libraries and update
-	proj.process_libs();
-	proj.update();
+	core::process_libs(&proj);
+	core::update(&proj);
 
 	// Verify that sqlite_init was discovered and registered
-	List{SymbolEntry} syms = proj.workspace.find_symbol_by_name("sqlite_init");
-	assert(syms.len() > 0);
-	test::eq(syms.get(0).node.kind, NodeKind.FN_DECL);
+	test::eq(proj.workspace.find_symbol_by_name("sqlite_init")!!.kind, NodeKind.FN_DECL);
 }
 
 <*
@@ -200,8 +195,8 @@ macro void save_test_lib(Path search_dir, String folder, String provides, String
 
 macro bool has_fn_symbol(LspProject* proj, String name)
 {
-	List{SymbolEntry} syms = proj.workspace.find_symbol_by_name(name);
-	return syms.len() > 0 && syms.get(0).node.kind == NodeKind.FN_DECL;
+	if (try node = proj.workspace.find_symbol_by_name(name)) return node.kind == NodeKind.FN_DECL;
+	return false;
 }
 
 <*
@@ -235,10 +230,10 @@ fn void test_process_libs_loads_target_dependencies()
 			"other": { "type": "executable", "dependency-search-paths-override": [ "override_lib" ], "dependencies": [ "other" ] },
 		},
 	}`)!!;
-	config::load(&proj, { .uri = uri::from_file_path(tmem, test_root).to_raw_string(tmem) }, mem);
+	config::load(&proj, test_root, mem);
 
-	proj.process_libs();
-	proj.update();
+	core::process_libs(&proj);
+	core::update(&proj);
 
 	assert(has_fn_symbol(&proj, "vendor_init"));
 	assert(has_fn_symbol(&proj, "sdl_init"));
@@ -307,7 +302,7 @@ fn void run() {
  Issue: In `change_file`, `input.path` and `input.uri` stored `lookup_key`
  (allocated in temporary memory `tmem`). When the `@pool()` that triggered
  `didChange` finishes, the memory is freed, corrupting the queued path
- when `proj.update()` later processes it.
+ when `core::update(proj)` later processes it.
 *>
 fn void test_change_file_path_survives_tmem_reset() @test
 {
@@ -321,8 +316,8 @@ fn void test_change_file_path_survives_tmem_reset() @test
 	DocumentUri raw_uri = doc_uri.to_raw_string(mem);
 	defer raw_uri.free(mem);
 
-	proj.open_file({ .uri = raw_uri, .text = "module app;\nfn void original_fn() {}\n" }, true);
-	proj.update();
+	core::open_file(&proj, { .uri = raw_uri, .text = "module app;\nfn void original_fn() {}\n" }, true);
+	core::update(&proj);
 
 	LspFile* tracked = proj.files.get(file_path)!!;
 
@@ -332,7 +327,7 @@ fn void test_change_file_path_survives_tmem_reset() @test
 		TextDocumentContentChangeEvent[1] changes = {
 			{ .text = "module app;\nfn void reindexed_fn() {}\n" }
 		};
-		proj.change_file({
+		core::change_file(&proj, {
 			.document = { .uri = raw_uri, .version = 2 },
 			.content_changes = &changes
 		});
@@ -359,7 +354,7 @@ fn void test_change_file_path_survives_tmem_reset() @test
 	// 3. Process the queue and verify workspace file path lookup
 	// FAILS on current code: SourceFile is registered under corrupted 'X' path,
 	// causing get_source_file_by_path to return null!
-	proj.update();
+	core::update(&proj);
 	SourceFile* sf = proj.workspace.get_source_file_by_path(file_path)!!;
 	assert(sf != null);
 	test::eq(sf.path, file_path);
@@ -425,28 +420,28 @@ fn void test_did_close_retains_on_disk_file_and_module() @test
 
 	// 1. Open sqlite3.c3i in editor tab (didOpen)
 	String dep_text = (String)file::load(tmem, dep_path)!!;
-	proj.open_file({ .uri = raw_dep_uri, .text = dep_text }, from_disk: false);
+	core::open_file(&proj, { .uri = raw_dep_uri, .text = dep_text }, from_disk: false);
 
 	// 2. Open main.c3 in editor tab
 	String main_text = (String)file::load(tmem, main_path)!!;
-	proj.open_file({ .uri = raw_main_uri, .text = main_text }, from_disk: false);
-	proj.update();
+	core::open_file(&proj, { .uri = raw_main_uri, .text = main_text }, from_disk: false);
+	core::update(&proj);
 
 	test::eq(proj.workspace.get_diagnostics((String)main_path).len, 0);
 
 	// 3. Close sqlite3.c3i editor tab (didClose)
-	proj.close_document(raw_dep_uri);
-	proj.update();
+	core::close_document(&proj, raw_dep_uri);
+	core::update(&proj);
 
 	// 4. Edit main.c3
 	TextDocumentContentChangeEvent[1] changes = {
 		{ .text = "module app;\nimport sqlite3;\nfn void main() { sqlite3::sqlite3_open(); // edit\n}\n" }
 	};
-	proj.change_file({
+	core::change_file(&proj, {
 		.document = { .uri = raw_main_uri, .version = 2 },
 		.content_changes = &changes
 	});
-	proj.update();
+	core::update(&proj);
 
 	// The sqlite3 module must remain in workspace because the file exists on disk
 	LspDiagnostic[] diags = proj.workspace.get_diagnostics((String)main_path);
@@ -486,8 +481,8 @@ fn void test_process_libs_reuses_extracted_archive()
 		String[] search_paths = alloc::alloc_array(mem, String, 1);
 		search_paths[0] = "lib".copy(mem);
 		proj.config.dependency_search_paths = search_paths;
-		proj.process_libs();
-		proj.update();
+		core::process_libs(&proj);
+		core::update(&proj);
 
 		switch (run)
 		{

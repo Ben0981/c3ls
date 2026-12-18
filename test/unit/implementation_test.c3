@@ -6,14 +6,14 @@ const String SOURCE = "module app;\ninterface Shape\n{\n\tfn float area();\n}\ni
 <*
  Sorted lines of the implementations found at `line`:`character`.
 *>
-macro String @implementation_lines(uint line, uint character)
+macro String @implementation_lines(sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);
 	defer proj.free();
 	proj.workspace.process_file("/virtual/shapes.c3", SOURCE);
 	LspLocation[] found = implementation::find_implementations(&proj, uri::from_file_path(tmem, "/virtual/shapes.c3"), { line, character }) ?? {};
-	uint[] lines = alloc::new_array(tmem, uint, found.len);
+	sz[] lines = alloc::new_array(tmem, sz, found.len);
 	foreach (i, location : found) lines[i] = location.range.start.line;
 	sort::quicksort(lines);
 	DString out = dstring::temp();
@@ -81,14 +81,14 @@ fn void a_type_lacking_the_method_is_not_an_implementation() @test
 <*
  Sorted lines of the declarations found at `line`:`character`.
 *>
-macro String @declaration_lines(uint line, uint character)
+macro String @declaration_lines(sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);
 	defer proj.free();
 	proj.workspace.process_file("/virtual/shapes.c3", SOURCE);
 	LspLocation[] found = implementation::find_declarations(&proj, uri::from_file_path(tmem, "/virtual/shapes.c3"), { line, character }) ?? {};
-	uint[] lines = alloc::new_array(tmem, uint, found.len);
+	sz[] lines = alloc::new_array(tmem, sz, found.len);
 	foreach (i, location : found) lines[i] = location.range.start.line;
 	sort::quicksort(lines);
 	DString out = dstring::temp();
@@ -117,7 +117,7 @@ fn void anything_else_declares_where_it_is_defined() @test
 <*
  Sorted "name:line" of the supertypes, or with `sub` the subtypes, of the type at `line`:`character`.
 *>
-macro String @hierarchy(uint line, uint character, bool sub)
+macro String @hierarchy(sz line, sz character, bool sub)
 {
 	LspProject proj;
 	proj.init(mem);

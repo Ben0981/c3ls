@@ -6,7 +6,7 @@ const String SRC = "module lib;\nfn void hello() {}\nmodule app;\nimport lib;\na
 <*
  Line of the definition found at `character` on the `lb::hello();` line.
 *>
-macro uint definition_line(uint character)
+macro sz definition_line(sz character)
 {
 	LspProject proj;
 	proj.init(mem);
@@ -20,12 +20,12 @@ macro uint definition_line(uint character)
 
 fn void module_alias_name_goes_to_its_alias()
 {
-	uint line = definition_line(1);
+	sz line = definition_line(1);
 	assert(line == 4, "went to line %d", line);
 }
 
 fn void name_after_module_alias_goes_to_its_declaration()
 {
-	uint line = definition_line(6);
+	sz line = definition_line(6);
 	assert(line == 1, "went to line %d", line);
 }

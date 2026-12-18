@@ -1,15 +1,7 @@
 module lsp::translator;
+import std::encoding::json, std::collections::object, lsp;
 
-import std::io;
-import std::encoding::json;
-import std::collections::object;
-import uri;
-
-import lsp;
-
-faultdef
-INVALID_MESSAGE,
-INCOMPLETE_JSON;
+excuse { INVALID_MESSAGE, INCOMPLETE_JSON }
 
 struct LspMessage
 {
@@ -55,7 +47,7 @@ fn String LspMessage.document_uri(&self)
  @param [in] expr
  @return "JSONRPC string allocated with `allocator`"
 *>
-macro String encode(expr, Allocator allocator, int indent = 0)
+macro String encode(expr, Allocator allocator)
 {
 	String expr_json = json::marshal(allocator, expr, NONE);
 	// Appended, not formatted with `%s`: the formatter copies a string one character at a time.
@@ -64,12 +56,6 @@ macro String encode(expr, Allocator allocator, int indent = 0)
 	out.appendf("Content-Length: %d\r\n\r\n", expr_json.len);
 	out.append(expr_json);
 	return out.str_view();
-}
-
-struct IoDecodeResult
-{
-	LspMessage message;
-	usz len;
 }
 
 struct Envelope @local
@@ -92,18 +78,17 @@ fn ParamsType? params(Allocator allocator, String message) <ParamsType> @local
 <*
 	Decode JSONRPC message
 	@param [in] message : `json message without the header`
-	@return "LSP message allocated with `allocator`, as well as length of whole message"
-	@return? INCOMPLETE_JSON
+	@return "LSP message allocated with `allocator`"
 	@return? INVALID_MESSAGE
 *>
-fn IoDecodeResult? decode(Allocator allocator, String message) => @pool()
+fn LspMessage? decode(Allocator allocator, String message) => @pool()
 {
-	if (message.len == 0) return INVALID_MESSAGE~;
+	if (!message) return INVALID_MESSAGE~;
 	Envelope envelope = json::unmarshal(tmem, message, Envelope) ?? INVALID_MESSAGE~!;
 
 	LspMessage msg = {
 		.allocator = allocator,
-		.rpc = (envelope.jsonrpc.len > 0 ? envelope.jsonrpc : "2.0").copy(allocator),
+		.rpc = (envelope.jsonrpc ?: "2.0").copy(allocator),
 		.method = lsp::message_kind_from_string(envelope.method),
 	};
 	if (envelope.id && envelope.id.is_int()) msg.id = object::new_int(allocator, envelope.id.i);
@@ -121,8 +106,5 @@ fn IoDecodeResult? decode(Allocator allocator, String message) => @pool()
 		if (msg.method.params == $m.type) msg.params.$m = params{$m.type}(allocator, message)!;
 	$endforeach
 
-	return {
-		.message = msg,
-		.len = message.len
-	};
+	return msg;
 }

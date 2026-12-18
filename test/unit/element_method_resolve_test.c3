@@ -3,7 +3,7 @@ import lsp, uri;
 
 const String SOURCE = "module demo;\n\ntypedef Text = inline char[];\nfn bool char.is_x(self) => self == 'x';\nfn bool Text.has_text(self) => self.len > 0;\nalias Vec2f = float[<2>];\nfn bool float.is_big(self) => self > 100;\n\nfn void main()\n{\n\tText t = (Text)\"abc\";\n\tVec2f v = { 1, 2 };\n\tbool a = t.has_text();\n\tfloat b = v.x;\n\tt.is_x();\n\tv.is_big();\n}\n";
 
-fn String hover_at(uint line, uint character) @local
+fn String hover_at(sz line, sz character) @local
 {
 	LspProject proj;
 	proj.init(mem);
@@ -14,7 +14,7 @@ fn String hover_at(uint line, uint character) @local
 	return hover::hover(&proj, u, { .line = line, .character = character }).tcopy() ?? "";
 }
 
-fn usz definitions_at(uint line, uint character) @local
+fn usz definitions_at(sz line, sz character) @local
 {
 	LspProject proj;
 	proj.init(mem);

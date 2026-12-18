@@ -6,7 +6,7 @@ const String SOURCE = "module app;\nstruct Point { int x; int y; }\nstruct Line 
 <*
  Line of the type declaration "type definition" at `line`:`character` jumps to, or -1 for none.
 *>
-macro int @type_line(uint line, uint character)
+macro int @type_line(sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);

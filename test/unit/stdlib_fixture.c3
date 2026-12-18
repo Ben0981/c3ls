@@ -31,7 +31,7 @@ macro @with_stdlib_project(; @body(LspProject* proj))
 	LspProject proj;
 	proj.init(mem);
 	defer proj.free();
-	proj.process_stdlib();
-	proj.update();
+	core::process_stdlib(&proj);
+	core::update(&proj);
 	@body(&proj);
 }

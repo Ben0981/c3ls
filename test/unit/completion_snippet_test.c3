@@ -40,7 +40,7 @@ fn void main() {
 <*
  Insert text and format of completion `label` at `line`:`character` of SNIPPET_SOURCE.
 *>
-macro CompletionItem completion_at(String label, uint line, uint character)
+macro CompletionItem completion_at(String label, sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);

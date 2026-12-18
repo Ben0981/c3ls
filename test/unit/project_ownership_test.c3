@@ -24,7 +24,7 @@ fn void file_outside_sources_of_a_known_project_is_free()
 		assert(workspace_fixture::project_of(root, "ws/src/shapes.c3") != &pm.default_project);
 
 		server::on_did_open(null, &&(DidOpenParams){ .document = { .uri = workspace_fixture::doc_uri(root, "ws/scratch.c3"), .language_id = "c3", .version = 1, .text = "module scratch;\nimport shapes;\n" } })!!;
-		pm.update_all();
+		core::update_all(pm);
 		LspProject* proj = workspace_fixture::project_of(root, "ws/scratch.c3");
 		assert(proj == &pm.default_project);
 		LspDiagnostic[] diags = server::diagnostics_for_path(workspace_fixture::key(root, "ws/scratch.c3"), &proj.workspace);
@@ -43,7 +43,7 @@ fn void file_outside_sources_of_a_project_found_by_walking_up_is_free()
 	{
 		ProjectManager* pm = &server::project_manager;
 		server::on_did_open(null, &&(DidOpenParams){ .document = { .uri = workspace_fixture::doc_uri(root, "other/scratch.c3"), .language_id = "c3", .version = 1, .text = "module scratch;\n" } })!!;
-		pm.update_all();
+		core::update_all(pm);
 		assert(workspace_fixture::project_of(root, "other/scratch.c3") == &pm.default_project);
 		assert(workspace_fixture::project_of(root, "other/src/shapes.c3") != &pm.default_project);
 	};
@@ -60,13 +60,13 @@ fn void changing_sources_moves_open_documents()
 		ProjectManager* pm = &server::project_manager;
 		String key = workspace_fixture::key(root, "ws/extra/x.c3");
 		server::on_did_open(null, &&(DidOpenParams){ .document = { .uri = workspace_fixture::doc_uri(root, "ws/extra/x.c3"), .language_id = "c3", .version = 1, .text = "module x;\nfn void unsaved_fn() {}\n" } })!!;
-		pm.update_all();
+		core::update_all(pm);
 		assert(workspace_fixture::project_of(root, "ws/extra/x.c3") == &pm.default_project);
 
 		DocumentUri config_uri = workspace_fixture::doc_uri(root, "ws/project.json");
 		file::save(root.tappend("ws/project.json")!!, `{ "sources": [ "src/**", "extra/**" ] }`)!!;
-		server::on_did_change_watched(null, &&(DidChangeWatchedFilesParams){ .changes = { { .uri = config_uri, .type = 2 } } })!!;
-		pm.update_all();
+		server::on_did_change_watched(null, &&(DidChangeWatchedFilesParams){ .changes = { { .uri = config_uri, .type = CHANGED } } })!!;
+		core::update_all(pm);
 		LspProject* proj = workspace_fixture::project_of(root, "ws/extra/x.c3");
 		assert(proj != &pm.default_project);
 		assert(proj.files[key]!!.is_open);
@@ -74,8 +74,8 @@ fn void changing_sources_moves_open_documents()
 		assert(!pm.default_project.files.has_key(key));
 
 		file::save(root.tappend("ws/project.json")!!, `{ "sources": [ "src/**" ] }`)!!;
-		server::on_did_change_watched(null, &&(DidChangeWatchedFilesParams){ .changes = { { .uri = config_uri, .type = 2 } } })!!;
-		pm.update_all();
+		server::on_did_change_watched(null, &&(DidChangeWatchedFilesParams){ .changes = { { .uri = config_uri, .type = CHANGED } } })!!;
+		core::update_all(pm);
 		assert(workspace_fixture::project_of(root, "ws/extra/x.c3") == &pm.default_project);
 		assert(pm.default_project.files[key]!!.is_open);
 		test::eq(pm.default_project.files[key]!!.text, "module x;\nfn void unsaved_fn() {}\n");

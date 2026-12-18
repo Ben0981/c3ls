@@ -16,7 +16,7 @@ fn void main()
 fn LspPosition pos_of(String src, String needle)
 {
 	sz idx = src.index_of(needle)!!;
-	uint line = 0;
+	sz line = 0;
 	sz line_start = 0;
 	foreach (i, c : src[:idx])
 	{
@@ -26,7 +26,7 @@ fn LspPosition pos_of(String src, String needle)
 			line_start = i + 1;
 		}
 	}
-	return { .line = line, .character = (uint)(idx - line_start) };
+	return { .line = line, .character = idx - line_start };
 }
 
 fn void stdlib_symbol_not_renameable_from_workspace_file() @test

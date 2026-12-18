@@ -71,8 +71,8 @@ fn ChildVisitResult collect_inlay_hints_callback(Node* c, Node* p, void* user_da
 					ctx.hints.push(
 					{
 						.position = {
-							.line = arg.range.start.line >= 0 ? (uint)arg.range.start.line : 0,
-							.character = arg.range.start.column >= 0 ? (uint)arg.range.start.column : 0
+							.line = max(arg.range.start.line, 0),
+							.character = max(arg.range.start.column, 0)
 						},
 						.label = string::tformat("%s:", pname),
 						.kind = PARAMETER,

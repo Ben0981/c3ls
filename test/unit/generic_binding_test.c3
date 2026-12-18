@@ -60,7 +60,7 @@ fn void signature_help_keeps_literals() @test
 	test::eq(res.signatures[0].label, "fn void Box.label(&self, String name = \"Type\", char c = 'T', Entry fallback = {})");
 }
 
-macro String binding_hover(uint line, uint character)
+macro String binding_hover(sz line, sz character)
 {
 	LspProject* proj = open_source();
 	defer close(proj);

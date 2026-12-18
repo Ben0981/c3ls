@@ -17,8 +17,8 @@ macro String labels_after_dot(String src)
 	defer proj.free();
 	proj.workspace.process_file("/virtual/reflect.c3", src);
 	String before = src[:src.rindex_of_char('.')!! + 1];
-	uint line = (uint)before.count("\n");
-	uint col = (uint)(before.len - (before.rindex_of_char('\n') ?? -1) - 1);
+	sz line = before.count("\n");
+	sz col = before.len - (before.rindex_of_char('\n') ?? -1) - 1;
 	List{String} labels;
 	labels.tinit();
 	foreach (item : completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/reflect.c3"), { line, col }, { .triggerKind = INVOKED })!!)

@@ -8,14 +8,14 @@ import analyzer::core, analyzer::core::constants, analyzer::lexer;
  whose character counts UTF-16 code units. A character past the end of its
  line is the line's end.
 *>
-fn sz compute_byte_offset(String content, uint target_line, uint target_char)
+fn sz compute_byte_offset(String content, sz target_line, sz target_char)
 {
 	sz i = 0;
-	for (uint line = 0; line < target_line && i < content.len; line++)
+	for (sz line = 0; line < target_line && i < content.len; line++)
 	{
 		i += (content[i..].index_of_char('\n') ?? (content.len - i)) + 1;
 	}
-	uint units = 0;
+	sz units = 0;
 	while (i < content.len && units < target_char && content[i] != '\n')
 	{
 		sz bytes = content.len - i;
@@ -168,7 +168,7 @@ fn sz scan_base_expression_start(SourceFile* sf, sz end)
 struct CallTargetInfo
 {
 	String callee_name;
-	uint active_param;
+	sz active_param;
 	bool is_valid;
 	bool in_parens;
 	sz open_paren_idx;

@@ -58,8 +58,8 @@ fn bool is_ident_char(char c) => c.is_alnum() || c == '_' || c == '$' || c == '@
 fn LspPosition word_pos(String src, String word, int nth)
 {
 	int seen = 0;
-	uint line = 0;
-	uint col = 0;
+	sz line = 0;
+	sz col = 0;
 	for (usz i = 0; i < src.len; i++)
 	{
 		if (src[i..].starts_with(word)
@@ -138,7 +138,7 @@ fn void Fx.expect(&self, WorkspaceEdit e, String old, String new_name, String[] 
 		foreach (n : nths[fi])
 		{
 			LspPosition p = word_pos(self.src(file), old, n);
-			LspRange r = { .start = p, .end = { .line = p.line, .character = p.character + (uint)old.len } };
+			LspRange r = { .start = p, .end = { .line = p.line, .character = p.character + old.len } };
 			want.push(edit_key(file, r));
 		}
 	}

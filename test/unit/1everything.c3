@@ -432,6 +432,7 @@ fn int? calculate_with_contracts(int* a, int* out_val, int* io_val)
  @param [own] a : "Retained pointer"
  @param [drop] b : "Deallocated pointer"
  @param [init] c : "Initialized pointer"
+ @param [&out] c : "Initialized pointer"
 *>
 fn void lifecycle_contracts_demo(int* a, int* b, int* c)
 {

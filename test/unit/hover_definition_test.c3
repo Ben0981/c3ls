@@ -919,7 +919,7 @@ fn void test_hover_on_ct_loop_variables_in_body()
 	Uri u = uri::from_file_path(tmem, "/virtual/ct_loop.c3");
 	// `s += $|i;` and `$eval($|m.name)`, declared on lines 5 and 8.
 	LspPosition[2] positions = { { 6, 8 }, { 9, 17 } };
-	uint[2] decl_lines = { 5, 8 };
+	sz[2] decl_lines = { 5, 8 };
 	foreach (i, pos : positions)
 	{
 		LspLocation[] locs = definition::goto_definition(&proj, u, pos)!!;
@@ -995,7 +995,7 @@ fn void test_hover_on_doc_contract_tags()
 	Uri u = uri::from_file_path(tmem, "/virtual/tags.c3");
 
 	// The cursor on each tag; `@return?` is not `@return`.
-	uint[7] lines = { 4, 5, 6, 7, 8, 9, 10 };
+	sz[7] lines = { 4, 5, 6, 7, 8, 9, 10 };
 	String[7] wanted = { "@param", "@require", "@ensure", "@return <", "@return?", "@pure", "@deprecated" };
 	foreach (i, line : lines)
 	{
@@ -1069,7 +1069,7 @@ fn void test_designators_in_enum_associated_values()
 	assert(h.starts_with("```c3\nint x\n```"), "hover: %s", h);
 }
 
-macro void check_designator(LspProject* proj, Uri u, uint line, uint character, String expected)
+macro void check_designator(LspProject* proj, Uri u, sz line, sz character, String expected)
 {
 	String h = hover::hover(proj, u, { line, character })!!;
 	assert(h.starts_with(string::tformat("```c3\n%s\n```", expected)), "%d:%d hover: %s", line, character, h);
@@ -1140,13 +1140,13 @@ fn void test_hover_range_covers_builtin()
 	defer doc_uri.free();
 	proj.workspace.process_file("/virtual/builtin_hover.c3", source);
 
-	foreach (uint c : { 1, 2, 3, 10 })
+	foreach (sz c : { 1, 2, 3, 10 })
 	{
 		LspRange r = hover::hover_range(&proj, doc_uri, { .line = 4, .character = c })!!;
-		test::eq(r.start.line, 4u);
-		test::eq(r.start.character, 1u);
-		test::eq(r.end.line, 4u);
-		test::eq(r.end.character, 16u);
+		test::eq(r.start.line, 4);
+		test::eq(r.start.character, 1);
+		test::eq(r.end.line, 4);
+		test::eq(r.end.character, 16);
 	}
 }
 
@@ -1162,7 +1162,7 @@ fn void test_hover_range_covers_vector_type_and_names()
 	defer doc_uri.free();
 	proj.workspace.process_file("/virtual/vector_hover.c3", source);
 
-	foreach (uint[3] c : (uint[3][]){ { 11, 6, 15 }, { 22, 16, 26 }, { 28, 27, 33 }, { 45, 45, 46 }, { 0, 0, 5 }, { 70, 65, 76 } })
+	foreach (sz[3] c : (sz[3][]){ { 11, 6, 15 }, { 22, 16, 26 }, { 28, 27, 33 }, { 45, 45, 46 }, { 0, 0, 5 }, { 70, 65, 76 } })
 	{
 		LspRange r = hover::hover_range(&proj, doc_uri, { .line = 1, .character = c[0] })!!;
 		test::eq(line[r.start.character..r.end.character - 1], line[c[1]..c[2] - 1]);
@@ -1171,8 +1171,8 @@ fn void test_hover_range_covers_vector_type_and_names()
 
 struct SuffixHoverCase
 {
-	uint line;
-	uint character;
+	sz line;
+	sz character;
 	String text;
 	String range;
 }
@@ -1229,8 +1229,8 @@ fn void test_definition_of_receiver_generic_param()
 	LspLocation[] locs = definition::goto_definition(&proj, doc_uri, { .line = 5, .character = 7 })!!;
 	test::eq(locs.len, 1);
 	assert(locs[0].uri.ends_with("atomic.c3"), "%s", locs[0].uri);
-	test::eq(locs[0].range.start.line, 1u);
-	test::eq(locs[0].range.start.character, 15u);
+	test::eq(locs[0].range.start.line, 1);
+	test::eq(locs[0].range.start.character, 15);
 }
 
 fn void test_definition_of_generic_param_in_global_and_interface()
@@ -1243,7 +1243,7 @@ fn void test_definition_of_generic_param_in_global_and_interface()
 	Uri doc_uri = uri::from_file_path(mem, "/virtual/gen.c3");
 	defer doc_uri.free();
 
-	uint[4][] cases = { { 1, 0, 1, 8 }, { 2, 6, 2, 14 }, { 5, 4, 3, 18 } };
+	sz[4][] cases = { { 1, 0, 1, 8 }, { 2, 6, 2, 14 }, { 5, 4, 3, 18 } };
 	foreach (c : cases)
 	{
 		LspLocation[] locs = definition::goto_definition(&proj, doc_uri, { .line = c[0], .character = c[1] })!!;
@@ -1292,11 +1292,11 @@ fn void test_hover_and_definition_of_features()
 	LspLocation[] locs = definition::goto_definition(&proj, doc_uri, { 2, 19 })!!;
 	test::eq(locs.len, 1);
 	assert(locs[0].uri.ends_with("env.c3"), "%s", locs[0].uri);
-	test::eq(locs[0].range.start.line, 2u);
+	test::eq(locs[0].range.start.line, 2);
 	assert(!@ok(definition::goto_definition(&proj, doc_uri, { 4, 20 })), "a built-in feature has no declaration");
 
 	locs = definition::goto_definition(&proj, env_uri, { 4, 16 })!!;
-	test::eq(locs[0].range.start.line, 2u);
+	test::eq(locs[0].range.start.line, 2);
 }
 
 fn void test_hover_on_import_attributes()
@@ -1313,8 +1313,8 @@ fn void test_hover_on_import_attributes()
 	String norecurse = hover::hover(&proj, doc_uri, { .line = 1, .character = 13 })!!;
 	assert(norecurse.contains("without recursively importing its submodules"), "%s", norecurse);
 	LspRange r = hover::hover_range(&proj, doc_uri, { .line = 1, .character = 13 })!!;
-	test::eq(r.start.character, 11u);
-	test::eq(r.end.character, 21u);
+	test::eq(r.start.character, 11);
+	test::eq(r.end.character, 21);
 	String public = hover::hover(&proj, doc_uri, { .line = 1, .character = 24 })!!;
 	assert(public.contains("`@private`"), "%s", public);
 }
@@ -1346,7 +1346,7 @@ fn void definition_skips_locals_out_of_scope()
 	defer doc_uri.free();
 	proj.workspace.process_file("/virtual/scopes.c3", source);
 
-	foreach (uint line : (uint[]){ 8, 15 })
+	foreach (sz line : (sz[]){ 8, 15 })
 	{
 		LspLocation[] locs = definition::goto_definition(&proj, doc_uri, { .line = line, .character = 2 })!!;
 		assert(locs.len == 1 && locs[0].range.start.line == 1, "line %d: %d results, first at %d", line, locs.len, locs.len ? (int)locs[0].range.start.line : -1);

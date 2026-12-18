@@ -9,12 +9,12 @@ macro String text_after(String initial, TextDocumentContentChangeEvent[] changes
 	defer proj.free();
 	Uri u = uri::from_file_path(tmem, "/virtual/sync.c3");
 	DocumentUri raw = u.to_raw_string(tmem);
-	proj.open_file({ .uri = raw, .language_id = "c3", .version = 1, .text = initial });
-	proj.change_file({ .document = { .uri = raw, .version = 2 }, .content_changes = changes });
+	core::open_file(&proj, { .uri = raw, .language_id = "c3", .version = 1, .text = initial });
+	core::change_file(&proj, { .document = { .uri = raw, .version = 2 }, .content_changes = changes });
 	return proj.files.get(u.path)!!.text.tcopy();
 }
 
-macro LspRange* range(uint l1, uint c1, uint l2, uint c2) => mem::tnew(LspRange, { { l1, c1 }, { l2, c2 } });
+macro LspRange* range(sz l1, sz c1, sz l2, sz c2) => mem::tnew(LspRange, { { l1, c1 }, { l2, c2 } });
 
 fn void edits_apply_in_order() @test
 {
@@ -39,9 +39,9 @@ fn void characters_count_utf16_units() @test
 
 fn void decoded_ranges_are_freed() @test
 {
-	IoDecodeResult res = translator::decode(mem, `{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///a.c3","version":2},"contentChanges":[{"range":{"start":{"line":1,"character":2},"end":{"line":1,"character":3}},"text":"x"},{"text":"all"}]}}`)!!;
-	defer res.message.free();
-	TextDocumentContentChangeEvent[] changes = res.message.params.did_change.content_changes;
+	LspMessage message = translator::decode(mem, `{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///a.c3","version":2},"contentChanges":[{"range":{"start":{"line":1,"character":2},"end":{"line":1,"character":3}},"text":"x"},{"text":"all"}]}}`)!!;
+	defer message.free();
+	TextDocumentContentChangeEvent[] changes = message.params.did_change.content_changes;
 	assert(changes.len == 2 && changes[0].range && changes[0].range.end.character == 3 && !changes[1].range);
 }
 
@@ -70,8 +70,8 @@ fn void client_version_zero_first_change_not_dropped() @test
 	defer proj.free();
 	Uri u = uri::from_file_path(tmem, "/virtual/helix.c3");
 	DocumentUri raw = u.to_raw_string(tmem);
-	proj.open_file({ .uri = raw, .language_id = "c3", .version = 0, .text = "module app;\nfn void f() {}\n" });
-	proj.change_file({ .document = { .uri = raw, .version = 1 }, .content_changes = (TextDocumentContentChangeEvent[]){
+	core::open_file(&proj, { .uri = raw, .language_id = "c3", .version = 0, .text = "module app;\nfn void f() {}\n" });
+	core::change_file(&proj, { .document = { .uri = raw, .version = 1 }, .content_changes = (TextDocumentContentChangeEvent[]){
 		{ .range = range(1, 14, 1, 14), .text = "\n" },
 	}});
 	String text = proj.files.get(u.path)!!.text.tcopy();
@@ -85,13 +85,13 @@ fn void insert_line_keeps_later_lines_in_sync() @test
 	defer proj.free();
 	Uri u = uri::from_file_path(tmem, "/virtual/desync.c3");
 	DocumentUri raw = u.to_raw_string(tmem);
-	proj.open_file({ .uri = raw, .language_id = "c3", .version = 0, .text = "module app;\nfn void f() {}\nfn void g() {}\n" });
+	core::open_file(&proj, { .uri = raw, .language_id = "c3", .version = 0, .text = "module app;\nfn void f() {}\nfn void g() {}\n" });
 	// Insert a blank line after line 1
-	proj.change_file({ .document = { .uri = raw, .version = 1 }, .content_changes = (TextDocumentContentChangeEvent[]){
+	core::change_file(&proj, { .document = { .uri = raw, .version = 1 }, .content_changes = (TextDocumentContentChangeEvent[]){
 		{ .range = range(1, 14, 1, 14), .text = "\n" },
 	}});
 	// Edit on the line that shifted from 2 to 3
-	proj.change_file({ .document = { .uri = raw, .version = 2 }, .content_changes = (TextDocumentContentChangeEvent[]){
+	core::change_file(&proj, { .document = { .uri = raw, .version = 2 }, .content_changes = (TextDocumentContentChangeEvent[]){
 		{ .range = range(3, 8, 3, 9), .text = "k" },
 	}});
 	String text = proj.files.get(u.path)!!.text.tcopy();

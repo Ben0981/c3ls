@@ -61,7 +61,7 @@ fn bool has_feature(AnalyzerContext* context, String[] features, SourceFile* cal
 	return feature_list_holds(context, features, caller, value, resolving) ?? false;
 }
 
-faultdef NOT_A_FEATURE_LIST;
+excuse { NOT_A_FEATURE_LIST }
 
 <*
  The first `$featdef` of `name`.

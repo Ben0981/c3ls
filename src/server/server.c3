@@ -1,6 +1,5 @@
 module lsp::server;
-
-import lsp, uri, std::io, std::thread, std::os::process, std::os::env, std::collections::object, std::collections::list, std::collections::set, std::encoding::json;
+import lsp, uri, std::io, std::os::process, std::os::env, std::collections, std::encoding::json;
 
 bool is_ready;
 bool cli_std_path_set;
@@ -33,7 +32,7 @@ fn void set_std_path(String path)
 {
 	path = path.trim_right("/\\");
 	String old = std_path;
-	std_path = path.len > 0 ? path.copy(mem) : {};
+	std_path = path ? path.copy(mem) : {};
 	alloc::free(mem, old.ptr);
 }
 
@@ -43,7 +42,7 @@ fn void set_std_path(String path)
 fn void set_compiler_path(String path)
 {
 	String old = compiler_path;
-	compiler_path = path.len > 0 ? path.copy(mem) : {};
+	compiler_path = path ? path.copy(mem) : {};
 	alloc::free(mem, old.ptr);
 }
 
@@ -112,6 +111,15 @@ fn void respond(LspMessage* message, Result result) <Result>
 		.result = result,
 	};
 	io_handler::write(translator::encode(resp, tmem));
+}
+
+<*
+ Responds to `message` with `#result`, or with an empty result when it fails.
+*>
+macro void @answer(LspMessage* message, #result)
+{
+	$Typeof(#result!!) result = #result ?? {};
+	respond{$Typeof(result)}(message, result);
 }
 
 struct InitializeResult
@@ -184,7 +192,7 @@ struct LspShowMessageNotification
 
 struct ShowMessageParams
 {
-	int type;
+	MessageType type;
 	String message;
 }
 
@@ -193,7 +201,7 @@ fn void show_message(MessageType type, String message) => @pool()
 	LspShowMessageNotification notif = {
 		.jsonrpc = "2.0",
 		.method = "window/showMessage",
-		.params = { .type = (int)type, .message = message }
+		.params = { .type = type, .message = message }
 	};
 	io_handler::write(translator::encode(notif, tmem));
 }
@@ -223,13 +231,10 @@ fn LspDiagnostic[] diagnostics_for_path(String file_path, LspWorkspace* ws)
 	LspProject* owner_project;
 	project_manager.@each_project(; LspProject* p)
 	{
-		if (try f = p.files.get(norm_path))
+		if (try f = p.files.get(norm_path) && f && !f.is_library)
 		{
-			if (f && !f.is_library)
-			{
-				owner = &p.workspace;
-				owner_project = p;
-			}
+			owner = &p.workspace;
+			owner_project = p;
 		}
 	};
 
@@ -247,7 +252,7 @@ fn LspDiagnostic[] diagnostics_for_path(String file_path, LspWorkspace* ws)
 		String message = in_project_folder
 			? "Not in the project's sources: compiler checks are off. Add it to \"sources\" in project.json for full diagnostics."
 			: "Not in a project: compiler checks are off. Add a project.json for full diagnostics.";
-		all.push({ .severity = 3, .source = "c3ls", .message = message });
+		all.push({ .severity = INFORMATION, .source = "c3ls", .message = message });
 	}
 	project_manager.@each_project(; LspProject* p)
 	{
@@ -272,19 +277,14 @@ fn LspDiagnostic[] diagnostics_for_path(String file_path, LspWorkspace* ws)
 *>
 fn void publish_diagnostics_for_path(String file_path, LspWorkspace* ws) => @pool()
 {
-	if (file_path.len == 0) return;
-
-	Uri file_uri = uri::from_file_path(tmem, file_path);
-	DocumentUri formatted_uri = file_uri.to_raw_string(tmem);
-
-	LspDiagnostic[] diags = diagnostics_for_path(file_path, ws);
+	if (!file_path) return;
 
 	LspPublishDiagnosticsNotification notif = {
 		.jsonrpc = "2.0",
 		.method = "textDocument/publishDiagnostics",
 		.params = {
-			.uri = formatted_uri,
-			.diagnostics = diags,
+			.uri = uri::from_file_path(tmem, file_path).to_raw_string(tmem),
+			.diagnostics = diagnostics_for_path(file_path, ws),
 		}
 	};
 
@@ -309,7 +309,6 @@ fn void start(CliArgs args)
 			set_std_path("");
 			set_compiler_path("");
 		};
-		log_level = args.log_level;
 
 		logger::init();
 		defer logger::close();
@@ -363,12 +362,12 @@ fn void loop()
 
 		if (is_ready && running && !io_handler::has_pending())
 		{
-			project_manager.update_all();
+			core::update_all(&project_manager);
 			// One file at a time, so a message arriving meanwhile waits for one file at most.
 			while (!io_handler::has_pending())
 			{
 				bool analyzed;
-				@pool() { analyzed = project_manager.analyze_next_stale(); };
+				@pool() { analyzed = core::analyze_next_stale_in_projects(&project_manager); };
 				if (!analyzed) break;
 			}
 		}
@@ -394,7 +393,7 @@ fn void process_batch(LspMessage[] batch)
 			respond{Object*}(message, null);
 			continue;
 		}
-		if (is_ready && message.method != DID_CHANGE) project_manager.update_all();
+		if (is_ready && message.method != DID_CHANGE) core::update_all(&project_manager);
 		if (is_ready && message.id)
 		{
 			switch (message.method)
@@ -410,10 +409,10 @@ fn void process_batch(LspMessage[] batch)
 				case PREPARE_TYPE_HIER:
 				case TYPE_SUPERTYPES:
 				case TYPE_SUBTYPES:
-					project_manager.analyze_all_stale();
+					core::analyze_all_stale_in_projects(&project_manager);
 				default:
 					String uri = message.document_uri();
-					if (uri.len) get_project_for_raw_uri(uri).analyze_stale(uri);
+					if (uri) core::analyze_stale(get_project_for_raw_uri(uri), uri);
 			}
 		}
 		dispatch(message);
@@ -428,7 +427,7 @@ fn void process_batch(LspMessage[] batch)
 fn bool is_superseded_in(LspMessage[] batch, sz index)
 {
 	String uri = batch[index].document_uri();
-	if (!batch[index].id || !uri.len) return false;
+	if (!batch[index].id || !uri) return false;
 	foreach (&later : batch[index + 1..])
 	{
 		if (later.method == DID_CHANGE && later.params.did_change.document.uri == uri) return true;
@@ -472,7 +471,7 @@ fn void? route(LspMessage* message) @local
 			log::info("received Initialized");
 			is_ready = true;
 			if (client.watches_files) watch_project_configs();
-			project_manager.initial_process_all();
+			core::initial_process_all(&project_manager);
 		case DID_OPEN: on_did_open(message, &message.params.did_open)!;
 		case DID_CHANGE: on_did_change(message, &message.params.did_change)!;
 		case DID_CLOSE: on_did_close(message, &message.params.did_close)!;
@@ -601,22 +600,20 @@ fn void? on_initialize(LspMessage* message, InitializeParams* params)
 	});
 
 	InitializationOptions init_opts = params.options();
+	if (!cli_compiler_path_set && init_opts.compiler_path)
 	{
-		if (!cli_compiler_path_set && init_opts.compiler_path.len > 0)
-		{
-			set_compiler_path(init_opts.compiler_path);
-			log::info("Updated compiler_path from initializationOptions: %s", compiler_path);
-		}
-		if (!cli_std_path_set && init_opts.stdlib_path.len > 0)
-		{
-			set_std_path(init_opts.stdlib_path);
-			log::info("Updated std_path from initializationOptions: %s", std_path);
-		}
-		if (!std_path)
-		{
-			String problem = setup_stdlib_path(tmem);
-			if (problem) show_message(ERROR, problem);
-		}
+		set_compiler_path(init_opts.compiler_path);
+		log::info("Updated compiler_path from initializationOptions: %s", compiler_path);
+	}
+	if (!cli_std_path_set && init_opts.stdlib_path)
+	{
+		set_std_path(init_opts.stdlib_path);
+		log::info("Updated std_path from initializationOptions: %s", std_path);
+	}
+	if (!std_path)
+	{
+		String problem = setup_stdlib_path(tmem);
+		if (problem) show_message(ERROR, problem);
 	}
 
 	CompletionItemClientCapabilities completion_item = params.capabilities.text_document.completion.completion_item;
@@ -633,38 +630,31 @@ fn void? on_initialize(LspMessage* message, InitializeParams* params)
 	}
 	if (params.trace == TraceKind.VERBOSE) log::set_priority_all(VERBOSE);
 	if (try pid = params.process_id.value()) watch_parent_process(pid);
-	WorkspaceFolder[] folders = params.workspace_folders;
-	foreach (wf : folders)
-	{
-		project_manager.add_workspace_folder(wf);
-	}
+	foreach (wf : params.workspace_folders) core::add_workspace_folder(&project_manager, wf);
 	DocumentUri root = params.root(tmem);
-	if (folders.len == 0 && root.len > 0)
-	{
-		project_manager.add_workspace_folder({ .uri = root });
-	}
+	if (!params.workspace_folders && root) core::add_workspace_folder(&project_manager, { .uri = root });
 }
 
 fn void? on_did_open(LspMessage* message, DidOpenParams* params)
 {
 	LspProject* proj = get_project_for_raw_uri(params.document.uri);
-	proj.open_file(params.document, is_open: true);
+	core::open_file(proj, params.document, is_open: true);
 	mirror_to_other_projects(proj, params.document.uri);
 }
 
 fn void? on_did_change(LspMessage* message, DidChangeParams* params)
 {
 	LspProject* proj = get_project_for_raw_uri(params.document.uri);
-	proj.change_file(*params);
+	core::change_file(proj, *params);
 	mirror_to_other_projects(proj, params.document.uri);
 }
 
 fn void? on_did_close(LspMessage* message, DidCloseParams* params)
 {
 	LspProject* proj = get_project_for_raw_uri(params.document.uri);
-	proj.close_document(params.document.uri);
+	core::close_document(proj, params.document.uri);
 	mirror_to_other_projects(proj, params.document.uri);
-	if (try u = uri::parse(tmem, params.document.uri)) project_manager.reshare_file(u.path);
+	if (try u = uri::parse(tmem, params.document.uri)) core::reshare_file(&project_manager, u.path);
 }
 
 <*
@@ -692,13 +682,13 @@ fn void? on_did_save(LspMessage* message, DidSaveParams* params)
 		{
 			if (config::is_project_config_file(u.path))
 			{
-				project_manager.reload_config(u.path.path_tdirname()!);
+				core::reload_config(&project_manager, u.path.path_tdirname()!);
 				return;
 			}
 		}
 	}
 	LspProject* proj = get_project_for_raw_uri(params.document.uri);
-	proj.save_file(params.document.uri);
+	core::save_file(proj, params.document.uri);
 }
 
 fn void? on_completion(LspMessage* message, CompletionParams* params)
@@ -735,106 +725,92 @@ fn void? on_hover(LspMessage* message, HoverParams* params)
 			.kind = MARKDOWN,
 			.value = text,
 		},
-		.range = text.len ? hover::hover_range(doc.project, doc.uri, params.position) ?? {} : {},
+		.range = text ? hover::hover_range(doc.project, doc.uri, params.position) ?? {} : {},
 	});
 }
 
 fn void? on_definition(LspMessage* message, TextDocumentPositionParams* params)
 {
 	Document doc = open_document(params.document.uri)!;
-	LspLocation[]? defs = definition::goto_definition(doc.project, doc.uri, params.position);
-	respond{LspLocation[]}(message, defs ?? {});
+	@answer(message, definition::goto_definition(doc.project, doc.uri, params.position));
 }
 
 fn void? on_signature_help(LspMessage* message, SignatureHelpParams* params)
 {
 	Document doc = open_document(params.text_document.uri)!;
-	SignatureHelpResult? help_res = signature_help::signature_help(doc.project, doc.uri, params.position);
-	respond{SignatureHelpResult}(message, help_res ?? { .signatures = {} });
+	@answer(message, signature_help::signature_help(doc.project, doc.uri, params.position));
 }
 
 fn void? on_type_definition(LspMessage* message, TextDocumentPositionParams* params)
 {
 	Document doc = open_document(params.document.uri)!;
-	LspLocation[]? defs = definition::goto_type_definition(doc.project, doc.uri, params.position);
-	respond{LspLocation[]}(message, defs ?? {});
+	@answer(message, definition::goto_type_definition(doc.project, doc.uri, params.position));
 }
 
 fn void? on_declaration(LspMessage* message, TextDocumentPositionParams* params)
 {
 	Document doc = open_document(params.document.uri)!;
-	LspLocation[]? found = implementation::find_declarations(doc.project, doc.uri, params.position);
-	respond{LspLocation[]}(message, found ?? {});
+	@answer(message, implementation::find_declarations(doc.project, doc.uri, params.position));
 }
 
 fn void? on_implementation(LspMessage* message, TextDocumentPositionParams* params)
 {
 	Document doc = open_document(params.document.uri)!;
-	LspLocation[]? found = implementation::find_implementations(doc.project, doc.uri, params.position);
-	respond{LspLocation[]}(message, found ?? {});
+	@answer(message, implementation::find_implementations(doc.project, doc.uri, params.position));
 }
 
 fn void? on_selection_range(LspMessage* message, SelectionRangeParams* params)
 {
 	Document doc = open_document(params.text_document.uri)!;
-	SelectionRange[]? ranges = selection_ranges::get_selection_ranges(doc.project, doc.uri, params.positions);
-	respond{SelectionRange[]}(message, ranges ?? {});
+	@answer(message, selection_ranges::get_selection_ranges(doc.project, doc.uri, params.positions));
 }
 
 fn void? on_references(LspMessage* message, ReferenceParams* params)
 {
 	Document doc = open_document(params.text_document.uri)!;
-	LspLocation[]? refs = references::find_references(doc.project, doc.uri, params.position, params.context);
-	respond{LspLocation[]}(message, refs ?? {});
+	@answer(message, references::find_references(doc.project, doc.uri, params.position, params.context));
 }
 
 fn void? on_document_highlight(LspMessage* message, TextDocumentPositionParams* params)
 {
 	Document doc = open_document(params.document.uri)!;
-	DocumentHighlight[]? highlights = references::highlights(doc.project, doc.uri, params.position);
-	respond{DocumentHighlight[]}(message, highlights ?? {});
+	@answer(message, references::highlights(doc.project, doc.uri, params.position));
 }
 
 fn void? on_prepare_call_hierarchy(LspMessage* message, TextDocumentPositionParams* params)
 {
 	Document doc = open_document(params.document.uri)!;
-	HierarchyItem[]? items = call_hierarchy::prepare(doc.project, doc.uri, params.position);
-	respond{HierarchyItem[]}(message, items ?? {});
+	@answer(message, call_hierarchy::prepare(doc.project, doc.uri, params.position));
 }
 
 fn void? on_incoming_calls(LspMessage* message, HierarchyItemParams* params)
 {
 	Document doc = open_document(params.item.uri)!;
-	CallHierarchyIncomingCall[]? calls = call_hierarchy::incoming(doc.project, params.item);
-	respond{CallHierarchyIncomingCall[]}(message, calls ?? {});
+	@answer(message, call_hierarchy::incoming(doc.project, params.item));
 }
 
 fn void? on_outgoing_calls(LspMessage* message, HierarchyItemParams* params)
 {
 	Document doc = open_document(params.item.uri)!;
-	CallHierarchyOutgoingCall[]? calls = call_hierarchy::outgoing(doc.project, params.item);
-	respond{CallHierarchyOutgoingCall[]}(message, calls ?? {});
+	@answer(message, call_hierarchy::outgoing(doc.project, params.item));
 }
 
 fn void? on_prepare_type_hierarchy(LspMessage* message, TextDocumentPositionParams* params)
 {
 	Document doc = open_document(params.document.uri)!;
-	HierarchyItem[]? items = implementation::prepare_type_hierarchy(doc.project, doc.uri, params.position);
-	respond{HierarchyItem[]}(message, items ?? {});
+	@answer(message, implementation::prepare_type_hierarchy(doc.project, doc.uri, params.position));
 }
 
 fn void? on_supertypes(LspMessage* message, HierarchyItemParams* params)
 {
 	Document doc = open_document(params.item.uri)!;
-	HierarchyItem[]? items = implementation::supertypes(doc.project, params.item);
-	respond{HierarchyItem[]}(message, items ?? {});
+	@answer(message, implementation::supertypes(doc.project, params.item));
 }
 
 fn void? on_subtypes(LspMessage* message, HierarchyItemParams* params)
 {
 	Document doc = open_document(params.item.uri)!;
-	HierarchyItem[]? items = implementation::subtypes(doc.project, params.item);
-	respond{HierarchyItem[]}(message, items ?? {});
+	@answer(message, implementation::subtypes(doc.project, params.item));
 }
 
 fn void? on_prepare_rename(LspMessage* message, PrepareRenameParams* params)
@@ -852,15 +828,13 @@ fn void? on_prepare_rename(LspMessage* message, PrepareRenameParams* params)
 fn void? on_rename(LspMessage* message, RenameParams* params)
 {
 	Document doc = open_document(params.text_document.uri)!;
-	WorkspaceEdit? edit_res = rename::rename(doc.project, doc.uri, params.position, params.newName);
-	respond{WorkspaceEdit}(message, edit_res ?? { .documentChanges = {} });
+	@answer(message, rename::rename(doc.project, doc.uri, params.position, params.newName));
 }
 
 fn void? on_semantic_tokens(LspMessage* message, SemanticTokensParams* params)
 {
 	Document doc = open_document(params.text_document.uri)!;
-	SemanticTokensResult? tokens_res = semantic_tokens::compute_semantic_tokens(doc.project, doc.uri, client.multiline_tokens);
-	respond{SemanticTokensResult}(message, tokens_res ?? { .data = {} });
+	@answer(message, semantic_tokens::compute_semantic_tokens(doc.project, doc.uri, client.multiline_tokens));
 }
 
 fn void? on_document_symbol(LspMessage* message, DocumentSymbolParams* params)
@@ -868,11 +842,10 @@ fn void? on_document_symbol(LspMessage* message, DocumentSymbolParams* params)
 	Document doc = open_document(params.text_document.uri)!;
 	if (client.hierarchical_symbols)
 	{
-		respond{DocumentSymbol[]}(message, symbols::get_document_symbol_tree(doc.project, doc.uri) ?? {});
+		@answer(message, symbols::get_document_symbol_tree(doc.project, doc.uri));
 		return;
 	}
-	SymbolInformation[]? syms = symbols::get_document_symbols(doc.project, doc.uri);
-	respond{SymbolInformation[]}(message, syms ?? {});
+	@answer(message, symbols::get_document_symbols(doc.project, doc.uri));
 }
 
 fn void? on_workspace_symbol(LspMessage* message, WorkspaceSymbolParams* params)
@@ -906,15 +879,13 @@ fn SymbolInformation[] workspace_symbols(String query)
 fn void? on_inlay_hint(LspMessage* message, InlayHintParams* params)
 {
 	Document doc = open_document(params.text_document.uri)!;
-	InlayHint[]? hints = inlay_hints::get_inlay_hints(doc.project, doc.uri, params.range);
-	respond{InlayHint[]}(message, hints ?? {});
+	@answer(message, inlay_hints::get_inlay_hints(doc.project, doc.uri, params.range));
 }
 
 fn void? on_folding_range(LspMessage* message, FoldingRangeParams* params)
 {
 	Document doc = open_document(params.text_document.uri)!;
-	FoldingRange[]? ranges = folding_ranges::get_folding_ranges(doc.project, doc.uri);
-	respond{FoldingRange[]}(message, ranges ?? {});
+	@answer(message, folding_ranges::get_folding_ranges(doc.project, doc.uri));
 }
 
 fn void? on_formatting(LspMessage* message, DocumentFormattingParams* params)
@@ -922,7 +893,7 @@ fn void? on_formatting(LspMessage* message, DocumentFormattingParams* params)
 	Document doc = open_document(params.text_document.uri)!;
 	TextEdit[]? edits = formatting::format_document(doc.project, doc.uri, params.options);
 	if (catch failure = edits) report_formatting_failure(failure, doc);
-	respond{TextEdit[]}(message, edits ?? {});
+	@answer(message, edits);
 }
 
 fn void? on_range_formatting(LspMessage* message, DocumentRangeFormattingParams* params)
@@ -930,14 +901,13 @@ fn void? on_range_formatting(LspMessage* message, DocumentRangeFormattingParams*
 	Document doc = open_document(params.text_document.uri)!;
 	TextEdit[]? edits = formatting::format_range(doc.project, doc.uri, params.range, params.options);
 	if (catch failure = edits) report_formatting_failure(failure, doc);
-	respond{TextEdit[]}(message, edits ?? {});
+	@answer(message, edits);
 }
 
 fn void? on_code_action(LspMessage* message, CodeActionParams* params)
 {
 	Document doc = open_document(params.text_document.uri)!;
-	CodeAction[]? actions = code_actions::get_code_actions(doc.project, doc.uri, *params);
-	respond{CodeAction[]}(message, actions ?? {});
+	@answer(message, code_actions::get_code_actions(doc.project, doc.uri, *params));
 }
 
 fn void? on_execute_command(LspMessage* message, ExecuteCommandParams* params)
@@ -952,7 +922,7 @@ fn void? on_execute_command(LspMessage* message, ExecuteCommandParams* params)
 			{
 				log::error("Could not save the trust level of %s: %s", params.arguments[0], err);
 			}
-			get_project_for_raw_uri(params.arguments[2]).save_file(params.arguments[2]);
+			core::save_file(get_project_for_raw_uri(params.arguments[2]), params.arguments[2]);
 		}
 	}
 	if (cmd_name == code_actions::CMD_GENERATE_BINDINGS)
@@ -964,14 +934,11 @@ fn void? on_execute_command(LspMessage* message, ExecuteCommandParams* params)
 			String module_name = args[1];
 			String output_path = args[2];
 
-			sz last_slash = output_path.rindex_of_char('/') ?? output_path.rindex_of_char('\\') ?? (sz)0;
+			sz last_slash = output_path.rindex_of_char('/') ?? output_path.rindex_of_char('\\') ?? 0;
 			if (last_slash > 0)
 			{
 				String dir = output_path[:last_slash];
-				if (!file::exists(dir))
-				{
-					(void)path::mkdir(dir, recursive: true);
-				}
+				if (!file::exists(dir)) (void)path::mkdir(dir, recursive: true);
 			}
 
 			BindgenOptions opts = {
@@ -987,12 +954,12 @@ fn void? on_execute_command(LspMessage* message, ExecuteCommandParams* params)
 			if (run_res == 0)
 			{
 				LspProject* proj = project_manager.get_or_create_project_for_uri(uri::from_file_path(tmem, output_path));
-				proj.open_path(output_path);
+				core::open_path(proj, output_path);
 
 				// Queue all open user documents for re-analysis so the new module clears diagnostics
 				proj.requeue_user_files();
 
-				proj.update();
+				core::update(proj);
 			}
 		}
 	}
@@ -1033,16 +1000,16 @@ fn void? on_did_change_watched(LspMessage* message, DidChangeWatchedFilesParams*
 			if (config::is_project_config_file(u.path))
 			{
 				String root = u.path.path_tdirname()!;
-				if (reloaded_roots.add(root)) project_manager.reload_config(root);
+				if (reloaded_roots.add(root)) core::reload_config(&project_manager, root);
 				continue;
 			}
 		}
-		if (ev.type == 3) // FileChangeType.DELETED
+		if (ev.type == DELETED)
 		{
 			LspProject* proj = get_project_for_raw_uri(ev.uri);
-			proj.close_file(ev.uri);
+			core::close_file(proj, ev.uri);
 			proj.requeue_user_files();
-			proj.update();
+			core::update(proj);
 		}
 	}
 }
@@ -1052,7 +1019,7 @@ fn void? on_did_change_watched(LspMessage* message, DidChangeWatchedFilesParams*
 *>
 fn bool is_stdlib_file(String path)
 {
-	if (std_path.len == 0) return false;
+	if (!std_path) return false;
 	Path? root = path::tnew(std_path);
 	if (catch root) return false;
 	String r = uri::normalize_path(tmem, (String)root);
@@ -1077,18 +1044,15 @@ fn String setup_stdlib_path(Allocator alloc)
 	}
 	foreach (line : build_env.trim().tsplit("\n"))
 	{
-		if (line.starts_with("Stdlib"))
+		if (try idx = line.index_of(":") && line.starts_with("Stdlib"))
 		{
-			if (try idx = line.index_of(":"))
+			String raw_path = line[idx + 1..].trim();
+			// c3c prints a stdlib it did not find as `(null)`.
+			if (raw_path != "(null)")
 			{
-				String raw_path = line[idx + 1..].trim();
-				// c3c prints a stdlib it did not find as `(null)`.
-				if (raw_path != "(null)")
-				{
-					set_std_path(raw_path);
-					log::info("Set std-lib path: %s", std_path);
-					return "";
-				}
+				set_std_path(raw_path);
+				log::info("Set std-lib path: %s", std_path);
+				return "";
 			}
 		}
 	}

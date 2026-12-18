@@ -12,8 +12,8 @@ macro query_everywhere(String source)
 	proj.workspace.process_file("/virtual/cycle.c3", source);
 	Uri u = uri::from_file_path(mem, "/virtual/cycle.c3");
 	defer u.free();
-	uint line;
-	uint character;
+	sz line;
+	sz character;
 	foreach (c : source)
 	{
 		@pool()

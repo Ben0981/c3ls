@@ -29,13 +29,13 @@ macro LspDiagnostic[] @saved_free_file(String text)
 	server::project_manager.init(mem);
 	defer server::project_manager.free();
 	LspProject* proj = &server::project_manager.default_project;
-	proj.open_path(std_file);
+	core::open_path(proj, std_file);
 	// A module named after its file, as a file without a `module` line declares.
-	proj.open_file({ .uri = uri::from_file_path(tmem, string::tformat("%s/implicit.c3", d)).to_raw_string(tmem), .language_id = "c3", .version = 1, .text = "fn void helper() {}\n" }, is_open: true);
+	core::open_file(proj, { .uri = uri::from_file_path(tmem, string::tformat("%s/implicit.c3", d)).to_raw_string(tmem), .language_id = "c3", .version = 1, .text = "fn void helper() {}\n" }, is_open: true);
 	String file_uri = uri::from_file_path(tmem, file).to_raw_string(tmem);
-	proj.open_file({ .uri = file_uri, .language_id = "c3", .version = 1, .text = text }, is_open: true);
-	proj.update();
-	proj.save_file(file_uri);
+	core::open_file(proj, { .uri = file_uri, .language_id = "c3", .version = 1, .text = text }, is_open: true);
+	core::update(proj);
+	core::save_file(proj, file_uri);
 	LspDiagnostic[] diags = server::diagnostics_for_path(file, &proj.workspace);
 	LspDiagnostic[] copy = mem::temp_array(LspDiagnostic, diags.len);
 	foreach (i, d2 : diags) copy[i] = { .severity = d2.severity, .message = d2.message.tcopy() };
@@ -72,7 +72,7 @@ fn void free_file_needing_a_build_gets_a_note_instead_of_c3c() => @pool()
 			foreach (d : diags)
 			{
 				ran = ran || d.message == "c3c ran";
-				if (d.message == NOTE && d.severity == 3) notes++;
+				if (d.message == NOTE && d.severity == INFORMATION) notes++;
 			}
 			test::eq(ran, false);
 			test::eq(notes, 1);
@@ -94,11 +94,11 @@ fn void project_file_gets_no_note() => @pool()
 
 	server::project_manager.init(mem);
 	defer server::project_manager.free();
-	server::project_manager.add_workspace_folder({ .uri = uri::from_file_path(tmem, d).to_raw_string(tmem) });
+	core::add_workspace_folder(&server::project_manager, { .uri = uri::from_file_path(tmem, d).to_raw_string(tmem) });
 	String key = uri::from_file_path(tmem, file).path;
 	LspProject* proj = server::project_manager.get_or_create_project_for_path(key);
 	assert(proj != &server::project_manager.default_project);
-	proj.open_file({ .uri = uri::from_file_path(tmem, file).to_raw_string(tmem), .language_id = "c3", .version = 1, .text = text }, is_open: true);
-	proj.update();
+	core::open_file(proj, { .uri = uri::from_file_path(tmem, file).to_raw_string(tmem), .language_id = "c3", .version = 1, .text = text }, is_open: true);
+	core::update(proj);
 	foreach (diag : server::diagnostics_for_path(key, &proj.workspace)) assert(diag.message != NOTE);
 }

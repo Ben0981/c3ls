@@ -3372,8 +3372,8 @@ macro usz count_triggered_at(String marked, String trigger)
 	defer proj.free();
 	proj.workspace.process_file("/virtual/triggered.c3", src);
 	String before = marked[:cut];
-	uint line = (uint)before.count("\n");
-	uint col = (uint)(before.len - (before.rindex_of_char('\n') ?? -1) - 1);
+	sz line = before.count("\n");
+	sz col = before.len - (before.rindex_of_char('\n') ?? -1) - 1;
 	return completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/triggered.c3"), { line, col }, { .triggerKind = TRIGGER_CHARACTER, .triggerCharacter = trigger })!!.len;
 }
 
@@ -3411,8 +3411,8 @@ macro String enum_items_at(String marked)
 	defer proj.free();
 	proj.workspace.process_file("/virtual/enum_items.c3", src);
 	String before = marked[:cut];
-	uint line = (uint)before.count("\n");
-	uint col = (uint)(before.len - (before.rindex_of_char('\n') ?? -1) - 1);
+	sz line = before.count("\n");
+	sz col = before.len - (before.rindex_of_char('\n') ?? -1) - 1;
 	DString out;
 	out.tinit();
 	foreach (item : completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/enum_items.c3"), { line, col }, { .triggerKind = INVOKED })!!)

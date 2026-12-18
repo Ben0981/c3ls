@@ -1,11 +1,5 @@
 module lsp::core::config;
-
-import std::collections::map;
-import std::collections::object;
-import std::encoding::json;
-import std::io;
-
-import uri;
+import std::collections, std::encoding::json, std::io;
 
 const String MANIFEST_CONFIG_NAME = "manifest.json";
 <* Files that make a directory a project root: project files in c3c's lookup order, then a library manifest. *>
@@ -65,20 +59,12 @@ struct ManifestConfig
 	String provides;
 }
 
-fn void load(LspProject* lsp_project, WorkspaceFolder wf, Allocator allocator)
+fn void load(LspProject* lsp_project, String root, Allocator allocator)
 {
-	Uri? uri = uri::parse(allocator, wf.uri);
-	if (catch uri)
-	{
-		log::error("Failed to parse uri: (%s)", wf.uri);
-		return;
-	}
-	defer uri.free();
-
-	Path? root_path = path::tnew(uri.path);
+	Path? root_path = path::tnew(root);
 	if (catch root_path)
 	{
-		log::error("Unknown workspace uri");
+		log::error("Invalid project root: %s", root);
 		return;
 	}
 

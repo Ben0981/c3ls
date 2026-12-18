@@ -30,8 +30,8 @@ macro void @in_workspace(String name, FixtureFile[] files; @body(Path root))
 	defer server::set_std_path(old_std);
 	server::project_manager.init(mem);
 	defer server::project_manager.free();
-	server::project_manager.add_workspace_folder({ .uri = uri::from_file_path(tmem, (String)root.tappend("ws")!!).to_raw_string(tmem) });
-	server::project_manager.initial_process_all();
+	core::add_workspace_folder(&server::project_manager, { .uri = uri::from_file_path(tmem, (String)root.tappend("ws")!!).to_raw_string(tmem) });
+	core::initial_process_all(&server::project_manager);
 	@body(root);
 }
 

@@ -2,7 +2,7 @@ module lsp::completion_ct_keyword_test;
 
 import lsp, lsp::analysis::completion, uri, std::collections::list;
 
-macro CompletionItem[] items_at(String source, uint line, uint character)
+macro CompletionItem[] items_at(String source, sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);
@@ -91,7 +91,7 @@ fn void only_expression_keywords_in_conditions() @test
 	assert(!has(items, "$foreach"));
 }
 
-macro void assert_replaces_typed(CompletionItem[] items, String label, uint start, uint end)
+macro void assert_replaces_typed(CompletionItem[] items, String label, sz start, sz end)
 {
 	foreach (item : items)
 	{

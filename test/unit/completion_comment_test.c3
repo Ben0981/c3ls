@@ -2,7 +2,7 @@ module lsp::completion_comment_test;
 
 import lsp, lsp::analysis::completion, uri, std::collections::list;
 
-fn String[] labels_at(String source, uint line, uint character)
+fn String[] labels_at(String source, sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);

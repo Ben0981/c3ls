@@ -5,7 +5,7 @@ const String SOURCE = "module demo;\n\nenum Color : char { RED, GREEN }\nconstde
 const String TYPING_MODE = "module demo;\n\nenum Color : char { RED, GREEN }\nconstdef Mode : int { FAST = 1, SLOW = 2 }\nfaultdef OOPS;\n\nfn void main()\n{\n\tColor col = RED;\n\tMode mode = Mode.FAST;\n\tfault err = OOPS;\n\tString a = col.description;\n\tString c = err.description;\n\tint d = (int)mode;\n\tmode.\n}\n";
 const String TYPING_TYPE = "module demo;\n\nenum Color : char { RED, GREEN }\n\nfn void main()\n{\n\tColor.\n}\n";
 
-fn String members_at(uint line, uint character, String source = SOURCE) @local
+fn String members_at(sz line, sz character, String source = SOURCE) @local
 {
 	LspProject proj;
 	proj.init(mem);
@@ -30,7 +30,7 @@ fn void constdef_value_has_no_properties() @test => test::eq(members_at(14, 6, T
 fn String members_after(String stmt) @local
 {
 	String source = string::tformat("module demo;\n\nenum Color : char (String hex) { RED { \"f00\" }, GREEN { \"0f0\" } }\nmacro show(v, $m) {}\nmacro typed(int $m) {}\nmacro rt(m) {}\n\nfn void main()\n{\n\t%s\n}\n", stmt);
-	return members_at(9, (uint)stmt.len + 1, source);
+	return members_at(9, stmt.len + 1, source);
 }
 
 fn void enum_type_offers_member_refs_to_ct_macro_param() @test => test::eq(members_after("show(Color.RED, Color."), " RED  GREEN  hex ");

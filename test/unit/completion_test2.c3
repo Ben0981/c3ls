@@ -431,8 +431,8 @@ macro bool matype_offered(String marked)
 	sz offset = marked.index_of("|")!!;
 	proj.workspace.process_file("/virtual/self_init.c3", marked.treplace("|", ""));
 	Uri doc_uri = uri::from_file_path(tmem, "/virtual/self_init.c3");
-	uint line = (uint)marked[:offset].count("\n");
-	uint character = (uint)(offset - (marked[:offset].rindex_of("\n")!! + 1));
+	sz line = marked[:offset].count("\n");
+	sz character = offset - (marked[:offset].rindex_of("\n")!! + 1);
 	foreach (item : completion::resolve(&proj, doc_uri, { line, character })!!)
 	{
 		if (item.label == "matype") return true;
@@ -462,8 +462,8 @@ macro String[] labels_at(String marked)
 
 	sz offset = marked.index_of("|")!!;
 	proj.workspace.process_file("/virtual/number.c3", marked.treplace("|", ""));
-	uint line = (uint)marked[:offset].count("\n");
-	uint character = (uint)(offset - (marked[:offset].rindex_of("\n")!! + 1));
+	sz line = marked[:offset].count("\n");
+	sz character = offset - (marked[:offset].rindex_of("\n")!! + 1);
 	List{String} labels;
 	labels.tinit();
 	foreach (item : completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/number.c3"), { line, character })!!) labels.push(item.label);

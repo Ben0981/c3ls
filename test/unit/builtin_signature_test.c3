@@ -2,7 +2,7 @@ module lsp::builtin_signature_test;
 
 import lsp, lsp::analysis::completion, lsp::analysis::signature_help, analyzer::core::constants, uri, std::collections::list;
 
-macro CompletionItem item_at(String source, uint line, uint character, String label)
+macro CompletionItem item_at(String source, sz line, sz character, String label)
 {
 	LspProject proj;
 	proj.init(mem);

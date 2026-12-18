@@ -447,5 +447,5 @@ fn void main()
 		foreach (name : wanted[i]) assert(labels.str_view().contains(name), "%s missing at %s:%s", name, pos, labels.str_view());
 	}
 	assert(hover::hover(&proj, doc_uri, { 26, 18 })!!.contains("int size"));
-	test::eq(definition::goto_definition(&proj, doc_uri, { 26, 18 })!![0].range.start.line, 17u);
+	test::eq(definition::goto_definition(&proj, doc_uri, { 26, 18 })!![0].range.start.line, 17);
 }

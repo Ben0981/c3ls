@@ -53,7 +53,7 @@ fn String expansion_at(LspProject* proj, String needle, int nth = 0)
 	for (int i = 0; i < nth; i++) index += APP[index + 1..].index_of(needle)!! + 1;
 	String before = APP[:index];
 	sz line_start = (before.rindex_of_char('\n') ?? -1) + 1;
-	LspPosition pos = { .line = (uint)before.count("\n"), .character = (uint)(index - line_start) };
+	LspPosition pos = { .line = before.count("\n"), .character = index - line_start };
 	String h = hover::hover(proj, uri::from_file_path(tmem, "/virtual/app.c3"), pos) ?? "";
 	return h[h.index_of("**Macro Expansion:**") ?? h.len..];
 }

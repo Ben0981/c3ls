@@ -1379,23 +1379,23 @@ fn List{String} split_lines_with_newline(Allocator allocator, String s) @local
 
 fn LspRange get_line_range(List{String} old_lines, sz from_line, sz to_line) @local
 {
-	LspPosition start_pos = { .line = (uint)from_line, .character = 0 };
+	LspPosition start_pos = { .line = from_line, .character = 0 };
 	LspPosition end_pos;
 
 	if (to_line < old_lines.len())
 	{
-		end_pos = { .line = (uint)to_line, .character = 0 };
+		end_pos = { .line = to_line, .character = 0 };
 	}
 	else
 	{
 		sz last_idx = old_lines.len() > 0 ? old_lines.len() - 1 : 0;
 		if (old_lines.len() > 0 && !old_lines[last_idx].ends_with("\n"))
 		{
-			end_pos = { .line = (uint)last_idx, .character = (uint)old_lines[last_idx].len };
+			end_pos = { .line = last_idx, .character = old_lines[last_idx].len };
 		}
 		else
 		{
-			end_pos = { .line = (uint)to_line, .character = 0 };
+			end_pos = { .line = to_line, .character = 0 };
 		}
 	}
 
@@ -1479,10 +1479,10 @@ fn String apply_text_edits(Allocator allocator, String content, TextEdit[] edits
 
 	for (sz i = 0; i < num_lines; i++)
 	{
-		if (edit_idx < edits.len && (sz)edits[edit_idx].range.start.line == i)
+		if (edit_idx < edits.len && edits[edit_idx].range.start.line == i)
 		{
 			out.append(edits[edit_idx].newText);
-			i = max(i, min((sz)edits[edit_idx].range.end.line, num_lines)) - 1;
+			i = max(i, min(edits[edit_idx].range.end.line, num_lines)) - 1;
 			edit_idx++;
 		}
 		else
@@ -1500,7 +1500,7 @@ fn String apply_text_edits(Allocator allocator, String content, TextEdit[] edits
 	return out.str_view().copy(allocator);
 }
 
-faultdef SYNTAX_ERROR, CODE_CHANGED;
+excuse { SYNTAX_ERROR, CODE_CHANGED }
 
 <*
  `source` parsed, with its tokens and comments and their syntax.
@@ -1681,10 +1681,10 @@ fn sz last_token_on_line(Token[] tokens, int line) @local
 <*
  Byte offsets of the start of line `first` and the end of line `last` of `text`.
 *>
-fn sz[2] line_span(String text, int first, int last) @local
+fn sz[2] line_span(String text, sz first, sz last) @local
 {
-	sz start = utils::compute_byte_offset(text, (uint)first, 0);
-	sz end = utils::compute_byte_offset(text, (uint)last, 0);
+	sz start = utils::compute_byte_offset(text, first, 0);
+	sz end = utils::compute_byte_offset(text, last, 0);
 	end = text.index_of_char_from('\n', end) ?? text.len;
 	return { start, end };
 }
@@ -1723,8 +1723,8 @@ fn TextEdit[]? format_range(LspProject* project, Uri uri, LspRange range, Format
 		last = new_last;
 	}
 
-	int old_first_line = before[first].start.line;
-	int old_last_line = before[last].end().line;
+	sz old_first_line = before[first].start.line;
+	sz old_last_line = before[last].end().line;
 	sz[2] old_span = line_span(sf.content, old_first_line, old_last_line);
 	sz[2] new_span = line_span(formatted, after[first].start.line, after[last].end().line);
 	String old_text = sf.content[old_span[0]:old_span[1] - old_span[0]];
@@ -1734,13 +1734,13 @@ fn TextEdit[]? format_range(LspProject* project, Uri uri, LspRange range, Format
 	TextEdit[] edits = alloc::alloc_array(tmem, TextEdit, 1);
 	if (old_span[1] < sf.content.len)
 	{
-		edits[0] = { .range = { .start = { .line = (uint)old_first_line }, .end = { .line = (uint)old_last_line + 1 } }, .newText = new_text.tconcat("\n") };
+		edits[0] = { .range = { .start = { .line = old_first_line }, .end = { .line = old_last_line + 1 } }, .newText = new_text.tconcat("\n") };
 		return edits;
 	}
-	sz last_line_start = utils::compute_byte_offset(sf.content, (uint)old_last_line, 0);
+	sz last_line_start = utils::compute_byte_offset(sf.content, old_last_line, 0);
 	String last_line = sf.content[last_line_start..];
 	edits[0] = {
-		.range = { .start = { .line = (uint)old_first_line }, .end = { .line = (uint)old_last_line, .character = (uint)core::utf16_units(last_line) } },
+		.range = { .start = { .line = old_first_line }, .end = { .line = old_last_line, .character = core::utf16_units(last_line) } },
 		.newText = new_text
 	};
 	return edits;

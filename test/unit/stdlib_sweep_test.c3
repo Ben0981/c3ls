@@ -85,7 +85,7 @@ fn void sweep() @test
 				@pool()
 				{
 					if (!is_name(t.kind)) continue;
-					LspPosition pos = { (uint)t.start.line, (uint)t.start.column };
+					LspPosition pos = { t.start.line, t.start.column };
 					TokenKind prev = i > 0 ? toks[i - 1].kind : EOF;
 					TokenKind next = i + 1 < toks.len ? toks[i + 1].kind : EOF;
 					String row = string::tformat("%s:%d:%d\t%s\t%s\t%s\t%s\t%s", full[std_root.len + 1..], t.start.line + 1, t.start.column + 1,
@@ -97,7 +97,7 @@ fn void sweep() @test
 					if (d.len == 0) io::fprintfn(&out, "DEF\t%s", row)!!;
 
 					bool is_decl = d.len > 0 && d[0].uri == raw_uri && d[0].range.start.line == pos.line && d[0].range.start.character == pos.character;
-					LspPosition end = { (uint)t.end().line, (uint)t.end().column };
+					LspPosition end = { t.end().line, t.end().column };
 					if (try items = completion::resolve(proj, u, end))
 					{
 						if (!is_decl && !has_label(items, t.value())) io::fprintfn(&out, "CMISS\t%s\t%d", row, items.len)!!;

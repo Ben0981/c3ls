@@ -1,11 +1,11 @@
 module lsp::local_scope_test @test;
 import lsp, uri, std::collections::list;
 
-macro uint[2] at(String marked) @local
+macro sz[2] at(String marked) @local
 {
 	sz cut = marked.index_of_char('|')!!;
 	String before = marked[:cut];
-	return { (uint)before.count("\n"), (uint)(before.len - (before.rindex_of_char('\n') ?? -1) - 1) };
+	return { before.count("\n"), before.len - (before.rindex_of_char('\n') ?? -1) - 1 };
 }
 
 macro String unmarked(String marked) @local
@@ -23,7 +23,7 @@ macro String definition_lines(String marked)
 	proj.init(mem);
 	defer proj.free();
 	proj.workspace.process_file("/virtual/scope.c3", unmarked(marked));
-	uint[2] pos = at(marked);
+	sz[2] pos = at(marked);
 	DString out;
 	out.tinit();
 	foreach (loc : definition::goto_definition(&proj, uri::from_file_path(tmem, "/virtual/scope.c3"), { pos[0], pos[1] }) ?? (LspLocation[]){})
@@ -42,7 +42,7 @@ macro String locals_at(String marked)
 	proj.init(mem);
 	defer proj.free();
 	proj.workspace.process_file("/virtual/scope.c3", unmarked(marked));
-	uint[2] pos = at(marked);
+	sz[2] pos = at(marked);
 	DString out;
 	out.tinit();
 	foreach (item : completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/scope.c3"), { pos[0], pos[1] }, { .triggerKind = INVOKED })!!)

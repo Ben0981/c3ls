@@ -40,7 +40,7 @@ fn bool visit(Node* child, Node* parent, VisitorHooks hooks, void* data)
 	return true;
 }
 
-faultdef VISIT_BREAK;
+excuse { VISIT_BREAK }
 
 <*
  The children of `parent` being visited; each method fails with VISIT_BREAK when a hook asks to stop.

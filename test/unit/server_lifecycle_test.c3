@@ -17,14 +17,14 @@ fn void test_server_initialize_and_config_load()
 	defer proj.free();
 	// Verify initialize with rootUri sets config.root_path properly
 	String init_req = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":1234,"rootUri":"file:///tmp/mock_workspace"}}`;
-	IoDecodeResult decoded = translator::decode(mem, init_req)!!;
-	defer decoded.message.free();
+	LspMessage decoded = translator::decode(mem, init_req)!!;
+	defer decoded.free();
 
-	assert(decoded.message.method == INITIALIZE);
-	assert(decoded.message.params.initialize.root_uri.len > 0);
+	assert(decoded.method == INITIALIZE);
+	assert(decoded.params.initialize.root_uri.len > 0);
 
 	WorkspaceFolder wf = {
-		.uri = decoded.message.params.initialize.root_uri,
+		.uri = decoded.params.initialize.root_uri,
 		.name = "mock_workspace"
 	};
 	// Uri parsing validation
@@ -60,11 +60,11 @@ fn void test_full_server_dispatch_flow()
 	defer proj.free();
 	// 1. Send didOpen
 	String open_req = `{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///test_dispatch.c3","languageId":"c3","version":1,"text":"module dispatch_test;\nfn int calculate(int a) { return a * 2; }\nfn void main() {\n  int res = calculate(5);\n}\n"}}}`;
-	IoDecodeResult open_msg = translator::decode(mem, open_req)!!;
-	defer open_msg.message.free();
+	LspMessage open_msg = translator::decode(mem, open_req)!!;
+	defer open_msg.free();
 
-	proj.open_file(open_msg.message.params.did_open.document);
-	proj.update();
+	core::open_file(&proj, open_msg.params.did_open.document);
+	core::update(&proj);
 	// 2. Query hover on `calculate`
 	Uri doc_uri = uri::from_file_path(mem, "/test_dispatch.c3");
 	defer doc_uri.free();
@@ -79,11 +79,11 @@ fn void test_full_server_dispatch_flow()
 	assert(locs[0].range.start.line == 1);
 	// 4. Send didChange
 	String change_req = `{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///test_dispatch.c3","version":2},"contentChanges":[{"text":"module dispatch_test;\nfn int calculate_new(int a) { return a * 3; }\nfn void main() {\n  int res = calculate_new(5);\n}\n"}]}}`;
-	IoDecodeResult change_msg = translator::decode(mem, change_req)!!;
-	defer change_msg.message.free();
+	LspMessage change_msg = translator::decode(mem, change_req)!!;
+	defer change_msg.free();
 
-	proj.change_file(change_msg.message.params.did_change);
-	proj.update();
+	core::change_file(&proj, change_msg.params.did_change);
+	core::update(&proj);
 	// Verify reindexed symbol
 	LspPosition new_hover_pos = {.line = 3,.character = 14 };
 	String new_hover_content = analysis::hover::hover(&proj, doc_uri, new_hover_pos)!!;
@@ -92,9 +92,9 @@ fn void test_full_server_dispatch_flow()
 
 fn void initialize_options_replace_owned_paths()
 {
-	IoDecodeResult res = translator::decode(tmem, `{"id":1,"method":"initialize","params":{"initializationOptions":{"compiler_path":"/a/c3c","stdlib_path":"/a/lib/"}}}`)!!;
-	server::on_initialize(&res.message, &res.message.params.initialize)!!;
-	server::on_initialize(&res.message, &res.message.params.initialize)!!;
+	LspMessage message = translator::decode(tmem, `{"id":1,"method":"initialize","params":{"initializationOptions":{"compiler_path":"/a/c3c","stdlib_path":"/a/lib/"}}}`)!!;
+	server::on_initialize(&message, &message.params.initialize)!!;
+	server::on_initialize(&message, &message.params.initialize)!!;
 	test::eq(server::compiler_path, "/a/c3c");
 	test::eq(server::std_path, "/a/lib");
 	server::set_std_path("");
@@ -104,8 +104,8 @@ fn void initialize_options_replace_owned_paths()
 
 fn void request_with_invalid_uri_fails()
 {
-	IoDecodeResult res = translator::decode(tmem, `{"id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"not a uri"},"position":{"line":0,"character":0}}}`)!!;
-	assert(@catch(server::on_hover(&res.message, &res.message.params.hover)));
+	LspMessage message = translator::decode(tmem, `{"id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"not a uri"},"position":{"line":0,"character":0}}}`)!!;
+	assert(@catch(server::on_hover(&message, &message.params.hover)));
 }
 
 fn void stdlib_detection_reports_unstartable_compiler()

@@ -127,12 +127,12 @@ fn LspRange to_lsp_range(Range r)
 {
 	return {
 		.start = {
-			.line = r.start.line >= 0 ? (uint)r.start.line : 0,
-			.character = r.start.column >= 0 ? (uint)r.start.column : 0
+			.line = max(r.start.line, 0),
+			.character = max(r.start.column, 0)
 		},
 		.end = {
-			.line = r.end.line >= 0 ? (uint)r.end.line : (r.start.line >= 0 ? (uint)r.start.line : 0),
-			.character = r.end.column >= 0 ? (uint)r.end.column : (r.start.column >= 0 ? (uint)r.start.column : 0)
+			.line = r.end.line >= 0 ? r.end.line : max(r.start.line, 0),
+			.character = r.end.column >= 0 ? r.end.column : max(r.start.column, 0)
 		}
 	};
 }

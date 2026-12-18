@@ -14,7 +14,7 @@ macro CompletionItem item_after(String typed, String label)
 	proj.workspace.process_file("/virtual/other.c3", OTHER);
 	proj.workspace.process_file("/virtual/app.c3", string::tformat("module app;\nimport other;\nfn void main()\n{\n\t%s\n}\n", typed));
 	Uri u = uri::from_file_path(tmem, "/virtual/app.c3");
-	foreach (item : completion::resolve(&proj, u, { .line = 4, .character = 1 + (uint)typed.len })!!)
+	foreach (item : completion::resolve(&proj, u, { .line = 4, .character = 1 + typed.len })!!)
 	{
 		if (item.label == label) return { .kind = item.kind, .insertText = item.insertText.tcopy() };
 	}

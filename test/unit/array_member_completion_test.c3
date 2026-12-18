@@ -3,7 +3,7 @@ import lsp, uri;
 
 const String SOURCE = "module demo;\nconst int[4] ARR = { 1, 2, 3, 4 };\n\nfn void main()\n{\n\tchar[lengthof(ARR)] computed;\n\tchar[4] plain;\n\tchar[] slice = &plain;\n\tusz n = computed.len + plain.len + slice.len;\n}\n";
 
-fn String members_at(uint character) @local
+fn String members_at(sz character) @local
 {
 	LspProject proj;
 	proj.init(mem);

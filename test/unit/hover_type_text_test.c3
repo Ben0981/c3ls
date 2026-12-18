@@ -3,7 +3,7 @@ import lsp, uri;
 
 const String SOURCE = "module demo;\nconst int[4] ARR = { 1, 2, 3, 4 };\n\nfn char[4]? get_names() => { 'a', 'b', 'c', 'd' };\n\nstruct Block @align(lengthof(ARR) * 4)\n{\n\tint x;\n}\n\nfn void main()\n{\n\tchar[lengthof(ARR)] first, second;\n\tif (try char[lengthof(ARR)] names = get_names())\n\t{\n\t\tfirst = names;\n\t}\n\tsecond = first;\n\tBlock b;\n}\n";
 
-fn String hover_at(uint line, uint character, String source = SOURCE) @local
+fn String hover_at(sz line, sz character, String source = SOURCE) @local
 {
 	LspProject proj;
 	proj.init(mem);

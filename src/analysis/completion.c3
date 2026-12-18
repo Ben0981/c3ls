@@ -75,7 +75,7 @@ struct Context
 *>
 fn TextEdit* replace_typed(Context* ctx, String text) @local
 {
-	LspPosition start = { .line = ctx.position.line, .character = ctx.position.character - (uint)ctx.prefix.len };
+	LspPosition start = { .line = ctx.position.line, .character = ctx.position.character - ctx.prefix.len };
 	return alloc::new(tmem, TextEdit, { .range = { .start = start, .end = ctx.position }, .newText = text });
 }
 
@@ -1000,7 +1000,7 @@ fn void provide_named_args(Context* ctx, List{CompletionItem}* items)
 		if (fuzzy_match(pname, ctx.prefix))
 		{
 			String ptype = declaration::type_text(ctx.ws.ctx, vd.type) ?: "any";
-			String sort_prefix = (param_pos_idx == (sz)target_info.active_param) ? "0002" : "0004";
+			String sort_prefix = (param_pos_idx == target_info.active_param) ? "0002" : "0004";
 			items.push(
 			{
 				.label = string::tformat("%s:", pname),
@@ -1457,8 +1457,7 @@ fn String designated_struct_at(Context* ctx, SourceFile* sf) @local
 fn Node*? type_or_symbol(Context* ctx, String name) @local
 {
 	if (try node = query::find_type_node_in_context(ctx.ws.ctx, ctx.sf, name, ctx.loc)) return node;
-	List{SymbolEntry} syms = ctx.ws.find_symbol_by_name(name, ctx.sf);
-	return syms.len() > 0 && syms.get(0).node ? syms.get(0).node : NOT_FOUND~;
+	return ctx.ws.find_symbol_by_name(name, ctx.sf);
 }
 
 fn void detect_access_context(Context* ctx, SourceFile* sf)
@@ -2978,18 +2977,8 @@ fn void resolve_item(LspProject* project, CompletionItem* item)
 
 	String sym_name = item.label;
 
-	if (catch target_node)
-	{
-		List{SymbolEntry} syms = project.workspace.find_symbol_by_name(sym_name);
-		if (syms.len() == 0 && sym_name.starts_with("@"))
-		{
-			syms = project.workspace.find_symbol_by_name(sym_name.strip_prefix("@"));
-		}
-		if (syms.len() > 0 && syms.get(0).node)
-		{
-			target_node = syms.get(0).node;
-		}
-	}
+	if (catch target_node) target_node = project.workspace.find_symbol_by_name(sym_name);
+	if (!@ok(target_node) && sym_name.starts_with("@")) target_node = project.workspace.find_symbol_by_name(sym_name.strip_prefix("@"));
 
 	if (catch target_node) return;
 

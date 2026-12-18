@@ -3,7 +3,7 @@ import lsp, uri;
 
 const String SOURCE = "module demo;\n\nstruct Point { int x; }\nfn int Point.get(&self) => self.x;\nstruct ByValue { inline Point pt; }\nstruct ByArray { inline Point[2] pts; }\nstruct ByPointer { inline Point* pp; }\n\nfn void main()\n{\n\tByValue bv;\n\tByArray ba;\n\tByPointer bp;\n\tint q = bv.x + ba.pts[0].x + bp.pp.x;\n}\n";
 
-fn String members_at(uint character) @local
+fn String members_at(sz character) @local
 {
 	LspProject proj;
 	proj.init(mem);

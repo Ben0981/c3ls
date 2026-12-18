@@ -47,7 +47,7 @@ fn LspPosition after(String needle, int nth = 0)
 		if (i == nth)
 		{
 			sz end = idx + needle.len;
-			uint line = 0;
+			sz line = 0;
 			sz line_start = 0;
 			foreach (j, c : SRC[:end])
 			{
@@ -57,7 +57,7 @@ fn LspPosition after(String needle, int nth = 0)
 					line_start = j + 1;
 				}
 			}
-			return { .line = line, .character = (uint)(end - line_start) };
+			return { .line = line, .character = end - line_start };
 		}
 		from = idx + needle.len;
 	}
@@ -154,7 +154,7 @@ fn void hover_and_definition_bitstruct_flag_designators() @test
 	// `{ .c|tl, ...`, `.s|p }` and `{ .s|p }`.
 	LspPosition[3] positions = { { 9, 10 }, { 9, 16 }, { 10, 10 } };
 	String[3] fields = { "ctl", "sp", "sp" };
-	uint[3] lines = { 4, 5, 5 };
+	sz[3] lines = { 4, 5, 5 };
 	foreach (i, pos : positions)
 	{
 		String h = hover::hover(&proj, u, pos)!!;
@@ -194,7 +194,7 @@ fn List{String} labels_at(String marked)
 	proj.init(mem);
 	defer proj.free();
 	proj.workspace.process_file("/virtual/marked.c3", src);
-	uint line;
+	sz line;
 	sz line_start;
 	foreach (j, c : src[:cut])
 	{
@@ -202,7 +202,7 @@ fn List{String} labels_at(String marked)
 		line++;
 		line_start = j + 1;
 	}
-	LspPosition pos = { line, (uint)(cut - line_start) };
+	LspPosition pos = { line, cut - line_start };
 	CompletionItem[] items = completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/marked.c3"), pos)!!;
 	List{String} labels;
 	labels.tinit();

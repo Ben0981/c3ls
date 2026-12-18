@@ -66,7 +66,7 @@ macro bool module_alias_offered(String between)
 	proj.workspace.process_file("/virtual/both.c3", src);
 	Uri u = uri::from_file_path(tmem, "/virtual/both.c3");
 	sz line = src.count("\n") - 2;
-	foreach (item : completion::resolve(&proj, u, { .line = (uint)line, .character = 4 })!!)
+	foreach (item : completion::resolve(&proj, u, { .line = line, .character = 4 })!!)
 	{
 		if (item.label == "hid_mod") return true;
 	}

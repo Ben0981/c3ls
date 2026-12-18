@@ -4,7 +4,7 @@ import lsp;
 import uri;
 import std::io;
 
-fn String format_code(String code, uint tab_size = 4, bool insert_spaces = false)
+fn String format_code(String code, sz tab_size = 4, bool insert_spaces = false)
 {
 	LspProject proj;
 	proj.init(mem);

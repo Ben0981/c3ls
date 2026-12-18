@@ -51,7 +51,7 @@ fn void test_out_of_order_module_import_diagnostics()
 	String main_code = "module lsp;\nimport lsp::server;\nfn void run() { server::start(); }\n";
 	String server_code = "module lsp::server;\nfn void start() {}\n";
 	// Open File A FIRST, then File B
-	proj.open_file(
+	core::open_file(&proj, 
 	{
 		.uri = "file:///virtual/main.c3",
 		.language_id = "c3",
@@ -60,7 +60,7 @@ fn void test_out_of_order_module_import_diagnostics()
 	}
 	);
 
-	proj.open_file(
+	core::open_file(&proj, 
 	{
 		.uri = "file:///virtual/server.c3",
 		.language_id = "c3",
@@ -69,7 +69,7 @@ fn void test_out_of_order_module_import_diagnostics()
 	}
 	);
 	// Run two-phase update
-	proj.update();
+	core::update(&proj);
 	// Verify that NO false "No module 'lsp::server' found" diagnostic was emitted on main.c3
 	LspDiagnostic[] diags = proj.workspace.get_diagnostics("/virtual/main.c3");
 	assert(diags.len == 0);

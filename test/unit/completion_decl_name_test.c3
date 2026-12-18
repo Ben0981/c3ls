@@ -2,7 +2,7 @@ module lsp::completion_decl_name_test;
 
 import lsp, lsp::analysis::completion, uri, std::collections::list;
 
-fn String[] labels_at(String source, uint line, uint character, CompletionContext context = {})
+fn String[] labels_at(String source, sz line, sz character, CompletionContext context = {})
 {
 	LspProject proj;
 	proj.init(mem);

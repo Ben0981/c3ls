@@ -70,7 +70,7 @@ fn void function_alias_is_one_symbol_with_module_path()
  Inserted text of each `Foo` offered after typing `typed` in `app`, which
  imports `imports`, keyed by its `data`; `ma` and `mb` both declare `Foo`.
 *>
-macro String[] foo_inserts(String imports, String typed, uint line, uint character)
+macro String[] foo_inserts(String imports, String typed, sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);
@@ -115,7 +115,7 @@ macro String[] inserts_by_module(String lib_src, String app_src, String label)
 	Uri u = uri::from_file_path(tmem, "/virtual/app.c3");
 	List{String} out;
 	out.tinit();
-	foreach (item : completion::resolve(&proj, u, { .line = 3, .character = (uint)app_src.tsplit("\n")[3].len })!!)
+	foreach (item : completion::resolve(&proj, u, { .line = 3, .character = app_src.tsplit("\n")[3].len })!!)
 	{
 		if (item.label == label) out.push(string::tformat("%s=%s", item.data, item.insertText));
 	}

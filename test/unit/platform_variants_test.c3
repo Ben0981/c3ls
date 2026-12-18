@@ -25,12 +25,12 @@ macro void close(LspProject* proj)
 	mem::free(proj);
 }
 
-macro sz definitions_at(LspProject* proj, String file, uint line, uint character)
+macro sz definitions_at(LspProject* proj, String file, sz line, sz character)
 {
 	return definition::goto_definition(proj, uri::from_file_path(tmem, file), { line, character })!!.len;
 }
 
-macro bool completes(LspProject* proj, String file, uint line, uint character, String label)
+macro bool completes(LspProject* proj, String file, sz line, sz character, String label)
 {
 	foreach (item : completion::resolve(proj, uri::from_file_path(tmem, file), { line, character })!!) if (item.label == label) return true;
 	return false;
@@ -64,7 +64,7 @@ fn void platform_code_sees_its_own_variant() @test
 	assert(!completes(proj, "/virtual/win.c3", 3, 32, "posix_field"));
 }
 
-macro String hover_in_project(String[] features, String path, String source, uint line, uint character)
+macro String hover_in_project(String[] features, String path, String source, sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);
@@ -73,8 +73,8 @@ macro String hover_in_project(String[] features, String path, String source, uin
 	foreach (i, f : features) own[i] = f.copy(mem);
 	proj.config.features = own;
 	Uri u = uri::from_file_path(tmem, path);
-	proj.open_file({ .uri = u.to_raw_string(tmem), .language_id = "c3", .version = 1, .text = source });
-	proj.update();
+	core::open_file(&proj, { .uri = u.to_raw_string(tmem), .language_id = "c3", .version = 1, .text = source });
+	core::update(&proj);
 	return hover::hover(&proj, u, { line, character })!!.tcopy();
 }
 

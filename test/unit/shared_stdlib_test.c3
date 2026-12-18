@@ -31,8 +31,8 @@ macro bool @offers(Path root, String path, String label)
 {
 	LspProject* proj = workspace_fixture::project_of(root, path);
 	String text = "module app;\nimport std::shared;\nfn void main() { Thing t; t. }\n";
-	proj.open_file({ .uri = workspace_fixture::doc_uri(root, path), .language_id = "c3", .version = 1, .text = text }, is_open: true);
-	proj.update();
+	core::open_file(proj, { .uri = workspace_fixture::doc_uri(root, path), .language_id = "c3", .version = 1, .text = text }, is_open: true);
+	core::update(proj);
 	foreach (item : completion::resolve(proj, uri::parse(tmem, workspace_fixture::doc_uri(root, path))!!, { .line = 2, .character = 29 })!!)
 	{
 		if (item.label == label) return true;
@@ -68,8 +68,8 @@ fn void editing_a_shared_file_parses_a_private_copy()
 		LspProject* p2 = workspace_fixture::project_of(root, "ws/p2/a.c3");
 		SourceFile* shared = server::project_manager.shared_files.files.get(std_key)!!;
 
-		p1.open_file({ .uri = workspace_fixture::doc_uri(root, "std/shared.c3"), .language_id = "c3", .version = 1, .text = "module std::shared;\nfn void edited_fn() {}\n" }, is_open: true);
-		p1.update();
+		core::open_file(p1, { .uri = workspace_fixture::doc_uri(root, "std/shared.c3"), .language_id = "c3", .version = 1, .text = "module std::shared;\nfn void edited_fn() {}\n" }, is_open: true);
+		core::update(p1);
 
 		assert(p1.workspace.ctx.files.get(std_key)!! != shared);
 		assert(p1.workspace.ctx.registry.functions.has_key("std::shared::edited_fn"));
@@ -95,9 +95,9 @@ fn void closing_a_stdlib_file_shares_it_again()
 		LspProject* p1 = workspace_fixture::project_of(root, "ws/p1/a.c3");
 
 		server::on_did_open(null, &&(DidOpenParams){ .document = { .uri = std_uri, .language_id = "c3", .version = 1, .text = SHARED_SOURCE } })!!;
-		pm.update_all();
+		core::update_all(pm);
 		server::on_did_close(null, &&(DidCloseParams){ .document = { .uri = std_uri } })!!;
-		pm.update_all();
+		core::update_all(pm);
 		SourceFile* shared = pm.shared_files.files.get(key)!!;
 		assert(p1.workspace.ctx.files.get(key)!! == shared);
 		assert(p2.workspace.ctx.files.get(key)!! == shared);
@@ -107,7 +107,7 @@ fn void closing_a_stdlib_file_shares_it_again()
 		server::on_did_open(null, &&(DidOpenParams){ .document = { .uri = std_uri, .language_id = "c3", .version = 1, .text = SHARED_SOURCE } })!!;
 		file::save(root.tappend("std/shared.c3")!!, "module std::shared;\nfn void saved_fn() {}\n")!!;
 		server::on_did_close(null, &&(DidCloseParams){ .document = { .uri = std_uri } })!!;
-		pm.update_all();
+		core::update_all(pm);
 		shared = pm.shared_files.files.get(key)!!;
 		assert(shared.content.contains("saved_fn"));
 		assert(p1.workspace.ctx.files.get(key)!! == shared);

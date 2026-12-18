@@ -3,7 +3,7 @@ import lsp, uri;
 
 const String SOURCE = "module demo;\nimport std::io;\n\nmacro int int[<*>].isum(self) => self[0];\nmacro float float[<*>].fmag(self) => self[0];\nfn float float[<2>].cross2(self, float[<2>] o) => self.x * o.y - self.y * o.x;\nfn float float[<3>].only3(self) => self.z;\nmacro uint uint[*].h(&self) => (*self)[0];\nfn int int[4].first4(self) => self[0];\n\nfn void main()\n{\n\tint[<4>] iv = { 1, 2, 3, 4 };\n\tfloat[<2>] f2 = { 1, 2 };\n\tfloat[<3>] f3 = { 1, 2, 3 };\n\tuint[4] ua = { 1, 2, 3, 4 };\n\tint[4] ia = { 1, 2, 3, 4 };\n\tint q = iv.x + ia.len + (int)ua.len;\n\tfloat r = f2.x + f3.x;\n}\n";
 
-fn String members_at(uint line, uint character) @local
+fn String members_at(sz line, sz character) @local
 {
 	LspProject proj;
 	proj.init(mem);

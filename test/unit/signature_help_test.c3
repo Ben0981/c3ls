@@ -193,7 +193,7 @@ fn void signature_help_skips_block_comments()
 	}
 }
 
-macro SignatureInformation @fn_pointer_signature(String source, uint line, uint character)
+macro SignatureInformation @fn_pointer_signature(String source, sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);

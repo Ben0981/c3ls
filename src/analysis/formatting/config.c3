@@ -1,7 +1,7 @@
 module lsp::analysis::formatting;
 import lsp, std::io, std::io::path;
 
-faultdef INVALID_CONFIG;
+excuse { INVALID_CONFIG }
 
 const String CONFIG_FILE_NAME = ".c3fmt";
 
@@ -86,7 +86,7 @@ fn FormatConfig config_from_options(FormattingOptions options)
 {
 	FormatConfig config = DEFAULT_CONFIG;
 	config.use_tabs = !options.insert_spaces;
-	if (options.tab_size)
+	if (options.tab_size > 0)
 	{
 		config.tab_size = options.tab_size;
 		config.indent_width = options.tab_size;
@@ -107,7 +107,7 @@ fn bool? parse_bool(String value) @local
 
 fn sz? parse_size(String value) @local
 {
-	sz? size = value.to_long();
+	sz? size = string::to_integer{sz}(value);
 	if (catch size) return INVALID_CONFIG~;
 	return size < 0 ? INVALID_CONFIG~ : size;
 }

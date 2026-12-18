@@ -36,7 +36,7 @@ macro void @mac() {}
 macro void @bmac() @builtin {}
 `;
 
-macro CompletionItem item_at(String label, uint line, uint character)
+macro CompletionItem item_at(String label, sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);
@@ -50,7 +50,7 @@ macro CompletionItem item_at(String label, uint line, uint character)
 	unreachable("No completion '%s' at %d:%d", label, line, character);
 }
 
-macro String insert_text_at(String label, uint line, uint character)
+macro String insert_text_at(String label, sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);

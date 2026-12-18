@@ -22,8 +22,8 @@ struct TextDocumentItem
 
 struct LspPosition
 {
-	uint line;
-	uint character;
+	sz line;
+	sz character;
 }
 
 struct LspRange
@@ -36,15 +36,6 @@ struct LspLocation
 {
 	DocumentUri uri;
 	LspRange range;
-}
-
-struct Diagnostic
-{
-	LspRange range;
-	DiagnosticSeverity severity;
-	String source;
-	String message;
-	DiagnosticTag[] tags;
 }
 
 struct MarkupContent
@@ -157,14 +148,14 @@ struct SignatureInformation
 	String label;
 	MarkupContent documentation;
 	ParameterInformation[] parameters;
-	uint activeParameter;
+	sz activeParameter;
 }
 
 struct SignatureHelpResult
 {
 	SignatureInformation[] signatures;
-	uint activeSignature;
-	uint activeParameter;
+	sz activeSignature;
+	sz activeParameter;
 }
 
 struct TextEdit
@@ -333,7 +324,7 @@ struct ExecuteCommandParams
 struct FileEvent
 {
 	DocumentUri uri;
-	int type;
+	FileChangeType type;
 }
 
 struct DidChangeWatchedFilesParams

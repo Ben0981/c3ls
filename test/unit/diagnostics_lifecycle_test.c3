@@ -16,7 +16,7 @@ fn void test_diagnostics_clear_on_valid_change()
 	Uri doc_uri = uri::from_file_path(mem, "/virtual/diag_test.c3");
 	defer doc_uri.free();
 
-	proj.open_file(
+	core::open_file(&proj, 
 	{
 		.uri = doc_uri.to_raw_string(tmem),
 		.language_id = "c3",
@@ -24,7 +24,7 @@ fn void test_diagnostics_clear_on_valid_change()
 		.text = broken_doc
 	}
 	);
-	proj.update();
+	core::update(&proj);
 
 	LspDiagnostic[] diags = proj.workspace.get_diagnostics("/virtual/diag_test.c3");
 	assert(diags.len > 0);
@@ -35,7 +35,7 @@ fn void test_diagnostics_clear_on_valid_change()
 			.text = fixed_doc
 		}
 	};
-	proj.change_file(
+	core::change_file(&proj, 
 	{
 		.document = {
 			.uri = doc_uri.to_raw_string(tmem),
@@ -44,7 +44,7 @@ fn void test_diagnostics_clear_on_valid_change()
 		.content_changes = &changes
 	}
 	);
-	proj.update();
+	core::update(&proj);
 
 	LspDiagnostic[] fixed_diags = proj.workspace.get_diagnostics("/virtual/diag_test.c3");
 	assert(fixed_diags.len == 0);

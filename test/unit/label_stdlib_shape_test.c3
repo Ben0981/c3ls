@@ -34,7 +34,7 @@ fn WString convert_command_line_win32(String[] command_line) @inline @feat(WIN32
 }
 `, jump);
 
-fn String[] items_at(String source, uint line, uint character)
+fn String[] items_at(String source, sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);

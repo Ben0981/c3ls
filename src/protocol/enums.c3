@@ -55,6 +55,13 @@ constdef CompletionTriggerKind : int
 	TRIGGER_FOR_INCOMPLETE_COMPLETIONS = 3,
 }
 
+constdef FileChangeType : int
+{
+	CREATED = 1,
+	CHANGED = 2,
+	DELETED = 3,
+}
+
 constdef MessageType : int
 {
 	ERROR = 1,

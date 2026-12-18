@@ -175,7 +175,7 @@ fn void main()
 		if (hint.kind != PARAMETER || hint.position.line != 7) continue;
 		assert(found < 6, "extra hint %s", hint.label);
 		assert(hint.label == labels[found], "%s != %s", hint.label, labels[found]);
-		uint want = (uint)call_line.index_of(args[found])!!;
+		sz want = call_line.index_of(args[found])!!;
 		assert(hint.position.character == want, "%s at %d, %s starts at %d", hint.label, hint.position.character, args[found], want);
 		found++;
 	}

@@ -5,7 +5,7 @@ const String GENERIC_SOURCE = "module demo;\nimport demo::box;\n\nfn void main()
 
 const String SOURCE = "module demo;\n\nstruct Point { int x; }\nfn int Point.everywhere(&self) => self.x;\n\nfn void main()\n{\n\tPoint p;\n\tint q = p.x;\n}\n\nmodule demo::apple @feat(DARWIN);\nimport demo;\n\nfn int Point.apple_only(&self) => self.x;\n";
 
-fn String members_at(uint line, uint character, String source = SOURCE) @local
+fn String members_at(sz line, sz character, String source = SOURCE) @local
 {
 	LspProject proj;
 	proj.init(mem);

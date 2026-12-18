@@ -12,7 +12,7 @@ macro LspProject* @project(LspProject* proj)
 	return proj;
 }
 
-macro HierarchyItem @item_at(LspProject* proj, String path, uint line, uint character)
+macro HierarchyItem @item_at(LspProject* proj, String path, sz line, sz character)
 {
 	HierarchyItem[] items = call_hierarchy::prepare(proj, uri::from_file_path(tmem, path), { line, character })!!;
 	test::eq(items.len, 1);
@@ -116,7 +116,7 @@ fn void outgoing_calls_skip_function_pointers() @test
 fn void calls_requests_decode_their_item() @test
 {
 	String json = `{"jsonrpc":"2.0","id":1,"method":"callHierarchy/incomingCalls","params":{"item":{"name":"leaf","kind":12,"tags":[],"uri":"file:///virtual/lib.c3","range":{"start":{"line":1,"character":0},"end":{"line":1,"character":28}},"selectionRange":{"start":{"line":1,"character":7},"end":{"line":1,"character":11}},"data":{"x":1}}}}`;
-	LspMessage message = translator::decode(tmem, json)!!.message;
+	LspMessage message = translator::decode(tmem, json)!!;
 	assert(message.method == MessageKind.CALL_INCOMING);
 	test::eq(message.params.hierarchy_item.item.name, "leaf");
 	assert(message.params.hierarchy_item.item.selection_range.start.character == 7);

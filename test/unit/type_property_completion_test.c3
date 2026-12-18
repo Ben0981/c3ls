@@ -16,8 +16,8 @@ macro String labels_at(String src)
 	defer proj.free();
 	proj.workspace.process_file("/virtual/props.c3", src);
 	String before = src[:src.rindex_of("::")!! + 2];
-	uint line = (uint)before.count("\n");
-	uint col = (uint)(before.len - (before.rindex_of_char('\n') ?? -1) - 1);
+	sz line = before.count("\n");
+	sz col = before.len - (before.rindex_of_char('\n') ?? -1) - 1;
 	List{String} labels;
 	labels.tinit();
 	foreach (item : completion::resolve(&proj, uri::from_file_path(tmem, "/virtual/props.c3"), { line, col }, { .triggerKind = INVOKED })!!)

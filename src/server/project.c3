@@ -1,18 +1,5 @@
 module lsp::core;
-
-import std::io;
-import std::collections::map;
-import std::collections::list;
-import std::collections::set;
-import std::compression::zip;
-import std::encoding::json;
-import std::os::process;
-import std::os::win32;
-import libc;
-
-import lsp::server, lsp::utils;
-import analyzer;
-import uri;
+import std::io, std::collections, std::compression::zip, std::encoding::json, std::os::process, std::os::win32, libc, lsp, analyzer, uri;
 
 struct LspFile
 {
@@ -37,8 +24,16 @@ fn void LspFile.free(&self, Allocator allocator)
 fn void LspFile.set_text(&self, Allocator allocator, String new_text)
 {
 	String old = self.text;
-	self.text = new_text.len > 0 ? new_text.copy(allocator) : {};
+	self.text = new_text ? new_text.copy(allocator) : {};
 	alloc::free(allocator, old.ptr);
+}
+
+<*
+ The editor's document for the file, as a didOpen sends it, allocated on the temp allocator.
+*>
+fn TextDocumentItem LspFile.document(&self)
+{
+	return { .uri = self.uri.to_raw_string(tmem), .language_id = "c3", .version = self.version, .text = self.text.copy(tmem) };
 }
 
 struct FileInput
@@ -96,19 +91,35 @@ fn void LspProject.free(&self)
 }
 
 <*
- Opens the file at `path` in the project, as `open_file` does for its uri.
+ Drops every file and its analysis, keeping the config.
 *>
-fn void LspProject.open_path(&self, String path, bool from_disk = true)
+fn void LspProject.reset(&self)
 {
-	self.open_file({ .uri = uri::from_file_path(tmem, path).to_raw_string(tmem) }, from_disk: from_disk);
+	ProjectConfig config = self.config;
+	self.config = {};
+	Allocator allocator = self.allocator;
+	AnalyzerContext* shared_files = self.shared_files;
+	self.free();
+	self.init(allocator, shared_files);
+	self.config = config;
+}
+
+<*
+ Opens the file at `path` in the project, as `open_file` does for its uri.
+ @param [&inout] self
+*>
+fn void open_path(LspProject* self, String path, bool from_disk = true)
+{
+	open_file(self, { .uri = uri::from_file_path(tmem, path).to_raw_string(tmem) }, from_disk: from_disk);
 }
 
 <*
  Start tracking a document.
  @param from_disk : "true for a workspace scan, which carries no text and is read off disk; false for a didOpen, which carries the editor's buffer"
  @param is_open : "true for a didOpen: the editor holds the document until didClose"
+ @param [&inout] self
 *>
-fn void LspProject.open_file(&self, TextDocumentItem document, bool from_disk = false, bool is_open = false)
+fn void open_file(LspProject* self, TextDocumentItem document, bool from_disk = false, bool is_open = false)
 {
 	String raw_uri = document.uri;
 
@@ -124,22 +135,14 @@ fn void LspProject.open_file(&self, TextDocumentItem document, bool from_disk = 
 	String lookup_key = file_uri.path;
 	log::warn("Opening file: %s", lookup_key);
 
-	if (!from_disk)
-	{
-		self.ensure_matching_sources_loaded(lookup_key);
-	}
+	if (!from_disk) ensure_matching_sources_loaded(self, lookup_key);
 
 	if (try LspFile* tracked = self.files.get(lookup_key))
 	{
 		defer file_uri.free();
 
-		// The workspace scan reaches a project's own sources before the
-		// editor announces them, so by the time didOpen arrives the file is
-		// already tracked - against what is on disk. Dropping the
-		// notification left that stale copy in place until the first edit,
-		// which is why completion came back empty on a freshly opened file.
-		// A second scan must not clobber the buffer, but a didOpen has to
-		// win: its text is what the user is looking at.
+		// The workspace scan tracks a project's sources before the editor opens them: a second scan
+		// keeps the buffer, but a didOpen replaces the disk's text with the editor's.
 		if (from_disk)
 		{
 			log::warn("File %s is already tracking in workspace", lookup_key);
@@ -149,17 +152,11 @@ fn void LspProject.open_file(&self, TextDocumentItem document, bool from_disk = 
 		tracked.set_text(self.allocator, document.text);
 		tracked.version = document.version;
 		if (is_open) tracked.is_open = true;
-		tracked.is_library = false; // User opened this file in editor; publish diagnostics on edit!
+		tracked.is_library = false;
 
 		// lookup_key points into the Uri freed above; the tracked file owns
 		// an identical path that outlives the queue.
-		self.process_queue.push(
-			{
-				.path = tracked.uri.path,
-				.source_text = tracked.text,
-				.is_library = false,
-			}
-		);
+		self.process_queue.push({ .path = tracked.uri.path, .source_text = tracked.text });
 		return;
 	}
 
@@ -173,15 +170,7 @@ fn void LspProject.open_file(&self, TextDocumentItem document, bool from_disk = 
 	lsp_file.set_text(self.allocator, document.text);
 
 	self.files[lookup_key] = lsp_file;
-
-	FileInput file = {
-		.source_text = lsp_file.text,
-		.uri = lookup_key,
-		.path = lookup_key,
-		.is_library = from_disk,
-	};
-
-	self.process_queue.push(file);
+	self.process_queue.push({ .source_text = lsp_file.text, .uri = lookup_key, .path = lookup_key, .is_library = from_disk });
 }
 
 <*
@@ -199,7 +188,10 @@ fn void LspProject.mirror_file(&self, String path, String text, int version, boo
 	self.process_queue.push({ .path = file.uri.path, .source_text = file.text, .is_library = true });
 }
 
-fn void LspProject.change_file(&self, DidChangeParams params)
+<*
+ @param [&inout] self
+*>
+fn void change_file(LspProject* self, DidChangeParams params)
 {
 	String raw_uri = params.document.uri;
 	log::debug("Registering document stream via raw tracking token: %s", raw_uri);
@@ -250,13 +242,7 @@ fn void LspProject.change_file(&self, DidChangeParams params)
 		text = edited.str_view();
 	}
 	file.set_text(self.allocator, text);
-	FileInput input = {
-		.source_text = file.text,
-		.uri = file.uri.path,
-		.path = file.uri.path,
-		.is_library = file.is_library,
-	};
-	self.process_queue.push(input);
+	self.process_queue.push({ .source_text = file.text, .uri = file.uri.path, .path = file.uri.path, .is_library = file.is_library });
 }
 
 <*
@@ -269,7 +255,10 @@ fn String? file_key(DocumentUri document) @local
 	return uri::parse(tmem, raw).path;
 }
 
-fn void LspProject.close_document(&self, DocumentUri document)
+<*
+ @param [&inout] self
+*>
+fn void close_document(LspProject* self, DocumentUri document)
 {
 	String? lookup_key = file_key(document);
 	if (catch lookup_key) return;
@@ -282,18 +271,11 @@ fn void LspProject.close_document(&self, DocumentUri document)
 		file.set_text(self.allocator, "");
 		file.is_library = true;
 		file.is_open = false;
-
-		FileInput input = {
-			.source_text = "",
-			.uri = file.uri.path,
-			.path = file.uri.path,
-			.is_library = true,
-		};
-		self.process_queue.push(input);
+		self.process_queue.push({ .uri = file.uri.path, .path = file.uri.path, .is_library = true });
 		return;
 	}
 
-	self.close_file(document);
+	close_file(self, document);
 }
 
 <*
@@ -306,7 +288,10 @@ fn bool is_in_dir(String path, String dir)
 	return path[dir.len] == '/' || path[dir.len] == '\\';
 }
 
-fn void LspProject.close_file(&self, DocumentUri document)
+<*
+ @param [&inout] self
+*>
+fn void close_file(LspProject* self, DocumentUri document)
 {
 	String? lookup_key = file_key(document);
 	if (catch lookup_key) return;
@@ -321,17 +306,14 @@ fn void LspProject.close_file(&self, DocumentUri document)
 
 		self.files.@each(; f_path, f)
 		{
-			if (is_in_dir(f_path, lookup_key))
-			{
-				to_evict.push(f_path);
-			}
+			if (is_in_dir(f_path, lookup_key)) to_evict.push(f_path);
 		};
 
-		foreach (p : to_evict) self.evict(p);
+		foreach (p : to_evict) evict(self, p);
 		return;
 	}
 
-	self.evict(lookup_key);
+	evict(self, lookup_key);
 }
 
 <*
@@ -350,8 +332,9 @@ fn String[] LspProject.declarations(&self, String path)
 
 <*
  Stops tracking the file at `path`: drops its c3c diagnostics and parsed source, and frees it.
+ @param [&inout] self
 *>
-fn void LspProject.evict(&self, String path)
+fn void evict(LspProject* self, String path)
 {
 	LspFile*? file = self.files.get(path);
 	if (catch file) return;
@@ -368,7 +351,10 @@ fn void LspProject.evict(&self, String path)
 	if (declares) self.mark_user_files_stale();
 }
 
-fn void LspProject.save_file(&self, DocumentUri document) => @pool()
+<*
+ @param [&inout] self
+*>
+fn void save_file(LspProject* self, DocumentUri document) => @pool()
 {
 	String? lookup_key = file_key(document);
 	if (catch lookup_key) return;
@@ -377,22 +363,13 @@ fn void LspProject.save_file(&self, DocumentUri document) => @pool()
 	if (catch file) return;
 	if (file.is_library) return;
 
-	if (self.process_queue.len() > 0)
-	{
-		self.update();
-	}
+	if (self.process_queue.len()) update(self);
 
 	if (lookup_key.starts_with("/virtual/")) return;
 
-	if (@ok(self.workspace.get_source_file_by_path(lookup_key)))
+	if (try diags = self.workspace.diagnostics.get_ref(lookup_key) && @ok(self.workspace.get_source_file_by_path(lookup_key)))
 	{
-		if (try diags = self.workspace.diagnostics.get_ref(lookup_key))
-		{
-			foreach (d : *diags)
-			{
-				if (d.severity == 1) return;
-			}
-		}
+		foreach (d : *diags) if (d.severity == ERROR) return;
 	}
 
 	List{LspProject*} runs;
@@ -403,7 +380,7 @@ fn void LspProject.save_file(&self, DocumentUri document) => @pool()
 	{
 		server::project_manager.@each_project(; LspProject* p)
 		{
-			if (p != self && p.config.root_path.len > 0) runs.push(p);
+			if (p != self && p.config.root_path) runs.push(p);
 		};
 	}
 
@@ -420,7 +397,7 @@ fn void LspProject.save_file(&self, DocumentUri document) => @pool()
 			String copy = path.copy(tmem);
 			if (seen.add(copy)) paths.push(copy);
 		};
-		p.run_c3c_diagnostics(lookup_key);
+		run_c3c_diagnostics(p, lookup_key);
 		p.workspace.c3c_diagnostics.@each(; path, list)
 		{
 			String copy = path.copy(tmem);
@@ -428,6 +405,30 @@ fn void LspProject.save_file(&self, DocumentUri document) => @pool()
 		};
 	}
 	foreach (path : paths) server::publish_diagnostics_for_path(path, &self.workspace);
+}
+
+<*
+ Drops this project's own copy of the library file `key` so it can borrow a shared one, unless one of
+ its source groups includes the file. Returns whether it dropped it.
+*>
+fn bool LspProject.drop_copy(&self, String key)
+{
+	LspFile*? file = self.files.get(key);
+	if (catch file) return false;
+	foreach (&group : self.source_groups)
+	{
+		if (self.file_matches_patterns(key, group.patterns)) return false;
+	}
+	file.set_text(self.allocator, "");
+	file.is_library = true;
+	file.is_open = false;
+	foreach_r (i, input : self.process_queue)
+	{
+		if (input.path == key) self.process_queue.remove_at(i);
+	}
+	if (try sf = self.workspace.ctx.files.get(key)) source_file::free(self.workspace.ctx, sf);
+	self.workspace.clear_diagnostics_for_path(key);
+	return true;
 }
 
 <*
@@ -443,8 +444,9 @@ fn void LspProject.mark_user_files_stale(&self)
 
 <*
  Analyzes the file of `document` again if it is stale.
+ @param [&inout] self
 *>
-fn void LspProject.analyze_stale(&self, DocumentUri document)
+fn void analyze_stale(LspProject* self, DocumentUri document)
 {
 	String? key = file_key(document);
 	if (catch key) return;
@@ -452,13 +454,14 @@ fn void LspProject.analyze_stale(&self, DocumentUri document)
 	if (catch file) return;
 	if (!file.is_stale) return;
 	self.process_queue.push({ .source_text = file.text, .uri = file.uri.path, .path = file.uri.path });
-	self.update();
+	update(self);
 }
 
 <*
  Analyzes one stale file again. Returns whether there was one.
+ @param [&inout] self
 *>
-fn bool LspProject.analyze_next_stale(&self)
+fn bool analyze_next_stale(LspProject* self)
 {
 	LspFile* stale;
 	self.files.@each(; path, file)
@@ -466,17 +469,20 @@ fn bool LspProject.analyze_next_stale(&self)
 		if (!stale && file && file.is_stale) stale = file;
 	};
 	if (!stale) return false;
-	self.analyze_stale(stale.uri.path);
+	analyze_stale(self, stale.uri.path);
 	return true;
 }
 
-fn void LspProject.analyze_all_stale(&self)
+<*
+ @param [&inout] self
+*>
+fn void analyze_all_stale(LspProject* self)
 {
 	self.files.@each(; path, file)
 	{
 		if (file && file.is_stale) self.process_queue.push({ .source_text = file.text, .uri = file.uri.path, .path = file.uri.path });
 	};
-	self.update();
+	update(self);
 }
 
 <*
@@ -494,13 +500,10 @@ fn bool LspProject.is_test_source_file(&self, String file_path)
 {
 	if (self.file_matches_patterns(file_path, self.config.test_sources)) return true;
 
-	if (self.config.targets.is_initialized())
+	self.config.targets.@each(; target_name, target_conf)
 	{
-		self.config.targets.@each(; target_name, target_conf)
-		{
-			if (self.file_matches_patterns(file_path, target_conf.own_test_sources())) return true;
-		};
-	}
+		if (self.file_matches_patterns(file_path, target_conf.own_test_sources())) return true;
+	};
 
 	return file_path.contains("/test/") || file_path.contains("\\test\\");
 }
@@ -513,24 +516,21 @@ fn bool LspProject.builds_file(&self, String file_path)
 {
 	if (server::is_stdlib_file(file_path) || self.file_matches_patterns(file_path, self.all_dependency_search_paths())) return true;
 	String lsp_target = self.lsp_target();
-	if (lsp_target.len)
+	if (lsp_target)
 	{
 		TargetConfig target = self.config.targets[lsp_target]!!;
-		if (self.file_matches_patterns(file_path, target.sources_override.len ? target.sources_override : self.config.sources)) return true;
-		if (self.file_matches_patterns(file_path, target.test_sources_override.len ? target.test_sources_override : self.config.test_sources)) return true;
-		if (!target.sources_override.len && self.file_matches_patterns(file_path, target.sources)) return true;
-		return !target.test_sources_override.len && self.file_matches_patterns(file_path, target.test_sources);
+		if (self.file_matches_patterns(file_path, target.sources_override ?: self.config.sources)) return true;
+		if (self.file_matches_patterns(file_path, target.test_sources_override ?: self.config.test_sources)) return true;
+		if (!target.sources_override && self.file_matches_patterns(file_path, target.sources)) return true;
+		return !target.test_sources_override && self.file_matches_patterns(file_path, target.test_sources);
 	}
 	if (self.file_matches_patterns(file_path, self.config.sources)) return true;
 	if (self.file_matches_patterns(file_path, self.config.test_sources)) return true;
-	if (self.config.targets.is_initialized())
+	self.config.targets.@each(; target_name, target_conf)
 	{
-		self.config.targets.@each(; target_name, target_conf)
-		{
-			if (self.file_matches_patterns(file_path, target_conf.own_sources())) return true;
-			if (self.file_matches_patterns(file_path, target_conf.own_test_sources())) return true;
-		};
-	}
+		if (self.file_matches_patterns(file_path, target_conf.own_sources())) return true;
+		if (self.file_matches_patterns(file_path, target_conf.own_test_sources())) return true;
+	};
 	return false;
 }
 
@@ -540,7 +540,6 @@ fn bool LspProject.builds_file(&self, String file_path)
 *>
 fn String LspProject.lsp_target(&self)
 {
-	if (!self.config.targets.is_initialized()) return "";
 	self.config.targets.@each(; target_name, target_conf)
 	{
 		if (array::contains(target_conf.own_features(), "LSP_TARGET")) return target_name;
@@ -551,15 +550,12 @@ fn String LspProject.lsp_target(&self)
 fn String LspProject.get_c3c_target(&self, String file_path)
 {
 	String lsp_target = self.lsp_target();
-	if (lsp_target.len) return lsp_target;
-	if (self.config.targets.is_initialized())
+	if (lsp_target) return lsp_target;
+	self.config.targets.@each(; target_name, target_conf)
 	{
-		self.config.targets.@each(; target_name, target_conf)
-		{
-			if (self.file_matches_patterns(file_path, target_conf.own_sources())) return target_name;
-			if (self.file_matches_patterns(file_path, target_conf.own_test_sources())) return target_name;
-		};
-	}
+		if (self.file_matches_patterns(file_path, target_conf.own_sources())) return target_name;
+		if (self.file_matches_patterns(file_path, target_conf.own_test_sources())) return target_name;
+	};
 
 	return "";
 }
@@ -686,10 +682,11 @@ fn bool is_stdlib_node(AnalyzerContext* ctx, Node* node) @local
 <*
  Runs c3c on what `user_file_path` belongs to and keeps its diagnostics: the project's build,
  the whole stdlib for a stdlib file, or the file alone outside a project.
+ @param [&inout] self
 *>
-fn void LspProject.run_c3c_diagnostics(&self, String user_file_path) => @pool()
+fn void run_c3c_diagnostics(LspProject* self, String user_file_path) => @pool()
 {
-	if (user_file_path.len == 0) return;
+	if (!user_file_path) return;
 
 	List{String} cmd;
 	cmd.tinit();
@@ -698,59 +695,49 @@ fn void LspProject.run_c3c_diagnostics(&self, String user_file_path) => @pool()
 	cmd.push(comp);
 
 	// Without a project, c3c checks the whole stdlib even for empty source, read here from the closed stdin.
-	bool stdlib_only = self.config.root_path.len == 0 && server::is_stdlib_file(user_file_path);
+	bool stdlib_only = !self.config.root_path && server::is_stdlib_file(user_file_path);
 	switch
 	{
 		case stdlib_only:
 			cmd.push_all({ "compile", "-C", "-" });
-		case self.config.root_path.len == 0:
+		case !self.config.root_path:
 			if (!self.checks_alone(user_file_path)) return;
 			cmd.push_all({ "compile", "-C", user_file_path });
 		default:
 			cmd.push_all({ "--path", self.config.root_path });
 
-			bool is_test = self.is_test_source_file(user_file_path);
-			cmd.push(is_test ? "test" : "build");
-
+			cmd.push(self.is_test_source_file(user_file_path) ? "test" : "build");
 			String target = self.get_c3c_target(user_file_path);
-			if (target.len > 0)
-			{
-				cmd.push(target);
-			}
+			if (target) cmd.push(target);
 	}
 
 	cmd.push(has_lsp2(comp) ? "--lsp2" : "--lsp");
 	cmd.push("--warn-builtin=no");
-	if (self.config.root_path.len)
+	if (self.config.root_path)
 	{
 		String trust = cache::trust_level(self.config.root_path);
-		if (trust.len) cmd.push(string::tformat("--trust=%s", trust));
+		if (trust) cmd.push(string::tformat("--trust=%s", trust));
 	}
 
 	// A c3c that does not start leaves no diagnostics, clearing the previous ones.
 	self.workspace.parse_c3c_lsp_output(capture_output(cmd.array_view(), stdlib_only) ?? "", self.config.root_path);
 }
 
-fn void LspProject.update(&self)
+<*
+ @param [&inout] self
+*>
+fn void update(LspProject* self)
 {
 	List{String} dead_libs;
 	dead_libs.tinit();
 
 	self.files.@each(; p, lf)
 	{
-		if (lf && lf.is_library && !lf.uri.path.starts_with("/virtual/") && !file::exists(lf.uri.path))
-		{
-			dead_libs.push(p);
-		}
+		if (lf && lf.is_library && !lf.uri.path.starts_with("/virtual/") && !file::exists(lf.uri.path)) dead_libs.push(p);
 	};
-
-	if (dead_libs.len() > 0)
+	if (dead_libs.len())
 	{
-		foreach (dead_p : dead_libs)
-		{
-			self.close_file(dead_p);
-		}
-
+		foreach (dead_p : dead_libs) close_file(self, dead_p);
 		self.requeue_user_files();
 	}
 
@@ -764,7 +751,7 @@ fn void LspProject.update(&self)
 	queued.tinit(queue_len);
 	foreach_r (f : self.process_queue)
 	{
-		if (queued.add(f.path.len > 0 ? f.path : f.uri)) latest.push(f);
+		if (queued.add(f.path ?: f.uri)) latest.push(f);
 	}
 	latest.reverse();
 	defer self.process_queue.clear();
@@ -775,17 +762,11 @@ fn void LspProject.update(&self)
 	bool declarations_changed;
 	foreach (f : latest)
 	{
-		String target_path = f.path.len > 0 ? f.path : f.uri;
+		String target_path = f.path ?: f.uri;
 		String[] old_declarations = self.declarations(target_path);
 		String text = f.source_text;
-		if (text.len == 0 && f.path.len > 0)
-		{
-			if (try loaded = (String)file::load(tmem, f.path))
-			{
-				text = loaded;
-			}
-		}
-		if (text.len > 0)
+		if (!text && f.path) text = (String)file::load(tmem, f.path) ?? "";
+		if (text)
 		{
 			self.workspace.parse_and_register_file(target_path, text);
 			// `@feat` sees the project's features, those of the target built for this file, and TESTING in test files.
@@ -795,7 +776,7 @@ fn void LspProject.update(&self)
 				features.tinit();
 				features.push_all(self.config.features);
 				String target = self.get_c3c_target(target_path);
-				if (target.len) features.push_all(self.config.targets[target]!!.own_features());
+				if (target) features.push_all(self.config.targets[target]!!.own_features());
 				if (self.is_test_source_file(target_path)) features.push("TESTING");
 				context::set_features(self.workspace.ctx, sf, features.array_view());
 			}
@@ -810,38 +791,37 @@ fn void LspProject.update(&self)
 	foreach (f : files)
 	{
 		if (f.is_library) continue;
-		String target_path = f.path.len > 0 ? f.path : f.uri;
+		String target_path = f.path ?: f.uri;
 		self.workspace.analyze_file(target_path);
 		if (try file = self.files.get(target_path)) file.is_stale = false;
 	}
 
-	HashSet{String} published_paths;
-	published_paths.tinit();
-
+	// `latest` holds each file once.
 	foreach (f : files)
 	{
-		if (f.is_library) continue;
-		String p = f.path.len > 0 ? f.path : f.uri;
-		if (published_paths.add(p))
-		{
-			server::publish_diagnostics_for_path(p, &self.workspace);
-		}
+		if (!f.is_library) server::publish_diagnostics_for_path(f.path ?: f.uri, &self.workspace);
 	}
 }
 
-fn void LspProject.initial_process(&self)
+<*
+ @param [&inout] self
+*>
+fn void initial_process(LspProject* self)
 {
 	if (self.is_initialized) return;
-	self.process_stdlib();
-	self.process_config();
-	self.process_libs();
-	self.update();
+	process_stdlib(self);
+	process_config(self);
+	process_libs(self);
+	update(self);
 	self.is_initialized = true;
 }
 
-fn void LspProject.process_stdlib(&self)
+<*
+ @param [&inout] self
+*>
+fn void process_stdlib(LspProject* self)
 {
-	if (server::std_path.len == 0) return;
+	if (!server::std_path) return;
 	Path? base_path = path::tnew(server::std_path);
 	if (catch err = base_path)
 	{
@@ -853,7 +833,7 @@ fn void LspProject.process_stdlib(&self)
 	{
 		if (!self.shared_files)
 		{
-			self.open_path(matched);
+			open_path(self, matched);
 			continue;
 		}
 		Uri file_uri = uri::from_file_path(self.allocator, matched);
@@ -882,36 +862,34 @@ fn void LspProject.process_stdlib(&self)
 
 fn void LspProject.add_source_group(&self, String name, String[] patterns) @inline
 {
-	self.source_groups.push({ .name = name, .patterns = patterns, .is_loaded = false });
+	self.source_groups.push({ .name = name, .patterns = patterns });
 }
 
 fn void LspProject.setup_source_groups(&self)
 {
 	self.source_groups.clear();
 
-	if (self.config.sources.len > 0)
-	{
-		self.add_source_group("sources", self.config.sources);
-	}
+	if (self.config.sources) self.add_source_group("sources", self.config.sources);
+	if (self.config.test_sources) self.add_source_group("test-sources", self.config.test_sources);
 
-	if (self.config.test_sources.len > 0)
+	self.config.targets.@each(; target_name, target_conf)
 	{
-		self.add_source_group("test-sources", self.config.test_sources);
-	}
+		if (target_conf.own_sources()) self.add_source_group(target_name, target_conf.own_sources());
+		if (target_conf.own_test_sources()) self.add_source_group(target_name, target_conf.own_test_sources());
+	};
+}
 
-	if (self.config.targets.is_initialized())
-	{
-		self.config.targets.@each(; target_name, target_conf)
-		{
-			if (target_conf.own_sources().len > 0) self.add_source_group(target_name, target_conf.own_sources());
-			if (target_conf.own_test_sources().len > 0) self.add_source_group(target_name, target_conf.own_test_sources());
-		};
-	}
+<*
+ The directory a source pattern names, without its `/**` or `/*`.
+*>
+fn String pattern_dir(String pattern) @local
+{
+	return pattern.ends_with("/**") ? pattern.strip_suffix("/**") : pattern.strip_suffix("/*");
 }
 
 fn bool LspProject.file_matches_patterns(&self, String file_path, String[] patterns)
 {
-	if (self.config.root_path.len == 0 || file_path.len == 0) return false;
+	if (!self.config.root_path || !file_path) return false;
 
 	Path? norm_file = path::tnew(file_path);
 	if (catch norm_file) return false;
@@ -921,17 +899,7 @@ fn bool LspProject.file_matches_patterns(&self, String file_path, String[] patte
 
 	foreach (source_entry : patterns)
 	{
-		String entry_str = source_entry;
-		if (entry_str.ends_with("/**"))
-		{
-			entry_str = entry_str.strip_suffix("/**");
-		}
-		else if (entry_str.ends_with("/*"))
-		{
-			entry_str = entry_str.strip_suffix("/*");
-		}
-
-		Path? entry_path = base_path.tappend(entry_str);
+		Path? entry_path = base_path.tappend(pattern_dir(source_entry));
 		if (catch entry_path) continue;
 
 		$if env::WIN32:
@@ -943,20 +911,21 @@ fn bool LspProject.file_matches_patterns(&self, String file_path, String[] patte
 		$endif
 
 		String prefix = string::tformat("%s%c", e_str, (char)path::PREFERRED_SEPARATOR);
-		if (f_str == e_str || f_str.starts_with(prefix))
-		{
-			return true;
-		}
+		if (f_str == e_str || f_str.starts_with(prefix)) return true;
 	}
 	return false;
 }
 
-fn void LspProject.load_source_group(&self, SourceGroup* group, bool from_disk = true)
+<*
+ @param [&inout] self
+ @param [&inout] group
+*>
+fn void load_source_group(LspProject* self, SourceGroup* group, bool from_disk = true)
 {
 	if (group.is_loaded) return;
 	group.is_loaded = true;
 
-	if (self.config.root_path.len == 0) return;
+	if (!self.config.root_path) return;
 	Path? base_path = path::tnew(self.config.root_path);
 	if (catch err = base_path)
 	{
@@ -966,20 +935,8 @@ fn void LspProject.load_source_group(&self, SourceGroup* group, bool from_disk =
 
 	foreach (source_entry : group.patterns)
 	{
-		String entry_str = source_entry;
-		bool recursive = false;
-
-		if (entry_str.ends_with("/**"))
-		{
-			entry_str = entry_str.strip_suffix("/**");
-			recursive = true;
-		}
-		else if (entry_str.ends_with("/*"))
-		{
-			entry_str = entry_str.strip_suffix("/*");
-			recursive = false;
-		}
-
+		String entry_str = pattern_dir(source_entry);
+		bool recursive = source_entry.ends_with("/**");
 		Path? entry_path = base_path.tappend(entry_str);
 		if (catch err = entry_path)
 		{
@@ -990,7 +947,7 @@ fn void LspProject.load_source_group(&self, SourceGroup* group, bool from_disk =
 		if (path::is_file(entry_path))
 		{
 			log::info("Found source file in group '%s': %s", group.name, (String)entry_path);
-			self.open_path((String)entry_path, from_disk);
+			open_path(self, (String)entry_path, from_disk);
 			continue;
 		}
 
@@ -1001,44 +958,39 @@ fn void LspProject.load_source_group(&self, SourceGroup* group, bool from_disk =
 		{
 			if (!matched.has_extension("c3") && !matched.has_extension("c3i")) continue;
 			log::info("Found source file in group '%s': %s", group.name, matched);
-			self.open_path(matched, from_disk);
+			open_path(self, matched, from_disk);
 		}
 	}
 }
 
-fn void LspProject.ensure_matching_sources_loaded(&self, String file_path)
+<*
+ @param [&inout] self
+*>
+fn void ensure_matching_sources_loaded(LspProject* self, String file_path)
 {
-	if (self.config.root_path.len == 0) return;
-	if (self.source_groups.is_empty())
-	{
-		self.setup_source_groups();
-	}
+	if (!self.config.root_path) return;
+	if (self.source_groups.is_empty()) self.setup_source_groups();
 
-	for (sz i = 0; i < self.source_groups.len(); i++)
+	foreach (&group : self.source_groups)
 	{
-		SourceGroup* group = self.source_groups.get_ref(i);
 		if (group.is_loaded) continue;
 
-		if (self.file_matches_patterns(file_path, group.patterns))
-		{
-			self.load_source_group(group, from_disk: true);
-		}
+		if (self.file_matches_patterns(file_path, group.patterns)) load_source_group(self, group, from_disk: true);
 	}
 }
 
-fn void LspProject.process_config(&self)
+<*
+ @param [&inout] self
+*>
+fn void process_config(LspProject* self)
 {
-	if (self.source_groups.is_empty())
-	{
-		self.setup_source_groups();
-	}
+	if (self.source_groups.is_empty()) self.setup_source_groups();
 
-	for (sz i = 0; i < self.source_groups.len(); i++)
+	foreach (&group : self.source_groups)
 	{
-		SourceGroup* group = self.source_groups.get_ref(i);
 		if (group.name == "sources")
 		{
-			self.load_source_group(group, from_disk: false);
+			load_source_group(self, group, from_disk: false);
 			break;
 		}
 	}
@@ -1052,14 +1004,11 @@ fn String[] LspProject.all_dependencies(&self)
 	List{String} out;
 	out.tinit();
 	push_unique_all(&out, self.config.dependencies);
-	if (self.config.targets.is_initialized())
+	self.config.targets.@each(; target_name, target_conf)
 	{
-		self.config.targets.@each(; target_name, target_conf)
-		{
-			push_unique_all(&out, target_conf.dependencies_override);
-			push_unique_all(&out, target_conf.dependencies);
-		};
-	}
+		push_unique_all(&out, target_conf.dependencies_override);
+		push_unique_all(&out, target_conf.dependencies);
+	};
 	return out.array_view();
 }
 
@@ -1070,15 +1019,12 @@ fn String[] LspProject.all_dependency_search_paths(&self)
 {
 	List{String} out;
 	out.tinit();
-	push_unique_all(&out, self.config.dependency_search_paths.len > 0 ? self.config.dependency_search_paths : (String[]){ "lib" });
-	if (self.config.targets.is_initialized())
+	push_unique_all(&out, self.config.dependency_search_paths ?: (String[]){ "lib" });
+	self.config.targets.@each(; target_name, target_conf)
 	{
-		self.config.targets.@each(; target_name, target_conf)
-		{
-			push_unique_all(&out, target_conf.dependency_search_paths_override);
-			push_unique_all(&out, target_conf.dependency_search_paths);
-		};
-	}
+		push_unique_all(&out, target_conf.dependency_search_paths_override);
+		push_unique_all(&out, target_conf.dependency_search_paths);
+	};
 	return out.array_view();
 }
 
@@ -1090,9 +1036,12 @@ fn void push_unique_all(List{String}* list, String[] values) @local
 	}
 }
 
-fn void LspProject.process_libs(&self)
+<*
+ @param [&inout] self
+*>
+fn void process_libs(LspProject* self)
 {
-	if (self.config.root_path.len == 0) return;
+	if (!self.config.root_path) return;
 
 	Path? base_path = path::tnew(self.config.root_path);
 	if (catch base_path)
@@ -1101,12 +1050,10 @@ fn void LspProject.process_libs(&self)
 		return;
 	}
 
-	String[] deps         = self.all_dependencies();
-	String[] search_paths = self.all_dependency_search_paths();
-
-	foreach (search_entry : search_paths)
+	String[] deps = self.all_dependencies();
+	foreach (search_entry : self.all_dependency_search_paths())
 	{
-		if (search_entry.ends_with("\\")) search_entry = search_entry.strip_suffix("\\");
+		search_entry = search_entry.strip_suffix("\\");
 		if (!search_entry.ends_with("/")) search_entry = string::tformat("%s/", search_entry);
 
 		Path? search_base = base_path.tappend(search_entry);
@@ -1123,71 +1070,64 @@ fn void LspProject.process_libs(&self)
 				log::warn("Lib without manifest.json (%s)", lib);
 				continue;
 			}
-			String lib_provides = config.provides;
-			foreach (dep_name : deps)
+			if (!array::contains(deps, config.provides)) continue;
+			String dep_name = config.provides;
+			Path lib_path = (Path)lib;
+			Path scan_target = lib_path;
+			bool is_compressed = path::is_file(lib_path);
+
+			if (is_compressed)
 			{
-				if (dep_name != lib_provides) continue;
-
-				Path lib_path = (Path)lib;
-				Path scan_target   = lib_path;
-				bool is_compressed = path::is_file(lib_path);
-
-				if (is_compressed)
+				if (lib_path.has_extension("c3i"))
 				{
-					if (lib_path.has_extension("c3i"))
-					{
-						log::debug("Found a declaration file (.c3i) at: %s", lib_path);
-						self.open_path(lib_path);
-					}
-					else
-					{
-						log::debug("Found a compressed library archive (.c3l file) at: %s", lib_path);
-
-						Path? cache_root = cache::get_or_create_cache_dir(self.config.root_path);
-						if (catch cache_root) continue;
-						Path? cache_target_dir = cache_root.tappend(dep_name);
-						if (catch cache_target_dir) continue;
-						bool outdated = cache::is_library_outdated(dep_name, cache_root, lib_path) ?? true;
-						if (outdated)
-						{
-							log::info("Cache is stale or missing for %s. Extracting...", dep_name);
-
-							if (path::exists(cache_target_dir)) (void)path::rmtree(cache_target_dir);
-							if (catch err = path::mkdir(cache_target_dir, recursive: true))
-							{
-								log::error("Failed to create cache_target dir: %s", err);
-								continue;
-							}
-
-							if (decompress_library(lib_path, cache_target_dir))
-							{
-								if (catch err = cache::update_library_meta(dep_name, cache_root, lib_path))
-								{
-									log::error("Failed to update meta file: %s", err);
-								}
-							}
-						}
-						else
-						{
-							log::info("Cache hit for library %s. No offline modifications detected.", dep_name);
-						}
-
-						scan_target = cache_target_dir;
-					}
+					log::debug("Found a declaration file (.c3i) at: %s", lib_path);
+					open_path(self, lib_path);
 				}
 				else
 				{
-					log::info("Found an uncompressed library folder (.c3l folder) at: %s", lib_path);
-				}
+					log::debug("Found a compressed library archive (.c3l file) at: %s", lib_path);
 
-				String[] paths = utils::find_source_files(tmem, scan_target);
-				foreach (matched : paths)
-				{
-					log::info("Found internal library source: %s", matched);
-					self.open_path(matched);
-				}
+					Path? cache_root = cache::get_or_create_cache_dir(self.config.root_path);
+					if (catch cache_root) continue;
+					Path? cache_target_dir = cache_root.tappend(dep_name);
+					if (catch cache_target_dir) continue;
+					if (cache::is_library_outdated(dep_name, cache_root, lib_path) ?? true)
+					{
+						log::info("Cache is stale or missing for %s. Extracting...", dep_name);
 
-				break;
+						if (path::exists(cache_target_dir)) (void)path::rmtree(cache_target_dir);
+						if (catch err = path::mkdir(cache_target_dir, recursive: true))
+						{
+							log::error("Failed to create cache_target dir: %s", err);
+							continue;
+						}
+
+						if (decompress_library(lib_path, cache_target_dir))
+						{
+							if (catch err = cache::update_library_meta(dep_name, cache_root, lib_path))
+							{
+								log::error("Failed to update meta file: %s", err);
+							}
+						}
+					}
+					else
+					{
+						log::info("Cache hit for library %s. No offline modifications detected.", dep_name);
+					}
+
+					scan_target = cache_target_dir;
+				}
+			}
+			else
+			{
+				log::info("Found an uncompressed library folder (.c3l folder) at: %s", lib_path);
+			}
+
+			String[] paths = utils::find_source_files(tmem, scan_target);
+			foreach (matched : paths)
+			{
+				log::info("Found internal library source: %s", matched);
+				open_path(self, matched);
 			}
 		}
 	}
@@ -1219,7 +1159,9 @@ fn bool decompress_library(String source_archive, Path cache_target_dir)
 	return true;
 }
 
-// Returns paths to all .c3l entries (files or folders) inside a search dir.
+<*
+ Paths of the `.c3l` entries, files or folders, in `dir`.
+*>
 fn String[]? libs_installed(String dir) @local
 {
 	if (!file::is_dir(dir)) return {};

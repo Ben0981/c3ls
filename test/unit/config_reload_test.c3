@@ -30,16 +30,16 @@ fn void edited_project_config_is_reloaded() => @pool()
 	defer server::set_std_path(old_std);
 	server::project_manager.init(mem);
 	defer server::project_manager.free();
-	server::project_manager.add_workspace_folder({ .uri = uri::from_file_path(tmem, (String)root).to_raw_string(tmem) });
-	server::project_manager.initial_process_all();
+	core::add_workspace_folder(&server::project_manager, { .uri = uri::from_file_path(tmem, (String)root).to_raw_string(tmem) });
+	core::initial_process_all(&server::project_manager);
 	LspProject* proj = server::project_manager.get_or_create_project_for_path(a_key);
-	proj.open_file({ .uri = uri::from_file_path(tmem, unsaved_file).to_raw_string(tmem), .language_id = "c3", .version = 1, .text = "module unsaved;\n" }, is_open: true);
-	proj.update();
+	core::open_file(proj, { .uri = uri::from_file_path(tmem, unsaved_file).to_raw_string(tmem), .language_id = "c3", .version = 1, .text = "module unsaved;\n" }, is_open: true);
+	core::update(proj);
 	assert(proj.files.has_key(a_key));
 	assert(!proj.files.has_key(b_key));
 
 	file::save(config, `{ "sources": [ "b/**" ] }`)!!;
-	server::on_did_change_watched(null, &&(DidChangeWatchedFilesParams){ .changes = { { .uri = config_uri, .type = 2 } } })!!;
+	server::on_did_change_watched(null, &&(DidChangeWatchedFilesParams){ .changes = { { .uri = config_uri, .type = CHANGED } } })!!;
 	assert(!proj.files.has_key(a_key));
 	assert(proj.files.has_key(b_key));
 	// The open document the config no longer builds becomes a free file, with its text.
@@ -76,13 +76,13 @@ fn void config_of_folder_sent_with_trailing_slash_is_reloaded() => @pool()
 	defer server::set_std_path(old_std);
 	server::project_manager.init(mem);
 	defer server::project_manager.free();
-	server::project_manager.add_workspace_folder({ .uri = string::tformat("%s/", uri::from_file_path(tmem, (String)root).to_raw_string(tmem)) });
-	server::project_manager.initial_process_all();
+	core::add_workspace_folder(&server::project_manager, { .uri = string::tformat("%s/", uri::from_file_path(tmem, (String)root).to_raw_string(tmem)) });
+	core::initial_process_all(&server::project_manager);
 	LspProject* proj = server::project_manager.get_or_create_project_for_path(uri::from_file_path(tmem, (String)root.tappend("a/x.c3")!!).path);
 	assert(!proj.files.has_key(b_key));
 
 	file::save(config, `{ "sources": [ "b/**" ] }`)!!;
-	server::on_did_change_watched(null, &&(DidChangeWatchedFilesParams){ .changes = { { .uri = uri::from_file_path(tmem, (String)config).to_raw_string(tmem), .type = 2 } } })!!;
+	server::on_did_change_watched(null, &&(DidChangeWatchedFilesParams){ .changes = { { .uri = uri::from_file_path(tmem, (String)config).to_raw_string(tmem), .type = CHANGED } } })!!;
 	assert(proj.files.has_key(b_key));
 }
 
@@ -96,12 +96,12 @@ fn void config_created_in_a_plain_folder_makes_it_a_project()
 		String key = workspace_fixture::key(root, "ws/src/loose.c3");
 		DocumentUri loose_uri = workspace_fixture::doc_uri(root, "ws/src/loose.c3");
 		server::on_did_open(null, &&(DidOpenParams){ .document = { .uri = loose_uri, .language_id = "c3", .version = 1, .text = "module loose;\nfn void unsaved_fn() {}\n" } })!!;
-		pm.update_all();
+		core::update_all(pm);
 		assert(workspace_fixture::project_of(root, "ws/src/loose.c3") == &pm.default_project);
 
 		file::save(root.tappend("ws/project.json")!!, `{ "sources": [ "src/**" ] }`)!!;
-		server::on_did_change_watched(null, &&(DidChangeWatchedFilesParams){ .changes = { { .uri = workspace_fixture::doc_uri(root, "ws/project.json"), .type = 1 } } })!!;
-		pm.update_all();
+		server::on_did_change_watched(null, &&(DidChangeWatchedFilesParams){ .changes = { { .uri = workspace_fixture::doc_uri(root, "ws/project.json"), .type = CREATED } } })!!;
+		core::update_all(pm);
 		test::eq(pm.projects.len(), 1);
 		assert(!pm.default_project.files.has_key(key));
 
@@ -123,12 +123,12 @@ fn void project_attached_on_request_takes_documents_opened_before_its_config()
 		ProjectManager* pm = &server::project_manager;
 		String key = workspace_fixture::key(root, "ws/src/loose.c3");
 		server::on_did_open(null, &&(DidOpenParams){ .document = { .uri = workspace_fixture::doc_uri(root, "ws/src/loose.c3"), .language_id = "c3", .version = 1, .text = "module loose;\nfn void unsaved_fn() {}\n" } })!!;
-		pm.update_all();
+		core::update_all(pm);
 
 		// No watcher event: the next request finds the config.
 		file::save(root.tappend("ws/project.json")!!, `{ "sources": [ "src/**" ] }`)!!;
 		LspProject* proj = workspace_fixture::project_of(root, "ws/src/loose.c3");
-		pm.update_all();
+		core::update_all(pm);
 		assert(proj != &pm.default_project);
 		assert(proj.files[key]!!.is_open);
 		test::eq(symbols::query_workspace_symbols(proj, "unsaved_fn")!!.len, 1);

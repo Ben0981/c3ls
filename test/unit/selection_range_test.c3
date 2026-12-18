@@ -6,7 +6,7 @@ const String SOURCE = "module app;\nfn int f(int a, int b)\n{\n\treturn (a + b) 
 <*
  The ranges selection grows through from `line`:`character`, innermost first.
 *>
-macro String @chain(uint line, uint character)
+macro String @chain(sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);

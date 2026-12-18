@@ -7,7 +7,7 @@ import std::collections::ref;
 
 macro LspMessage decode(String json)
 {
-	return translator::decode(tmem, json)!!.message;
+	return translator::decode(tmem, json)!!;
 }
 
 fn void initialize_with_nulls_and_folders()
@@ -122,7 +122,7 @@ fn void code_action_and_commands()
 	CodeActionParams action = decode(`{"id":10,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///a.c3"},"range":{"start":{"line":2,"character":0},"end":{"line":2,"character":5}},"context":{"diagnostics":[{"range":{"start":{"line":2,"character":0},"end":{"line":2,"character":5}},"severity":1,"code":"E1","source":"c3c","message":"oops"}],"triggerKind":1}}}`).params.code_action;
 	test::eq(action.context.diagnostics.len, 1);
 	test::eq(action.context.diagnostics[0].message, "oops");
-	test::eq(action.context.diagnostics[0].severity, 1);
+	test::eq(action.context.diagnostics[0].severity, DiagnosticSeverity.ERROR);
 
 	ExecuteCommandParams exec = decode(`{"id":11,"method":"workspace/executeCommand","params":{"command":"c3.do","arguments":["a","b"]}}`).params.execute_command;
 	test::eq(exec.command, "c3.do");
@@ -131,7 +131,7 @@ fn void code_action_and_commands()
 
 	DidChangeWatchedFilesParams watched = decode(`{"method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"file:///w.c3","type":2}]}}`).params.did_change_watched;
 	test::eq(watched.changes[0].uri, "file:///w.c3");
-	test::eq(watched.changes[0].type, 2);
+	test::eq(watched.changes[0].type, FileChangeType.CHANGED);
 }
 
 fn void completion_resolve_keeps_documentation_and_edit()
@@ -144,6 +144,6 @@ fn void completion_resolve_keeps_documentation_and_edit()
 
 fn void heap_decoded_message_frees()
 {
-	LspMessage msg = translator::decode(mem, `{"id":13,"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///a.c3","version":1},"contentChanges":[{"text":"x"}]}}`)!!.message;
+	LspMessage msg = translator::decode(mem, `{"id":13,"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///a.c3","version":1},"contentChanges":[{"text":"x"}]}}`)!!;
 	msg.free();
 }

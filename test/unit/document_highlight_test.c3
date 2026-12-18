@@ -3,7 +3,7 @@ import lsp, uri;
 
 const String SOURCE = "module app;\nstruct Point { int x; int y; }\nfn int f(Point p)\n{\n\tint x = p.x;\n\treturn x + p.x;\n}\n";
 
-macro String @highlighted(uint line, uint character)
+macro String @highlighted(sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);

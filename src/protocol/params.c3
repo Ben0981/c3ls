@@ -291,7 +291,7 @@ constdef MessageSeverityConst : int
 struct LspDiagnostic
 {
 	LspRange range;
-	int severity;
+	DiagnosticSeverity severity;
 	String message;
 	String source;
 }
@@ -375,7 +375,7 @@ union MessageParams
 
 struct FormattingOptions
 {
-	uint tab_size @Json("tabSize");
+	sz tab_size @Json("tabSize");
 	bool insert_spaces @Json("insertSpaces");
 	bool trim_trailing_whitespace @Json("trimTrailingWhitespace");
 	bool insert_final_newline @Json("insertFinalNewline");

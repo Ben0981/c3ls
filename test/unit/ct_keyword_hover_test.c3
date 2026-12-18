@@ -4,7 +4,7 @@ import lsp, lsp::analysis::hover, analyzer::core::constants, uri;
 
 const String SOURCE = "module app;\nmacro m(...)\n{\n\tint c = 1;\n\tint j = $eval(\"c\");\n\tString r = $reflect(c).name;\n\tString g = $stringify(c);\n\t$if true: int a; $endif\n\tbool f = $feature(FOO);\n\treturn $vaarg[0];\n}\nfn void main() { m(1); }\n";
 
-macro String hover_at(uint line, uint character)
+macro String hover_at(sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);

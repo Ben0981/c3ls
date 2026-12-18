@@ -7,7 +7,7 @@ const String SOURCE = "module app;\nstruct Vec { int x; }\nfn Vec Vec.add(self, 
 <*
  F12 on the operator at `line`:`character` goes to the methods on `lines`, and hover shows `name`.
 *>
-macro void check(uint line, uint character, uint[] lines, String name)
+macro void check(sz line, sz character, sz[] lines, String name)
 {
 	LspProject proj;
 	proj.init(mem);

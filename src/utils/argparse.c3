@@ -292,7 +292,7 @@ module std::os::argparse;
 
 import std::io, std::os::env;
 
-faultdef MISSING_ARGUMENT, ILLEGAL_OPTION, HELP_REQUESTED, OUT_OF_BOUNDS, INVALID_VALUE, INVALID_ENUM_VALUE, END_OF_ARGS;
+excuse { MISSING_ARGUMENT, ILLEGAL_OPTION, HELP_REQUESTED, OUT_OF_BOUNDS, INVALID_VALUE, INVALID_ENUM_VALUE, END_OF_ARGS }
 
 int option_col_width     = 20;
 int short_only_col_width = 20;

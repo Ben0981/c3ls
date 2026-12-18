@@ -66,7 +66,7 @@ fn LspPosition at(String needle, sz offset = 0)
 	sz index = SOURCE.index_of(needle)!!;
 	String before = SOURCE[:index];
 	sz line_start = (before.rindex_of_char('\n') ?? -1) + 1;
-	return { .line = (uint)before.count("\n"), .character = (uint)(index - line_start + offset) };
+	return { .line = before.count("\n"), .character = index - line_start + offset };
 }
 
 macro @with_project(; @body(LspProject* proj, Uri u))
@@ -211,8 +211,8 @@ fn void main()
 	Uri u = uri::from_file_path(tmem, "/virtual/vec.c3");
 	sz exact = source.index_of("total();\n}")!!;
 	sz generic = source.index_of("total();\n\nmodule")!!;
-	assert((hover::hover(&proj, u, { .line = (uint)source[:exact].count("\n"), .character = 14 }) ?? "").contains("double[<*>].total"));
-	LspPosition at_generic = { .line = (uint)source[:generic].count("\n"), .character = 41 };
+	assert((hover::hover(&proj, u, { .line = source[:exact].count("\n"), .character = 14 }) ?? "").contains("double[<*>].total"));
+	LspPosition at_generic = { .line = source[:generic].count("\n"), .character = 41 };
 	assert((hover::hover(&proj, u, at_generic) ?? "").contains("Declared for `double[<*>]`, `float[<*>]`"));
 	assert(definition::goto_definition(&proj, u, at_generic)!!.len == 2);
 	assert(!(hover::hover(&proj, u, at_generic) ?? "").contains("Macro Expansion"));

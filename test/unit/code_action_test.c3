@@ -3,7 +3,7 @@ import lsp, uri;
 
 const String SHAPES = "module app;\ninterface Shape\n{\n\tfn float area();\n\tfn void scale(float factor);\n}\ninterface Named\n{\n\tfn String name();\n}\ninterface Solid : Shape\n{\n\tfn float volume();\n}\nstruct Cube (Solid, Named) { float side; }\nfn float Cube.area(&self) @dynamic => self.side;\n";
 
-macro CodeAction[] @actions_at(LspProject* proj, String path, String source, uint line, uint character)
+macro CodeAction[] @actions_at(LspProject* proj, String path, String source, sz line, sz character)
 {
 	proj.init(mem);
 	proj.workspace.process_file(path, source);
@@ -48,8 +48,8 @@ fn void a_missing_import_is_added_to_the_module_needing_it() @test
 	defer proj.free();
 	proj.workspace.process_file("/virtual/imports.c3", TWO_MODULES);
 	LspDiagnostic[] diags = {
-		{ .range = { { 4, 1 }, { 4, 11 } }, .severity = 1, .source = "c3c", .message = "Did you mean the macro 'std::io::printn' in module std::io? If so please add 'import std::io'." },
-		{ .range = { { 9, 1 }, { 9, 5 } }, .severity = 1, .source = "c3c", .message = "Did you mean the struct 'List' in module std::collections::list? If so please add 'import std::collections::list'." },
+		{ .range = { { 4, 1 }, { 4, 11 } }, .severity = ERROR, .source = "c3c", .message = "Did you mean the macro 'std::io::printn' in module std::io? If so please add 'import std::io'." },
+		{ .range = { { 9, 1 }, { 9, 5 } }, .severity = ERROR, .source = "c3c", .message = "Did you mean the struct 'List' in module std::collections::list? If so please add 'import std::collections::list'." },
 	};
 	CodeAction[] actions = code_actions::get_code_actions(&proj, uri::from_file_path(tmem, "/virtual/imports.c3"), { .range = { { 4, 1 }, { 4, 1 } }, .context = { .diagnostics = diags } })!!;
 	test::eq(actions.len, 2);
@@ -69,7 +69,7 @@ fn void the_analyzer_hint_offers_the_import_too() @test
 	proj.init(mem);
 	defer proj.free();
 	proj.workspace.process_file("/virtual/imports.c3", TWO_MODULES);
-	LspDiagnostic diag = { .range = { { 9, 1 }, { 9, 5 } }, .severity = 1, .source = "c3-analyzer", .message = "Did you mean the struct 'List' in module std::collections::list? If so please add 'import std::collections::list'." };
+	LspDiagnostic diag = { .range = { { 9, 1 }, { 9, 5 } }, .severity = ERROR, .source = "c3-analyzer", .message = "Did you mean the struct 'List' in module std::collections::list? If so please add 'import std::collections::list'." };
 	CodeAction[] actions = code_actions::get_code_actions(&proj, uri::from_file_path(tmem, "/virtual/imports.c3"), { .range = { { 9, 1 }, { 9, 1 } }, .context = { .diagnostics = { diag } } })!!;
 	test::eq(actions.len, 1);
 	test::eq(actions[0].title, "Add 'import std::collections::list;'");
@@ -81,7 +81,7 @@ fn void one_import_is_offered_once() @test
 	proj.init(mem);
 	defer proj.free();
 	proj.workspace.process_file("/virtual/imports.c3", TWO_MODULES);
-	LspDiagnostic diag = { .range = { { 4, 1 }, { 4, 11 } }, .severity = 1, .source = "c3c", .message = "Did you mean the macro 'std::io::printn' in module std::io? If so please add 'import std::io'." };
+	LspDiagnostic diag = { .range = { { 4, 1 }, { 4, 11 } }, .severity = ERROR, .source = "c3c", .message = "Did you mean the macro 'std::io::printn' in module std::io? If so please add 'import std::io'." };
 	CodeAction[] actions = code_actions::get_code_actions(&proj, uri::from_file_path(tmem, "/virtual/imports.c3"), { .range = { { 4, 1 }, { 4, 1 } }, .context = { .diagnostics = { diag, diag } } })!!;
 	test::eq(actions.len, 1);
 }
@@ -92,7 +92,7 @@ fn void an_import_leaves_the_comment_trailing_an_import() @test
 	proj.init(mem);
 	defer proj.free();
 	proj.workspace.process_file("/virtual/commented.c3", "module a;\nimport std::math; // for sqrt\nfn void f()\n{\n\tio::printn(\"x\");\n}\n");
-	LspDiagnostic diag = { .range = { { 4, 1 }, { 4, 11 } }, .severity = 1, .source = "c3c", .message = "Did you mean the macro 'std::io::printn' in module std::io? If so please add 'import std::io'." };
+	LspDiagnostic diag = { .range = { { 4, 1 }, { 4, 11 } }, .severity = ERROR, .source = "c3c", .message = "Did you mean the macro 'std::io::printn' in module std::io? If so please add 'import std::io'." };
 	CodeAction[] actions = code_actions::get_code_actions(&proj, uri::from_file_path(tmem, "/virtual/commented.c3"), { .range = { { 4, 1 }, { 4, 1 } }, .context = { .diagnostics = { diag } } })!!;
 	test::eq(actions.len, 1);
 	TextEdit edit = actions[0].edit.documentChanges[0].edits[0];
@@ -100,13 +100,13 @@ fn void an_import_leaves_the_comment_trailing_an_import() @test
 	test::eq(edit.newText, "\nimport std::io;");
 }
 
-macro TextEdit @import_edit(String source, uint line, uint character)
+macro TextEdit @import_edit(String source, sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);
 	defer proj.free();
 	proj.workspace.process_file("/virtual/comments.c3", source);
-	LspDiagnostic diag = { .range = { { line, character }, { line, character + 9 } }, .severity = 1, .source = "c3c", .message = "Did you mean the macro 'std::io::print' in module std::io? If so please add 'import std::io'." };
+	LspDiagnostic diag = { .range = { { line, character }, { line, character + 9 } }, .severity = ERROR, .source = "c3c", .message = "Did you mean the macro 'std::io::print' in module std::io? If so please add 'import std::io'." };
 	CodeAction[] actions = code_actions::get_code_actions(&proj, uri::from_file_path(tmem, "/virtual/comments.c3"), { .range = { { line, character }, { line, character } }, .context = { .diagnostics = { diag } } })!!;
 	assert(actions.len == 1);
 	return actions[0].edit.documentChanges[0].edits[0];

@@ -263,7 +263,7 @@ fn Vec Vec.add(self, Vec other) @operator(+) @HotInline { return { self.x + othe
 	LspLocation[] locs = definition::goto_definition(&proj, doc_uri, use_pos)!!;
 	test::eq(locs.len, 1);
 	// should resolve to the attrmacro declaration on line 1
-	test::eq(locs[0].range.start.line, 1u);
+	test::eq(locs[0].range.start.line, 1);
 }
 
 fn void attrmacro_hover()
@@ -606,9 +606,9 @@ fn void main() {}
 	ws.process_file("/virtual/bad_prefix_attrs.c3", code);
 	LspDiagnostic[] diags = ws.get_diagnostics("/virtual/bad_prefix_attrs.c3");
 	test::eq(diags.len, 2);
-	test::eq(diags[0].range.start.line, 2u);
+	test::eq(diags[0].range.start.line, 2);
 	test::eq(diags[0].message, "Expected the start of a global declaration here");
-	test::eq(diags[1].range.start.line, 3u);
+	test::eq(diags[1].range.start.line, 3);
 	test::eq(diags[1].message, "Expected the start of a global declaration here");
 
 	assert(ws.ctx.modules.has_key("test_bad_attrs"));

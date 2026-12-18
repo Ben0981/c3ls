@@ -1,11 +1,5 @@
 module lsp::core;
-import lsp, analyzer, uri, std::collections::list, std::collections::map, std::io;
-
-struct SymbolEntry
-{
-	Node* node;
-	ulong section_id;
-}
+import lsp, analyzer, uri, std::collections;
 
 struct LspWorkspace
 {
@@ -15,8 +9,8 @@ struct LspWorkspace
 	HashMap{String, List{LspDiagnostic}} c3c_diagnostics;
 }
 
-LspWorkspace* active_workspace @local = null;
-String active_processing_path @local = "";
+LspWorkspace* active_workspace @local;
+String active_processing_path @local;
 
 const sz MAX_DIAGNOSTICS_PER_FILE = 100;
 
@@ -25,40 +19,36 @@ fn void on_analyzer_diagnostic(SourceFile* file, Range range, DiagnosticLevel le
 	if (!active_workspace) return;
 
 	String path = file ? file.path : active_processing_path;
-	if (path.len == 0) return;
+	if (!path) return;
 
-	if (try List{LspDiagnostic} * existing_list = active_workspace.diagnostics.get_ref(path))
-	{
-		if (existing_list.len() >= MAX_DIAGNOSTICS_PER_FILE) return;
-	}
+	List{LspDiagnostic}* list = list_for(&active_workspace.diagnostics, path, active_workspace.allocator);
+	if (list.len() >= MAX_DIAGNOSTICS_PER_FILE) return;
 
-	int severity = 1;
+	DiagnosticSeverity severity;
 	switch (level)
 	{
-		case ERROR: severity = 1;
-		case WARN: severity = 2;
-		case INFO: severity = 3;
-		case NOTE: severity = 4;
+		case ERROR: severity = ERROR;
+		case WARN: severity = WARNING;
+		case INFO: severity = INFORMATION;
+		case NOTE: severity = HINT;
 	}
-
-	LspDiagnostic diag = {
+	list.push({
 		.range = analysis::to_lsp_range(range),
 		.severity = severity,
 		.message = message.copy(active_workspace.allocator),
 		.source = "c3-analyzer"
-	};
+	});
+}
 
-	if (try List{LspDiagnostic} * list = active_workspace.diagnostics.get_ref(path))
-	{
-		list.push(diag);
-	}
-	else
-	{
-		List{LspDiagnostic} list;
-		list.init(active_workspace.allocator);
-		list.push(diag);
-		active_workspace.diagnostics.set(path, list);
-	}
+<*
+ The diagnostics of `path` in `map`, created empty on first use.
+ @param [&inout] map
+*>
+fn List{LspDiagnostic}* list_for(HashMap{String, List{LspDiagnostic}}* map, String path, Allocator allocator) @local
+{
+	List{LspDiagnostic}* list = map.get_or_create_ref(path);
+	if (!list.is_initialized()) list.init(allocator);
+	return list;
 }
 
 fn void LspWorkspace.init(&self, Allocator allocator)
@@ -112,34 +102,32 @@ fn SourceFile*? LspWorkspace.get_source_file_by_path(&self, String path)
 }
 
 <*
- Adds to `results` each `qname` entry of `#map` that `sf` can see at `loc`.
+ The first `qname` entry of `#map` that `sf` can see at `loc`.
 *>
-macro void LspWorkspace.@add_accessible(&self, List{SymbolEntry}* results, #map, String qname, String mod_name, SourceFile* sf, Location loc)
+macro Node*? LspWorkspace.@first_accessible(&self, #map, String qname, String mod_name, SourceFile* sf, Location loc)
 {
 	query::@each_declaration(#map, qname; entry)
 	{
-		if (entry.node && entry.node.kind != ERROR && (!sf || query::is_symbol_accessible_at(self.ctx, sf, loc, entry.node, mod_name)))
-		{
-			results.push({ .node = entry.node, .section_id = 0 });
-		}
+		if (entry.node && entry.node.kind != ERROR && (!sf || query::is_symbol_accessible_at(self.ctx, sf, loc, entry.node, mod_name))) return entry.node;
 	};
+	return NOT_FOUND~;
 }
 
-fn List{SymbolEntry} LspWorkspace.find_symbol_by_name(&self, String name, SourceFile* sf = null, Location loc = { -1, -1 })
+<*
+ The first declaration, enum value or struct field named `name`; when `sf` is given, only those it can see at `loc`.
+*>
+fn Node*? LspWorkspace.find_symbol_by_name(&self, String name, SourceFile* sf = null, Location loc = { -1, -1 })
 {
-	List{SymbolEntry} results;
-	results.tinit();
-
-	if (name.len == 0) return results;
+	if (!name) return NOT_FOUND~;
 
 	self.ctx.modules.@each(; mod_name, mod)
 	{
 		if (!sf || query::is_module_visible_at(self.ctx, sf, loc, mod_name))
 		{
 			String qname = string::tformat("%s::%s", mod_name, name);
-			self.@add_accessible(&results, self.ctx.registry.functions, qname, mod_name, sf, loc);
-			self.@add_accessible(&results, self.ctx.registry.types, qname, mod_name, sf, loc);
-			self.@add_accessible(&results, self.ctx.registry.macros, qname, mod_name, sf, loc);
+			if (try node = self.@first_accessible(self.ctx.registry.functions, qname, mod_name, sf, loc)) return node;
+			if (try node = self.@first_accessible(self.ctx.registry.types, qname, mod_name, sf, loc)) return node;
+			if (try node = self.@first_accessible(self.ctx.registry.macros, qname, mod_name, sf, loc)) return node;
 		}
 	};
 
@@ -149,80 +137,36 @@ fn List{SymbolEntry} LspWorkspace.find_symbol_by_name(&self, String name, Source
 		{
 			foreach (n : mod.nodes)
 			{
-				if (!n) continue;
-				if (sf && !query::is_symbol_accessible_at(self.ctx, sf, loc, n, mod_name)) continue;
-
+				if (!n || (sf && !query::is_symbol_accessible_at(self.ctx, sf, loc, n, mod_name))) continue;
+				Node*[] members;
 				switch (n.kind)
 				{
-					case ENUM_DECL:
-						{
-							EnumDecl* ed = n.as(EnumDecl);
-							foreach (variant : ed.variants)
-							{
-								if (!variant || variant.kind != VAR_DECL) continue;
-								VarDecl* vd = variant.as(VarDecl);
-								if (vd.name.is(name))
-								{
-									results.push(
-									{
-										.node = variant,.section_id = 0
-									}
-									);
-								}
-							}
-						}
-					case STRUCT_DECL:
-						{
-							StructDecl* sd = n.as(StructDecl);
-							foreach (field : sd.fields)
-							{
-								if (!field || field.kind != VAR_DECL) continue;
-								VarDecl* vd = field.as(VarDecl);
-								if (vd.name.is(name))
-								{
-									results.push(
-									{
-										.node = field,.section_id = 0
-									}
-									);
-								}
-							}
-						}
-					default:
-						break;
+					case ENUM_DECL: members = n.as(EnumDecl).variants;
+					case STRUCT_DECL: members = n.as(StructDecl).fields;
+					default: continue;
+				}
+				foreach (member : members)
+				{
+					if (member && member.kind == VAR_DECL && member.as(VarDecl).name.is(name)) return member;
 				}
 			}
 		}
 	};
 
-	if (results.len() == 0)
+	self.ctx.files.@each(; file_path, file_sf)
 	{
-		self.ctx.files.@each(; file_path, file_sf)
+		if (file_sf)
 		{
-			if (file_sf)
+			String file_mod = query::get_source_file_module_name(file_sf);
+			foreach (stmt : file_sf.ast.statements)
 			{
-				String file_mod = query::get_source_file_module_name(file_sf);
-				foreach (stmt : file_sf.ast.statements)
-				{
-					if (!stmt || stmt.kind == ERROR) continue;
-					if (sf && !query::is_symbol_accessible_at(self.ctx, sf, loc, stmt, file_mod)) continue;
-
-					String sname = cursor::spelling(stmt, tmem);
-					if (sname == name)
-					{
-						results.push(
-						{
-							.node = stmt,
-							.section_id = 0
-						}
-						);
-					}
-				}
+				if (!stmt || stmt.kind == ERROR) continue;
+				if (sf && !query::is_symbol_accessible_at(self.ctx, sf, loc, stmt, file_mod)) continue;
+				if (cursor::spelling(stmt, tmem) == name) return stmt;
 			}
-		};
-	}
-
-	return results;
+		}
+	};
+	return NOT_FOUND~;
 }
 
 fn bool positions_less_than(LspPosition p1, LspPosition p2) @local
@@ -315,44 +259,23 @@ fn void LspWorkspace.clear_all_c3c_diagnostics(&self)
 
 fn void LspWorkspace.add_c3c_diagnostic(&self, String path, LspDiagnostic diag)
 {
-	if (path.len == 0)
+	List{LspDiagnostic}* list = path ? list_for(&self.c3c_diagnostics, path, self.allocator) : null;
+	if (!list || list.len() >= MAX_DIAGNOSTICS_PER_FILE)
 	{
 		diag.message.free(self.allocator);
 		return;
 	}
-
-	if (try List{LspDiagnostic}* existing_list = self.c3c_diagnostics.get_ref(path))
-	{
-		if (existing_list.len() >= MAX_DIAGNOSTICS_PER_FILE)
-		{
-			diag.message.free(self.allocator);
-			return;
-		}
-		existing_list.push(diag);
-	}
-	else
-	{
-		List{LspDiagnostic} list;
-		list.init(self.allocator);
-		list.push(diag);
-		self.c3c_diagnostics.set(path, list);
-	}
+	list.push(diag);
 }
 
 fn void LspWorkspace.parse_c3c_lsp_output(&self, String output, String root_path = "")
 {
 	self.clear_all_c3c_diagnostics();
 
-	String[] lines = output.tsplit("\n");
-	bool in_protocol = false;
-
-	foreach (line : lines)
+	bool in_protocol;
+	foreach (line : output.tsplit("\n"))
 	{
-		String l = line.trim();
-		if (l.starts_with(">"))
-		{
-			l = l[1..].trim();
-		}
+		String l = line.trim().strip_prefix(">").trim();
 
 		if (l == "BEGINLSP")
 		{
@@ -365,68 +288,47 @@ fn void LspWorkspace.parse_c3c_lsp_output(&self, String output, String root_path
 			break;
 		}
 
-		if (!in_protocol) continue;
-		if (!l.starts_with("LSPERR|")) continue;
+		if (!in_protocol || !l.starts_with("LSPERR|")) continue;
 
-		String rem = l["LSPERR|".len..];
-
-		sz? p1 = rem.index_of_char('|');
-		if (catch p1) continue;
-		String sev_str = rem[:p1].trim();
-		rem = rem[p1 + 1..];
-
-		sz? p2 = rem.index_of_char('|');
-		if (catch p2) continue;
+		// Severity, file, line, column, then the message.
+		String[] fields = l["LSPERR|".len..].tsplit("|", max: 5);
+		if (fields.len < 5) continue;
 		// c3c quotes and escapes the path and the message.
-		String? raw_file = rem[:p2].trim().tunescape(allow_unquoted: true);
+		String? raw_file = fields[1].trim().tunescape(allow_unquoted: true);
 		if (catch raw_file) continue;
-		rem = rem[p2 + 1..];
-
-		sz? p3 = rem.index_of_char('|');
-		if (catch p3) continue;
-		String line_str = rem[:p3].trim();
-		rem = rem[p3 + 1..];
-
-		sz? p4 = rem.index_of_char('|');
-		if (catch p4) continue;
-		String col_str = rem[:p4].trim();
-		String raw_msg = rem[p4 + 1..].trim();
+		String raw_msg = fields[4].trim();
 		// `--lsp2` puts the span's length before the message, which is always quoted.
-		uint span_len;
+		sz span_len;
 		if (raw_msg.len && raw_msg[0].is_digit())
 		{
 			if (try p5 = raw_msg.index_of_char('|'))
 			{
-				span_len = raw_msg[:p5].trim().to_uint() ?? 0;
+				span_len = string::to_integer{sz}(raw_msg[:p5].trim()) ?? 0;
 				raw_msg = raw_msg[p5 + 1..].trim();
 			}
 		}
 		String? msg = raw_msg.tunescape(allow_unquoted: true);
 		if (catch msg) continue;
 
-		uint l_num = line_str.to_uint() ?? 0;
-		uint c_num = col_str.to_uint() ?? 0;
-		if (l_num == 0 || c_num == 0) continue;
-		uint l_0 = l_num > 0 ? l_num - 1 : 0;
-		uint c_0 = c_num > 0 ? c_num - 1 : 0;
+		sz l_num = string::to_integer{sz}(fields[2].trim()) ?? 0;
+		sz c_num = string::to_integer{sz}(fields[3].trim()) ?? 0;
+		if (l_num <= 0 || c_num <= 0) continue;
+		sz l_0 = l_num - 1;
+		sz c_0 = c_num - 1;
 
-		int severity = 1;
-		switch (sev_str)
+		DiagnosticSeverity severity;
+		switch (fields[0].trim())
 		{
-			case "error": severity = 1;
-			case "warn":  severity = 2;
-			case "note":  severity = 4;
-			default:      continue;
+			case "error": severity = ERROR;
+			case "warn": severity = WARNING;
+			case "note": severity = HINT;
+			default: continue;
 		}
 
 		String norm_file = uri::normalize_path(tmem, raw_file);
-
-		if (!norm_file.starts_with("/") && !(norm_file.len >= 2 && norm_file[1] == ':'))
+		if (root_path && !norm_file.starts_with("/") && !(norm_file.len >= 2 && norm_file[1] == ':'))
 		{
-			if (root_path.len > 0)
-			{
-				norm_file = string::tformat("%s/%s", root_path, norm_file);
-			}
+			norm_file = string::tformat("%s/%s", root_path, norm_file);
 		}
 
 		LspRange range = { .start = { .line = l_0, .character = c_0 }, .end = { .line = l_0, .character = c_0 + (span_len ?: 1) } };
@@ -436,8 +338,8 @@ fn void LspWorkspace.parse_c3c_lsp_output(&self, String output, String root_path
 			sz line_start = utils::compute_byte_offset(sf.content, l_0, 0);
 			String line_text = sf.content[line_start..];
 			line_text = line_text[:line_text.index_of_char('\n') ?? line_text.len];
-			range.start.character = (uint)core::utf16_units(line_text[:min((sz)c_0, line_text.len)]);
-			range.end.character = (uint)core::utf16_units(line_text[:min((sz)c_0 + (span_len ?: 1), line_text.len)]);
+			range.start.character = core::utf16_units(line_text[:min(c_0, line_text.len)]);
+			range.end.character = core::utf16_units(line_text[:min(c_0 + (span_len ?: 1), line_text.len)]);
 			// Without a length, as from a c3c without `--lsp2`, the range is the token where the error starts.
 			if (!span_len)
 			{

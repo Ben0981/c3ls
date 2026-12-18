@@ -30,22 +30,22 @@ fn void test_c3c_lsp_output_parsing()
 	LspDiagnostic[] main_diags = ws.get_diagnostics("/home/mb/project/src/main.c3");
 	test::eq(main_diags.len, 2);
 
-	test::eq(main_diags[0].severity, 1);
-	test::eq(main_diags[0].range.start.line, 1283u);
-	test::eq(main_diags[0].range.start.character, 26u);
+	test::eq(main_diags[0].severity, DiagnosticSeverity.ERROR);
+	test::eq(main_diags[0].range.start.line, 1283);
+	test::eq(main_diags[0].range.start.character, 26);
 	test::eq(main_diags[0].message, "A comma or '}' was expected here.");
 	test::eq(main_diags[0].source, "c3c");
 
-	test::eq(main_diags[1].severity, 2);
-	test::eq(main_diags[1].range.start.line, 711u);
-	test::eq(main_diags[1].range.start.character, 1u);
+	test::eq(main_diags[1].severity, DiagnosticSeverity.WARNING);
+	test::eq(main_diags[1].range.start.line, 711);
+	test::eq(main_diags[1].range.start.character, 1);
 	test::eq(main_diags[1].message, "Warning message.");
 
 	LspDiagnostic[] other_diags = ws.get_diagnostics("/home/mb/project/src/other.c3");
 	test::eq(other_diags.len, 1);
-	test::eq(other_diags[0].severity, 4);
-	test::eq(other_diags[0].range.start.line, 719u);
-	test::eq(other_diags[0].range.start.character, 2u);
+	test::eq(other_diags[0].severity, DiagnosticSeverity.HINT);
+	test::eq(other_diags[0].range.start.line, 719);
+	test::eq(other_diags[0].range.start.character, 2);
 	test::eq(other_diags[0].message, "Inlined from here.");
 }
 
@@ -71,7 +71,7 @@ fn void test_c3c_merge_analyzer_takes_precedence_on_overlap()
 			.start = { .line = 9, .character = 4 },
 			.end = { .line = 9, .character = 10 }
 		},
-		.severity = 1,
+		.severity = ERROR,
 		.message = "analyzer error at 9:4".copy(ws.allocator),
 		.source = "c3-analyzer"
 	});
@@ -84,7 +84,7 @@ fn void test_c3c_merge_analyzer_takes_precedence_on_overlap()
 	test::eq(merged[0].message, "analyzer error at 9:4");
 
 	test::eq(merged[1].source, "c3c");
-	test::eq(merged[1].range.start.line, 19u);
+	test::eq(merged[1].range.start.line, 19);
 }
 
 fn void test_c3c_stale_errors_replaced_and_cleared_on_edit()
@@ -199,7 +199,7 @@ fn void test_c3c_inherits_environment() => @pool()
 		defer proj.free();
 		proj.config.root_path = root.copy(mem);
 
-		proj.run_c3c_diagnostics(main_file);
+		core::run_c3c_diagnostics(&proj, main_file);
 
 		LspDiagnostic[] diags = proj.workspace.get_diagnostics(main_file);
 		test::eq(diags.len, 1);
@@ -222,13 +222,13 @@ fn void test_c3c_diagnostic_covers_token()
 
 	LspDiagnostic[] diags = ws.get_diagnostics("/home/mb/project/src/main.c3");
 	test::eq(diags.len, 1);
-	test::eq(diags[0].range.start.character, 10u);
-	test::eq(diags[0].range.end.character, 25u);
+	test::eq(diags[0].range.start.character, 10);
+	test::eq(diags[0].range.end.character, 25);
 
 	LspDiagnostic[] other = ws.get_diagnostics("/home/mb/project/src/other.c3");
 	test::eq(other.len, 1);
-	test::eq(other[0].range.start.character, 4u);
-	test::eq(other[0].range.end.character, 5u);
+	test::eq(other[0].range.start.character, 4);
+	test::eq(other[0].range.end.character, 5);
 }
 
 <*
@@ -254,7 +254,7 @@ macro String @c3c_args_for(String dir, String root, String file, String[] source
 		foreach (i, source : sources) proj.config.sources[i] = source.copy(mem);
 	}
 	if (text.len) proj.workspace.process_file(file, text);
-	proj.run_c3c_diagnostics(file);
+	core::run_c3c_diagnostics(&proj, file);
 	LspDiagnostic[] diags = proj.workspace.get_diagnostics(file);
 	return diags.len == 1 ? diags[0].message.copy(tmem) : "";
 }
@@ -332,11 +332,11 @@ fn void test_stdlib_save_shows_project_build_errors() => @pool()
 
 		server::project_manager.init(mem);
 		defer server::project_manager.free();
-		server::project_manager.add_workspace_folder({ .uri = uri::from_file_path(tmem, string::tformat("%s/proj", d)).to_raw_string(tmem) });
+		core::add_workspace_folder(&server::project_manager, { .uri = uri::from_file_path(tmem, string::tformat("%s/proj", d)).to_raw_string(tmem) });
 		LspProject* lib_owner = &server::project_manager.default_project;
 		String lib_uri = uri::from_file_path(tmem, lib_file).to_raw_string(tmem);
-		lib_owner.open_file({ .uri = lib_uri, .language_id = "c3", .version = 1, .text = (String)file::load_temp(lib_file)!! });
-		lib_owner.save_file(lib_uri);
+		core::open_file(lib_owner, { .uri = lib_uri, .language_id = "c3", .version = 1, .text = (String)file::load_temp(lib_file)!! });
+		core::save_file(lib_owner, lib_uri);
 
 		LspDiagnostic[] lib_diags = server::diagnostics_for_path(lib_file, &lib_owner.workspace);
 		test::eq(lib_diags.len, 1);
@@ -346,7 +346,7 @@ fn void test_stdlib_save_shows_project_build_errors() => @pool()
 		test::eq(main_diags[0].message, "Instantiated here.");
 
 		// Editing the file drops c3c's errors on it, whichever project's build reported them.
-		lib_owner.change_file({ .document = { .uri = lib_uri, .version = 2 }, .content_changes = { { .text = "module std::set <Value>;\nstruct Set { Value w; }\n" } } });
+		core::change_file(lib_owner, { .document = { .uri = lib_uri, .version = 2 }, .content_changes = { { .text = "module std::set <Value>;\nstruct Set { Value w; }\n" } } });
 		test::eq(server::diagnostics_for_path(lib_file, &lib_owner.workspace).len, 0);
 	$endif
 }
@@ -365,8 +365,8 @@ fn void test_c3c_lsp2_span()
 	LspDiagnostic[] diags = ws.get_diagnostics("/home/mb/project/src/main.c3");
 	test::eq(diags.len, 1);
 	test::eq(diags[0].message, "'io::prinatn' could not be found.");
-	test::eq(diags[0].range.start.character, 1u);
-	test::eq(diags[0].range.end.character, 12u);
+	test::eq(diags[0].range.start.character, 1);
+	test::eq(diags[0].range.end.character, 12);
 }
 
 fn void test_c3c_uses_lsp2_when_supported() => @pool()
@@ -388,7 +388,7 @@ fn void test_c3c_uses_lsp2_when_supported() => @pool()
 		proj.init(mem);
 		defer proj.free();
 		proj.workspace.process_file(file, "module lone;\n");
-		proj.run_c3c_diagnostics(file);
+		core::run_c3c_diagnostics(&proj, file);
 		LspDiagnostic[] diags = proj.workspace.get_diagnostics(file);
 		test::eq(diags.len, 1);
 		test::eq(diags[0].message, string::tformat("compile -C %s --lsp2 --warn-builtin=no", file));
@@ -419,8 +419,8 @@ fn void test_trust_error_offers_quick_fix() => @pool()
 	Uri doc_uri = uri::from_file_path(tmem, "/home/mb/project/src/main.c3");
 
 	LspDiagnostic[] diags = {
-		{ .severity = 1, .source = "c3c", .message = "'$include' not permitted, trust level must be set to '--trust=include' or '--trust=full' to permit it." },
-		{ .severity = 1, .source = "c3c", .message = "'$exec' not permitted, trust level must be set to '--trust=full' to permit it." },
+		{ .severity = ERROR, .source = "c3c", .message = "'$include' not permitted, trust level must be set to '--trust=include' or '--trust=full' to permit it." },
+		{ .severity = ERROR, .source = "c3c", .message = "'$exec' not permitted, trust level must be set to '--trust=full' to permit it." },
 	};
 	CodeAction[] actions = code_actions::get_code_actions(&proj, doc_uri, { .context = { .diagnostics = diags } })!!;
 	test::eq(actions.len, 2);
@@ -449,8 +449,8 @@ fn void c3c_byte_columns_become_utf16()
 	foreach (diag : ws.get_diagnostics(file_path))
 	{
 		if (diag.source == "c3-analyzer") continue;
-		test::eq(diag.range.start.character, (uint)26);
-		test::eq(diag.range.end.character, (uint)40);
+		test::eq(diag.range.start.character, 26);
+		test::eq(diag.range.end.character, 40);
 		return;
 	}
 	unreachable("c3c diagnostic missing");

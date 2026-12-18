@@ -24,13 +24,13 @@ fn void test_deleted_dependency_eviction_and_definition_guard()
 
 	Uri dep_uri = uri::from_file_path(mem, (String)dep_path);
 	defer dep_uri.free();
-	proj.open_file({ .uri = dep_uri.to_raw_string(tmem) }, from_disk: true);
+	core::open_file(&proj, { .uri = dep_uri.to_raw_string(tmem) }, from_disk: true);
 
 	Uri main_uri = uri::from_file_path(mem, (String)main_path);
 	defer main_uri.free();
 	String main_source = (String)file::load(tmem, main_path)!!;
-	proj.open_file({ .uri = main_uri.to_raw_string(tmem), .text = main_source }, from_disk: false);
-	proj.update();
+	core::open_file(&proj, { .uri = main_uri.to_raw_string(tmem), .text = main_source }, from_disk: false);
+	core::update(&proj);
 
 	// 1. Initially valid: 0 diagnostics, goto-definition resolves to temp_dep.c3
 	LspDiagnostic[] diags = proj.workspace.get_diagnostics((String)main_path);
@@ -48,11 +48,11 @@ fn void test_deleted_dependency_eviction_and_definition_guard()
 	TextDocumentContentChangeEvent[1] changes = {
 		{ .text = "module app;\nimport temp_dep;\nfn void main() {\n  temp_dep::dep_func(); // edit\n}\n" }
 	};
-	proj.change_file({
+	core::change_file(&proj, {
 		.document = { .uri = main_uri.to_raw_string(tmem), .version = 2 },
 		.content_changes = &changes
 	});
-	proj.update();
+	core::update(&proj);
 
 	// 4. Diagnostic "No module 'temp_dep' found" is restored immediately
 	LspDiagnostic[] new_diags = proj.workspace.get_diagnostics((String)main_path);
@@ -77,18 +77,18 @@ fn void test_file_text_lifecycle_frees_everything()
 	proj.init(mem);
 	defer proj.free();
 
-	proj.open_file({ .uri = file_uri(main_path) }, from_disk: true);
-	proj.open_file({ .uri = file_uri(main_path), .text = "module app;\nfn void f() {}\n" });
+	core::open_file(&proj, { .uri = file_uri(main_path) }, from_disk: true);
+	core::open_file(&proj, { .uri = file_uri(main_path), .text = "module app;\nfn void f() {}\n" });
 	TextDocumentContentChangeEvent[1] empty = { { .text = "" } };
-	proj.change_file({ .document = { .uri = file_uri(main_path), .version = 2 }, .content_changes = &empty });
+	core::change_file(&proj, { .document = { .uri = file_uri(main_path), .version = 2 }, .content_changes = &empty });
 	TextDocumentContentChangeEvent[1] full = { { .text = "module app;\n" } };
-	proj.change_file({ .document = { .uri = file_uri(main_path), .version = 3 }, .content_changes = &full });
-	proj.close_document(file_uri(main_path));
+	core::change_file(&proj, { .document = { .uri = file_uri(main_path), .version = 3 }, .content_changes = &full });
+	core::close_document(&proj, file_uri(main_path));
 	assert(proj.files.has_key(file_key(main_path)));
 
-	proj.open_file({ .uri = file_uri(dep_path), .text = "module dep;\n" });
-	proj.update();
-	proj.close_file(file_uri(dir.tappend("lib")!!));
+	core::open_file(&proj, { .uri = file_uri(dep_path), .text = "module dep;\n" });
+	core::update(&proj);
+	core::close_file(&proj, file_uri(dir.tappend("lib")!!));
 	assert(!proj.files.has_key(file_key(dep_path)));
 }
 
@@ -105,9 +105,9 @@ fn void test_evicting_directory_clears_c3c_diagnostics()
 	proj.init(mem);
 	defer proj.free();
 
-	proj.open_file({ .uri = file_uri(dep_path), .text = "module dep;\n" });
+	core::open_file(&proj, { .uri = file_uri(dep_path), .text = "module dep;\n" });
 	proj.workspace.add_c3c_diagnostic(file_key(dep_path), { .message = "stale".copy(mem) });
-	proj.close_file(file_uri(dir.tappend("lib")!!));
+	core::close_file(&proj, file_uri(dir.tappend("lib")!!));
 	assert(proj.workspace.get_diagnostics(file_key(dep_path)).len == 0);
 }
 
@@ -117,11 +117,11 @@ fn void closing_a_folder_keeps_files_of_similar_folders()
 	proj.init(mem);
 	defer proj.free();
 
-	proj.open_file({ .uri = uri::from_file_path(tmem, "/virtual/lib/a.c3").to_raw_string(tmem), .text = "module a;\n" }, from_disk: false);
-	proj.open_file({ .uri = uri::from_file_path(tmem, "/virtual/lib2/b.c3").to_raw_string(tmem), .text = "module b;\n" }, from_disk: false);
-	proj.update();
+	core::open_file(&proj, { .uri = uri::from_file_path(tmem, "/virtual/lib/a.c3").to_raw_string(tmem), .text = "module a;\n" }, from_disk: false);
+	core::open_file(&proj, { .uri = uri::from_file_path(tmem, "/virtual/lib2/b.c3").to_raw_string(tmem), .text = "module b;\n" }, from_disk: false);
+	core::update(&proj);
 
-	proj.close_file(uri::from_file_path(tmem, "/virtual/lib").to_raw_string(tmem));
+	core::close_file(&proj, uri::from_file_path(tmem, "/virtual/lib").to_raw_string(tmem));
 	assert(!proj.files.has_key("/virtual/lib/a.c3"), "file in the closed folder kept");
 	assert(proj.files.has_key("/virtual/lib2/b.c3"), "file in a similar folder dropped");
 }
@@ -133,10 +133,10 @@ fn void closing_a_file_drops_its_diagnostics()
 	defer proj.free();
 
 	DocumentUri doc = uri::from_file_path(tmem, "/virtual/broken.c3").to_raw_string(tmem);
-	proj.open_file({ .uri = doc, .text = "module broken;\nfn void f() { int x = ; }\n" }, from_disk: false);
-	proj.update();
+	core::open_file(&proj, { .uri = doc, .text = "module broken;\nfn void f() { int x = ; }\n" }, from_disk: false);
+	core::update(&proj);
 	assert(proj.workspace.get_diagnostics("/virtual/broken.c3").len > 0);
 
-	proj.close_file(doc);
+	core::close_file(&proj, doc);
 	assert(proj.workspace.get_diagnostics("/virtual/broken.c3").len == 0, "diagnostics of a closed file kept");
 }

@@ -5,7 +5,7 @@ import lsp, lsp::analysis::completion, uri, std::collections::list;
 const String SOURCE = "module app;\nfn void main(String[] args)\n{\n\tforeach LINE: (i, s : args)\n\t{\n\t\tdo CHECK_WS:\n\t\t{\n\t\t\tforeach (c : s)\n\t\t\t{\n\t\t\t\tif (c == ' ') break CHECK_WS;\n\t\t\t}\n\t\t\tcontinue LINE;\n\t\t};\n\t\tswitch SW: (i)\n\t\t{\n\t\t\tcase 0:\n\t\t\t\tnextcase SW: 1;\n\t\t\tdefault:\n\t\t\t\tbreak LINE;\n\t\t}\n\t}\n}\n";
 const String PATH = "/virtual/labels.c3";
 
-fn LspRange definition_at(LspProject* proj, uint line, uint character)
+fn LspRange definition_at(LspProject* proj, sz line, sz character)
 {
 	LspLocation[] locs = definition::goto_definition(proj, uri::from_file_path(tmem, PATH), { line, character })!!;
 	assert(locs.len == 1);
@@ -65,7 +65,7 @@ fn void references_and_rename_cover_label_and_jumps() @test
 	assert(edit.documentChanges[0].edits.len == 2);
 }
 
-fn String[] labels_at(String source, uint line, uint character)
+fn String[] labels_at(String source, sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);

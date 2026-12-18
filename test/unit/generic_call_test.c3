@@ -4,7 +4,7 @@ import lsp, lsp::analysis::hover, lsp::analysis::definition, uri;
 
 const String SOURCE = "module app;\nimport box;\nstruct Entry { int node; int section_id; }\nalias EntryBox = Box{Entry};\nmacro void main()\n{\n\tEntryBox b;\n\tb.push({ .node = 1, .section_id = 0 });\n\tBox{Entry}* pb = &b;\n\tpb.push({ .section_id = 2 });\n\tb.set_all({ { .node = 3 } });\n\tvar f = box::first{Entry}({ { .node = 4 } });\n\tint n = f.node;\n}\nmodule box <Type>;\nstruct Box { Type value; }\nfn void Box.push(&self, Type element) { self.value = element; }\nfn void Box.set_all(&self, Type[] elements) { self.value = elements[0]; }\nfn Type first(Type[] items) => items[0];\n";
 
-macro String hover_at(uint line, uint character)
+macro String hover_at(sz line, sz character)
 {
 	LspProject proj;
 	proj.init(mem);
@@ -13,7 +13,7 @@ macro String hover_at(uint line, uint character)
 	return hover::hover(&proj, uri::from_file_path(tmem, "/virtual/generic_call.c3"), { line, character })!!.tcopy();
 }
 
-macro void assert_field(uint line, uint character, String decl)
+macro void assert_field(sz line, sz character, String decl)
 {
 	String h = hover_at(line, character);
 	assert(h.starts_with(string::tformat("```c3\n%s\n```", decl)), "%d:%d hover: %s", line, character, h);

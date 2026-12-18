@@ -7,7 +7,6 @@ import std::io;
 fn void read_message()
 {
 	io_handler::init();
-	defer io_handler::quit();
 
 	LspMessage actual = io_handler::read_string(mem,
 	"Content-Length: 51\r\n\r\n" +++ `{"jsonrpc":"2.0","method":"initialize","params":{}}`)
@@ -23,7 +22,6 @@ fn void read_message()
 fn void read_message_compound()
 {
 	io_handler::init();
-	defer io_handler::quit();
 
 	assert(
 	@catch(io_handler::read_string(mem, "Content-Length: 51\r\n\r\n"
@@ -35,7 +33,6 @@ fn void read_message_compound()
 fn void read_multiple_messages()
 {
 	io_handler::init();
-	defer io_handler::quit();
 
 	String message1 = "Content-Length: 51\r\n\r\n" +++ `{"jsonrpc":"2.0","method":"initialize","params":{}}`;
 	LspMessage actual1 = io_handler::read_string(mem, message1) ??
@@ -59,7 +56,6 @@ fn void read_multiple_messages()
 fn void read_message_with_content_type_first()
 {
 	io_handler::init();
-	defer io_handler::quit();
 
 	LspMessage? actual = io_handler::read_string(mem,
 	"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\nContent-Length: 51\r\n\r\n" +++ `{"jsonrpc":"2.0","method":"initialize","params":{}}`);

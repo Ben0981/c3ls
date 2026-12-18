@@ -1,99 +1,58 @@
 module lsp::io_handler;
-import lsp::translator;
+import lsp::translator, std::io, std::net::os, std::os::win32, libc;
 
-import std::core::log;
-import std::core::mem;
-import std::io;
-import std::collections::list;
-import std::net::os;
-import libc;
-import std::os::win32;
-
-extern fn int _setmode(int fd, int mode) @feat(WIN32);
+const O_BINARY = 0x8000;
 
 fn void init()
 {
 	$if env::WIN32:
-		_setmode(0, 0x8000);  // stdin -> O_BINARY
-		_setmode(1, 0x8000);  // stdout -> O_BINARY
+		win32::_setmode(libc::STDIN_FD, O_BINARY);
+		win32::_setmode(libc::STDOUT_FD, O_BINARY);
 	$endif
 }
-
-fn void quit() {}
 
 fn LspMessage? read_string(Allocator allocator, String message)
 {
 	ByteReader stream;
-	stream.init(message);
-	return read(allocator, &stream);
+	return read(allocator, stream.init(message));
 }
 
 <*
-  Reads a protocol-framed LSP message from stdin.
+  Reads a protocol-framed LSP message.
   @return "LSP message allocated with `allocator`"
   @return? translator::INVALID_MESSAGE, translator::INCOMPLETE_JSON, io::EOF
 *>
 fn LspMessage? read(Allocator allocator, InStream stream = &stdin_reader)
 {
 	// Headers come in any order, with case-insensitive names, and end at a blank line.
-	sz content_length = 0;
-	bool in_headers = false;
-	DString line;
-	line.tinit();
+	sz content_length;
+	bool in_headers;
 	while (true)
 	{
-		line.clear();
-		while (true)
-		{
-			if (try c = stream.read_byte())
-			{
-				if (c == '\n') break;
-				if (c != '\r') line.append_char(c);
-			}
-			else
-			{
-				return io::EOF~;
-			}
-		}
-		String header = line.str_view();
-		if (header.len == 0)
+		String header = io::treadline(stream)!;
+		if (!header)
 		{
 			if (in_headers) break;
 			continue;
 		}
 		in_headers = true;
-		if (try colon = header.index_of_char(':'))
+		if (try colon = header.index_of_char(':') && header[:colon].trim().compare_to_ignore_case("Content-Length") == 0)
 		{
-			if (header[:colon].trim().compare_to_ignore_case("Content-Length") == 0)
-			{
-				content_length = (sz)(header[colon + 1..].trim().to_uint() ?? 0);
-			}
+			content_length = string::to_integer{sz}(header[colon + 1..].trim()) ?? 0;
 		}
 	}
-	if (content_length == 0) return translator::INVALID_MESSAGE~;
+	if (content_length <= 0) return translator::INVALID_MESSAGE~;
 
 	char[] body = mem::temp_array(char, content_length);
-	sz read_so_far = 0;
-	while (read_so_far < content_length)
-	{
-		sz n = stream.read(body[read_so_far..content_length - 1]) ?? 0;
-		if (n == 0)
-		{
-			return translator::INCOMPLETE_JSON~;
-		}
-		read_so_far += n;
-	}
+	if (catch io::read_all(stream, body)) return translator::INCOMPLETE_JSON~;
 
-	String json_payload = (String)body[:content_length];
-
-	IoDecodeResult? decode_result = translator::decode(allocator, json_payload);
-	if (catch err = decode_result)
+	LspMessage? message = translator::decode(allocator, (String)body);
+	if (catch err = message)
 	{
 		log::error("LSP decode error caught: %s", err);
 		return translator::INVALID_MESSAGE~;
 	}
-
-	return decode_result.message;
+	return message;
 }
 
 <*

@@ -3,7 +3,7 @@ import lsp, uri;
 
 const String SOURCE = "module demo;\nimport std::io;\n\ntypedef Text = inline char[];\ntypedef CText = inline char*;\nfn usz CText.span(self) => 1;\nfn bool char.is_x(self) => self == 'x';\nfn usz char[].count_x(self) => self.len;\nfn bool Text.is_title(self) => self.len > 0;\nalias Vec2f = float[<2>];\nfn float float[<2>].dot2(self, float[<2>] o) => self.x * o.x + self.y * o.y;\n\nfn void main()\n{\n\tText text = (Text)\"abc\";\n\tVec2f v = { 1, 2 };\n\tCText ct = (CText)\"abc\";\n\tfloat[<2>] w = { 1, 2 };\n\tusz n = text.len + ct.span();\n\tfloat d = v.x + w.x;\n}\n";
 
-fn String members_at(uint line, uint character) @local
+fn String members_at(sz line, sz character) @local
 {
 	LspProject proj;
 	proj.init(mem);

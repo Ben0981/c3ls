@@ -20,23 +20,23 @@ fn void encode_message()
 fn void decode_message()
 {
 	String body = `{"jsonrpc":"2.0","method":"initialize","id":42,"params":{"processId":123}}`;
-	IoDecodeResult actual = translator::decode(mem, body)!!;
-	defer actual.message.free();
+	LspMessage actual = translator::decode(mem, body)!!;
+	defer actual.free();
 
-	assert(actual.message.rpc == "2.0");
-	assert(actual.message.method == INITIALIZE);
-	assert(actual.message.id);
-	assert(actual.message.id.i == 42);
-	assert(actual.message.params.initialize.process_id.value()!! == 123);
+	assert(actual.rpc == "2.0");
+	assert(actual.method == INITIALIZE);
+	assert(actual.id);
+	assert(actual.id.i == 42);
+	assert(actual.params.initialize.process_id.value()!! == 123);
 }
 
 fn void string_id_is_echoed()
 {
 	String body = `{"jsonrpc":"2.0","method":"shutdown","id":"req-7"}`;
-	IoDecodeResult actual = translator::decode(mem, body)!!;
-	defer actual.message.free();
-	assert(actual.message.id && actual.message.id.is_string() && actual.message.id.s == "req-7");
+	LspMessage actual = translator::decode(mem, body)!!;
+	defer actual.free();
+	assert(actual.id && actual.id.is_string() && actual.id.s == "req-7");
 
-	LspResponse{Object*} response = { .jsonrpc = "2.0", .id = actual.message.id };
+	LspResponse{Object*} response = { .jsonrpc = "2.0", .id = actual.id };
 	assert(translator::encode(response, tmem).contains(`"id":"req-7"`));
 }
