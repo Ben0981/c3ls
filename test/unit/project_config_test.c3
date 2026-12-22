@@ -158,13 +158,45 @@ fn void explicit_dependency_search_paths_replace_the_default()
 	test::eq(proj.config.dependency_search_paths[1], "more");
 }
 
+fn void dependency_paths_load_as_library_names()
+{
+	LspProject* proj = load_project(`{
+		"dependencies": [
+			"plain",
+			"ns/bare",
+			"ns/versioned@1.0.0",
+			"ns/checked@1.0.0:0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789ABCDEF",
+			"group/sub/nested@v2",
+			"https://example.org:ns/remote",
+			"https://user@example.org:8080/registry:ns/full@1.0-rc+1:0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789ABCDEF",
+			"ns/",
+		],
+		"targets": {
+			"app": { "type": "executable", "dependencies": [ "ns/added@2" ] },
+			"tool": { "type": "executable", "dependencies-override": [ "ns/replaced@3" ] },
+		},
+	}`);
+	String[] expected = { "plain", "bare", "versioned", "checked", "nested", "remote", "full", "" };
+	test::eq(proj.config.dependencies.len, expected.len);
+	foreach (idx, name : expected) test::eq(proj.config.dependencies[idx], name);
+
+	TargetConfig app = proj.config.targets["app"]!!;
+	test::eq(app.dependencies.len, expected.len + 1);
+	test::eq(app.dependencies[2], "versioned");
+	test::eq(app.dependencies[^1], "added");
+
+	TargetConfig tool = proj.config.targets["tool"]!!;
+	test::eq(tool.dependencies.len, 1);
+	test::eq(tool.dependencies[0], "replaced");
+}
+
 fn void reloading_config_frees_previous_one()
 {
 	Path root = path::temp_directory(tmem)!!.tappend("c3_ls_project_config_reload_test")!!;
 	(void)path::rmtree(root);
 	(void)path::mkdir(root, recursive: true);
 	defer (void)path::rmtree(root);
-	file::save(root.tappend("project.json")!!, `{ "sources": [ "src/**" ], "features": [ "F" ], "targets": { "app": { "sources-override": [ "app/**" ], "test-sources-override": [], "sources": [ "x/**" ] } } }`)!!;
+	file::save(root.tappend("project.json")!!, `{ "sources": [ "src/**" ], "features": [ "F" ], "dependencies": [ "ns/base@1" ], "targets": { "app": { "dependencies": [ "ns/own@1" ], "dependencies-override": [ "ns/other@1" ], "sources-override": [ "app/**" ], "test-sources-override": [], "sources": [ "x/**" ] } } }`)!!;
 
 	LspProject proj;
 	config::load(&proj, root, mem);
