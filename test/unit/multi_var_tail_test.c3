@@ -85,3 +85,20 @@ fn void every_variable_is_a_declaration_of_its_module() @test
 	foreach (item : completion::resolve(&proj, doc, { 6, 6 }, { .triggerKind = INVOKED })!!) offered.appendf("%s ", item.label);
 	assert(offered.str_view().contains("x"), "foo:: offers %s", offered.str_view());
 }
+
+fn void hover_shows_the_shared_tail() @test
+{
+	String source = "module foo;\nstruct Foo <Type> { Type x; }\nType a, b, c <.Foo> @private;\n";
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file(PATH, source);
+	Uri doc = uri::from_file_path(tmem, PATH);
+	sz column = 5;
+	foreach (name : (String[]){ "a", "b", "c" })
+	{
+		String hover_text = hover::hover(&proj, doc, { 2, column })!!;
+		assert(hover_text.contains(string::tformat("Type %s <.Foo> @private", name)), "%s", hover_text);
+		column += 3;
+	}
+}

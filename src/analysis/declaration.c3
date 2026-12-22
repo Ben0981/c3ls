@@ -37,8 +37,10 @@ fn String signature(AnalyzerContext* ctx, Node* node, String name, bool single_l
 			VarDecl* vd = node.as(VarDecl);
 			if (vd.var_kind == VAR_GENERIC_TYPE) return string::tformat("type %s", name);
 			if (vd.var_flags.is_self) return string::tformat("%s %s", type_text(ctx, vd.type), name);
+			String tail = shared_tail(ctx, vd);
 			// `b` in `int a, b;` shares the type written before `a`.
-			if (try type = vd.type.get() && !node.range.contains(type.range.start)) return string::tformat("%s %s", node_text(ctx, type), text(ctx, node, single_line) ?: name);
+			if (try type = vd.type.get() && !node.range.contains(type.range.start)) return string::tformat("%s %s%s", node_text(ctx, type), text(ctx, node, single_line) ?: name, tail);
+			if (tail) return string::tformat("%s%s", text(ctx, node, single_line) ?: name, tail);
 			if (try sf = source_file::file_of(ctx, node) && vd.var_kind == VAR_LOCAL)
 			{
 				List{Node*} stack = query::ancestors_of(sf, node);
@@ -55,6 +57,23 @@ fn String signature(AnalyzerContext* ctx, Node* node, String name, bool single_l
 			break;
 	}
 	return text(ctx, node, single_line) ?: name;
+}
+
+<*
+ The generics and attributes `a` in `int a, b @private;` shares with `b`, as written after `b`; empty for
+ the variable they are written with.
+ @param [&in] variable
+*>
+fn String shared_tail(AnalyzerContext* ctx, VarDecl* variable) @local
+{
+	DString out;
+	out.tinit();
+	if (try generics = variable.generics.get() && !variable.range.contains_range(generics.range)) out.appendf(" %s", node_text(ctx, generics));
+	if (variable.attributes && !variable.range.contains_range(variable.attributes[0].range))
+	{
+		foreach (attr : variable.attributes) out.appendf(" %s", node_text(ctx, attr));
+	}
+	return out.str_view();
 }
 
 <*
