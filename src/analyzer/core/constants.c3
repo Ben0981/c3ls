@@ -148,27 +148,27 @@ fn String Keyword.syntax(self)
 	DString out;
 	out.tinit();
 	String text = self.snippet;
-	for (sz i = 0; i < text.len; i++)
+	for (sz idx = 0; idx < text.len; idx++)
 	{
-		char c = text[i];
-		if (c == '\\' && i + 1 < text.len)
+		char character = text[idx];
+		if (character == '\\' && idx + 1 < text.len)
 		{
-			out.append_char(text[++i]);
+			out.append_char(text[++idx]);
 		}
-		else if (c == '$' && i + 1 < text.len && text[i + 1] == '{')
+		else if (character == '$' && idx + 1 < text.len && text[idx + 1] == '{')
 		{
 			// Skip `${n:`; the default text follows. A bare `${n}` is skipped whole.
-			i += 2;
-			while (i < text.len && text[i].is_digit()) i++;
+			idx += 2;
+			while (idx < text.len && text[idx].is_digit()) idx++;
 		}
-		else if (c == '$' && i + 1 < text.len && text[i + 1].is_digit())
+		else if (character == '$' && idx + 1 < text.len && text[idx + 1].is_digit())
 		{
 			out.append("...");
-			i++;
+			idx++;
 		}
-		else if (c != '}')
+		else if (character != '}')
 		{
-			out.append_char(c);
+			out.append_char(character);
 		}
 	}
 	return out.str_view();

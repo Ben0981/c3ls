@@ -59,7 +59,7 @@ fn void? Walk.node(&self, Node* child)
 
 fn void? Walk.opt(&self, NullableNode child)
 {
-	if (try c = child.get()) self.node(c)!;
+	if (try node = child.get()) self.node(node)!;
 }
 
 fn void? Walk.all(&self, NodeArray children)
@@ -80,30 +80,30 @@ fn void? Walk.all(&self, NodeArray children)
 fn bool visit_children(Node* parent, VisitorHooks hooks, void* data)
 {
 	if (!parent || parent.kind == ERROR) return true;
-	Walk w = { parent, hooks, data };
+	Walk walk = { parent, hooks, data };
 	switch
 	{
-		case parent.kind.is_decl(): return @ok(visit_decls(parent, &w));
-		case parent.kind.is_stmt(): return @ok(visit_stmts(parent, &w));
-		case parent.kind.is_expr(): return @ok(visit_exprs(parent, &w));
+		case parent.kind.is_decl(): return @ok(visit_decls(parent, &walk));
+		case parent.kind.is_stmt(): return @ok(visit_stmts(parent, &walk));
+		case parent.kind.is_expr(): return @ok(visit_exprs(parent, &walk));
 		default: return true;
 	}
 }
 
-fn void? visit_decls(Node* node, Walk* w) @private
+fn void? visit_decls(Node* node, Walk* walk) @private
 {
-	if (try contract = contract(node)) w.node(contract)!;
+	if (try contract = contract(node)) walk.node(contract)!;
 	if (node.kind.has_decl_header())
 	{
-		w.opt(node.header().generics)!;
-		w.all(node.header().attributes)!;
+		walk.opt(node.header().generics)!;
+		walk.all(node.header().attributes)!;
 	}
 	switch (node.kind)
 	{
 		case MODULE_DECL:
 			{
 				ModuleDecl* md = node.as(ModuleDecl);
-				w.opt(md.path)!;
+				walk.opt(md.path)!;
 				break;
 			}
 		case IMPORT_DECL:
@@ -111,11 +111,11 @@ fn void? visit_decls(Node* node, Walk* w) @private
 				ImportDecl* id = node.as(ImportDecl);
 				foreach (path : id.paths)
 				{
-					w.node(path)!;
+					walk.node(path)!;
 					// Each path's attributes follow it, outside its range.
 					if (path && path.kind == PATH_EXPR)
 					{
-						w.all(path.as(PathExpr).attributes)!;
+						walk.all(path.as(PathExpr).attributes)!;
 					}
 				}
 				break;
@@ -123,46 +123,46 @@ fn void? visit_decls(Node* node, Walk* w) @private
 		case FN_DECL:
 			{
 				FnDecl* fndecl = node.as(FnDecl);
-				w.opt(fndecl.associated_type)!;
-				w.node(fndecl.ret_type)!;
-				w.all(fndecl.params)!;
-				w.opt(fndecl.body)!;
+				walk.opt(fndecl.associated_type)!;
+				walk.node(fndecl.ret_type)!;
+				walk.all(fndecl.params)!;
+				walk.opt(fndecl.body)!;
 				break;
 			}
 		case MACRO_DECL:
 			{
 				MacroDecl* mac = node.as(MacroDecl);
-				w.opt(mac.associated_type)!;
-				w.opt(mac.ret_type)!;
-				w.all(mac.params)!;
-				w.opt(mac.body_params)!;
-				w.opt(mac.body)!;
+				walk.opt(mac.associated_type)!;
+				walk.opt(mac.ret_type)!;
+				walk.all(mac.params)!;
+				walk.opt(mac.body_params)!;
+				walk.opt(mac.body)!;
 				break;
 			}
 		case STRUCT_DECL:
 			{
 				StructDecl* structdecl = node.as(StructDecl);
-				w.all(structdecl.interfaces)!;
-				w.all(structdecl.fields)!;
-				w.opt(structdecl.type)!;
+				walk.all(structdecl.interfaces)!;
+				walk.all(structdecl.fields)!;
+				walk.opt(structdecl.type)!;
 				break;
 			}
 		case ATTRIBUTE_DECL:
 			{
 				AttributeDecl* attr = node.as(AttributeDecl);
-				w.opt(attr.path)!;
+				walk.opt(attr.path)!;
 
-				w.all(attr.exprs)!;
+				walk.all(attr.exprs)!;
 
 				break;
 			}
 		case ENUM_DECL:
 			{
 				EnumDecl* ed = node.as(EnumDecl);
-				w.opt(ed.backing_type)!;
-				w.all(ed.interfaces)!;
-				w.all(ed.variants)!;
-				w.all(ed.assoc_params)!;
+				walk.opt(ed.backing_type)!;
+				walk.all(ed.interfaces)!;
+				walk.all(ed.variants)!;
+				walk.all(ed.assoc_params)!;
 				break;
 			}
 		case VAR_DECL:
@@ -171,81 +171,81 @@ fn void? visit_decls(Node* node, Walk* w) @private
 				// The type of an implicit self parameter is the method's associated
 				// type node, and `b` in `int a, b;` shares the type node of `a`.
 				bool owns_type = node.range.contains_range(vardecl.type.get().range) ?? false;
-				if (owns_type) w.opt(vardecl.type)!;
-				w.opt(vardecl.init_expr)!;
-				w.opt(vardecl.assoc_values)!;
+				if (owns_type) walk.opt(vardecl.type)!;
+				walk.opt(vardecl.init_expr)!;
+				walk.opt(vardecl.assoc_values)!;
 				break;
 			}
 		case TYPEDEF_DECL:
 			{
 				TypedefDecl* td = node.as(TypedefDecl);
-				w.opt(td.base_type)!;
-				w.all(td.interfaces)!;
+				walk.opt(td.base_type)!;
+				walk.all(td.interfaces)!;
 				break;
 			}
 		case ALIAS_DECL:
 			{
 				AliasDecl* ad = node.as(AliasDecl);
-				w.opt(ad.target)!;
+				walk.opt(ad.target)!;
 				break;
 			}
 		case FAULTDEF_DECL:
 			{
 				FaultdefDecl* fd = node.as(FaultdefDecl);
-				w.all(fd.faults)!;
+				walk.all(fd.faults)!;
 				break;
 			}
 		case INTERFACE_DECL:
 			{
 				InterfaceDecl* inter = node.as(InterfaceDecl);
-				w.all(inter.interfaces)!;
-				w.all(inter.methods)!;
+				walk.all(inter.interfaces)!;
+				walk.all(inter.methods)!;
 				break;
 			}
 		case GENERIC_DECL:
 			{
 				GenericDecl* gd = node.as(GenericDecl);
-				w.all(gd.params)!;
+				walk.all(gd.params)!;
 				break;
 			}
 		case BODY_PARAM_DECL:
 			{
 				BodyParamDecl* bpd = node.as(BodyParamDecl);
-				w.all(bpd.params)!;
+				walk.all(bpd.params)!;
 				break;
 			}
 		case ATTRDEF_DECL:
 			{
 				AttrdefDecl* ad = node.as(AttrdefDecl);
-				w.all(ad.params)!;
-				w.all(ad.defined_attributes)!;
+				walk.all(ad.params)!;
+				walk.all(ad.defined_attributes)!;
 				break;
 			}
 		case FEATDEF_DECL:
-			w.opt(node.as(FeatdefDecl).value)!;
+			walk.opt(node.as(FeatdefDecl).value)!;
 		case CT_ASSERT_DECL:
 			{
 				CtAssertDecl* ca = node.as(CtAssertDecl);
-				w.node(ca.stmt)!;
+				walk.node(ca.stmt)!;
 				break;
 			}
 		case CT_INCLUDE_DECL:
-			w.all(node.as(CtIncludeDecl).args)!;
+			walk.all(node.as(CtIncludeDecl).args)!;
 		case CT_EXPAND_DECL:
 			{
 				CtExpandDecl* ce = node.as(CtExpandDecl);
-				w.node(ce.expr)!;
+				walk.node(ce.expr)!;
 				break;
 			}
 		case CONTRACT_DECL:
 			{
 				ContractDecl* cd = node.as(ContractDecl);
-				w.all(cd.params)!;
-				w.all(cd.requires)!;
-				w.all(cd.ensures)!;
-				w.all(cd.returns)!;
-				w.opt(cd.return_desc)!;
-				w.opt(cd.deprecated)!;
+				walk.all(cd.params)!;
+				walk.all(cd.requires)!;
+				walk.all(cd.ensures)!;
+				walk.all(cd.returns)!;
+				walk.opt(cd.return_desc)!;
+				walk.opt(cd.deprecated)!;
 				break;
 			}
 		default:
@@ -253,14 +253,14 @@ fn void? visit_decls(Node* node, Walk* w) @private
 	}
 }
 
-fn void? visit_stmts(Node* node, Walk* w) @private
+fn void? visit_stmts(Node* node, Walk* walk) @private
 {
 	switch (node.kind)
 	{
 		case COMPOUND_STMT:
 			{
 				CompoundStmt* comp = node.as(CompoundStmt);
-				w.all(comp.statements)!;
+				walk.all(comp.statements)!;
 				break;
 			}
 
@@ -268,9 +268,9 @@ fn void? visit_stmts(Node* node, Walk* w) @private
 			{
 				IfStmt* if_stmt = node.as(IfStmt);
 
-				w.node(if_stmt.condition)!;
-				w.node(if_stmt.then_body)!;
-				w.opt(if_stmt.else_body)!;
+				walk.node(if_stmt.condition)!;
+				walk.node(if_stmt.then_body)!;
+				walk.opt(if_stmt.else_body)!;
 
 				break;
 			}
@@ -279,155 +279,155 @@ fn void? visit_stmts(Node* node, Walk* w) @private
 			{
 				CtIfStmt* if_stmt = node.as(CtIfStmt);
 
-				w.node(if_stmt.expr)!;
-				w.all(if_stmt.then_stmts)!;
-				w.all(if_stmt.else_stmts)!;
+				walk.node(if_stmt.expr)!;
+				walk.all(if_stmt.then_stmts)!;
+				walk.all(if_stmt.else_stmts)!;
 				break;
 			}
 
 		case SWITCH_STMT:
 			{
 				SwitchStmt* swi = node.as(SwitchStmt);
-				w.all(swi.attributes)!;
-				w.opt(swi.cond)!;
-				w.all(swi.cases)!;
+				walk.all(swi.attributes)!;
+				walk.opt(swi.cond)!;
+				walk.all(swi.cases)!;
 				break;
 			}
 
 		case DEFAULT_STMT:
 			{
 				DefaultStmt* def = node.as(DefaultStmt);
-				w.node(def.body)!;
+				walk.node(def.body)!;
 				break;
 			}
 
 		case CASE_STMT:
 			{
 				CaseStmt* cs = node.as(CaseStmt);
-				w.node(cs.expr)!;
-				w.opt(cs.to_expr)!;
-				w.node(cs.body)!;
+				walk.node(cs.expr)!;
+				walk.opt(cs.to_expr)!;
+				walk.node(cs.body)!;
 				break;
 			}
 
 		case NEXTCASE_STMT:
 			{
 				NextcaseStmt* next = node.as(NextcaseStmt);
-				w.opt(next.expr)!;
+				walk.opt(next.expr)!;
 				break;
 			}
 
 		case RETURN_STMT:
 			{
 				ReturnStmt* ret = node.as(ReturnStmt);
-				w.opt(ret.expr)!;
+				walk.opt(ret.expr)!;
 				break;
 			}
 
 		case CT_SWITCH_STMT:
 			{
 				CtSwitchStmt* cts = node.as(CtSwitchStmt);
-				w.opt(cts.cond)!;
-				w.all(cts.cases)!;
+				walk.opt(cts.cond)!;
+				walk.all(cts.cases)!;
 				break;
 			}
 		case EXPR_STMT:
 			{
 				ExprStmt* exst = node.as(ExprStmt);
-				w.node(exst.expr_stmt)!;
+				walk.node(exst.expr_stmt)!;
 				break;
 			}
 		case FOR_STMT:
 			{
 				ForStmt* fs = node.as(ForStmt);
-				w.opt(fs.init)!;
-				w.opt(fs.cond)!;
-				w.opt(fs.incr)!;
-				w.node(fs.body)!;
+				walk.opt(fs.init)!;
+				walk.opt(fs.cond)!;
+				walk.opt(fs.incr)!;
+				walk.node(fs.body)!;
 				break;
 			}
 		case CT_FOR_STMT:
 			{
 				CtForStmt* fs = node.as(CtForStmt);
-				w.opt(fs.init)!;
+				walk.opt(fs.init)!;
 
-				w.opt(fs.cond)!;
+				walk.opt(fs.cond)!;
 
-				w.opt(fs.incr)!;
-				w.node(fs.body)!;
+				walk.opt(fs.incr)!;
+				walk.node(fs.body)!;
 				break;
 			}
 		case WHILE_STMT:
 			{
 				WhileStmt* ws = node.as(WhileStmt);
-				w.node(ws.cond)!;
-				w.node(ws.body)!;
+				walk.node(ws.cond)!;
+				walk.node(ws.body)!;
 				break;
 			}
 		case DO_WHILE_STMT:
 			{
 				DoWhileStmt* dws = node.as(DoWhileStmt);
-				w.node(dws.body)!;
-				w.opt(dws.cond)!;
+				walk.node(dws.body)!;
+				walk.opt(dws.cond)!;
 				break;
 			}
 		case FOREACH_STMT:
 			{
 				ForeachStmt* st = node.as(ForeachStmt);
-				w.opt(st.index)!;
-				w.node(st.variable)!;
-				w.node(st.enumeration)!;
-				w.node(st.body)!;
+				walk.opt(st.index)!;
+				walk.node(st.variable)!;
+				walk.node(st.enumeration)!;
+				walk.node(st.body)!;
 				break;
 			}
 		case CT_FOREACH_STMT:
 			{
 				CtForeachStmt* st = node.as(CtForeachStmt);
-				w.opt(st.index)!;
-				w.node(st.value)!;
-				w.node(st.expr)!;
-				w.node(st.body)!;
+				walk.opt(st.index)!;
+				walk.node(st.value)!;
+				walk.node(st.expr)!;
+				walk.node(st.body)!;
 				break;
 			}
 		case DEFER_STMT:
 			{
 				DeferStmt* st = node.as(DeferStmt);
-				w.opt(st.ident)!;
-				w.node(st.body)!;
+				walk.opt(st.ident)!;
+				walk.node(st.body)!;
 				break;
 			}
 		case CT_EXPAND_STMT:
 			{
 				CtExpandStmt* st = node.as(CtExpandStmt);
-				w.node(st.expr)!;
+				walk.node(st.expr)!;
 				break;
 			}
 		case ASSERT_STMT:
 			{
 				AssertStmt* st = node.as(AssertStmt);
-				w.node(st.expr)!;
-				w.opt(st.message)!;
-				w.all(st.args)!;
+				walk.node(st.expr)!;
+				walk.opt(st.message)!;
+				walk.all(st.args)!;
 				break;
 			}
 		case CT_ASSERT_STMT:
 			{
 				CtAssertStmt* st = node.as(CtAssertStmt);
-				w.node(st.expr)!;
-				w.opt(st.msg_expr)!;
-				w.all(st.args)!;
+				walk.node(st.expr)!;
+				walk.opt(st.msg_expr)!;
+				walk.all(st.args)!;
 				break;
 			}
 		case CT_ERROR_STMT:
 			{
 				CtErrorStmt* st = node.as(CtErrorStmt);
-				w.node(st.expr)!;
+				walk.node(st.expr)!;
 				break;
 			}
 		case CT_ECHO_STMT:
 			{
 				CtEchoStmt* st = node.as(CtEchoStmt);
-				w.node(st.expr)!;
+				walk.node(st.expr)!;
 				break;
 			}
 		default:
@@ -435,37 +435,37 @@ fn void? visit_stmts(Node* node, Walk* w) @private
 	}
 }
 
-fn void? visit_exprs(Node* node, Walk* w) @private
+fn void? visit_exprs(Node* node, Walk* walk) @private
 {
 	switch (node.kind)
 	{
 		case IDENT_EXPR:
 			{
 				IdentExpr* ident = node.as(IdentExpr);
-				w.opt(ident.path_expr)!;
+				walk.opt(ident.path_expr)!;
 				break;
 			}
 		case CALL_EXPR:
 			{
 				CallExpr* call = node.as(CallExpr);
-				w.node(call.callee)!;
-				w.all(call.args)!;
-				w.all(call.attributes)!;
-				w.opt(call.macro_body_expr)!;
+				walk.node(call.callee)!;
+				walk.all(call.args)!;
+				walk.all(call.attributes)!;
+				walk.opt(call.macro_body_expr)!;
 				break;
 			}
 		case ACCESS_EXPR:
 			{
 				AccessExpr* access = node.as(AccessExpr);
-				w.node(access.left)!;
-				w.opt(access.member)!;
+				walk.node(access.left)!;
+				walk.opt(access.member)!;
 				break;
 			}
 		case BINARY_EXPR:
 			{
 				BinaryExpr* bin = node.as(BinaryExpr);
-				w.node(bin.left)!;
-				w.node(bin.right)!;
+				walk.node(bin.left)!;
+				walk.node(bin.right)!;
 				break;
 			}
 		case TYPE_EXPR:
@@ -475,40 +475,40 @@ fn void? visit_exprs(Node* node, Walk* w) @private
 				{
 				case TYPE_IDENTIFIER:
 					{
-						w.opt(te.unresolved.path)!;
+						walk.opt(te.unresolved.path)!;
 						break;
 					}
 				case TYPE_POINTER:
 				case TYPE_SLICE:
 					{
-						w.node(te.modify.base)!;
+						walk.node(te.modify.base)!;
 						break;
 					}
 				case TYPE_ARRAY:
 				case TYPE_VECTOR:
 					{
-						w.node(te.array.base)!;
-						w.opt(te.array.len_expr)!;
-						w.opt(te.array.simd)!;
+						walk.node(te.array.base)!;
+						walk.opt(te.array.len_expr)!;
+						walk.opt(te.array.simd)!;
 						break;
 					}
 				case TYPE_GENERIC:
 					{
-						w.node(te.generic.base)!;
-						w.all(te.generic.params)!;
+						walk.node(te.generic.base)!;
+						walk.all(te.generic.params)!;
 						break;
 					}
 				case TYPE_TYPEOF:
 				case TYPE_TYPEFROM:
 					{
-						w.node(te.expr)!;
+						walk.node(te.expr)!;
 						break;
 					}
 				case TYPE_FUNCTION:
 					{
-						w.node(te.func.ret_type)!;
-						w.all(te.func.params)!;
-						w.all(te.func.attributes)!;
+						walk.node(te.func.ret_type)!;
+						walk.all(te.func.params)!;
+						walk.all(te.func.attributes)!;
 						break;
 					}
 			}
@@ -517,216 +517,216 @@ fn void? visit_exprs(Node* node, Walk* w) @private
 		case EXPR_LIST:
 			{
 				ExprList* list = node.as(ExprList);
-				w.all(list.exprs)!;
+				walk.all(list.exprs)!;
 				break;
 			}
 		case UNARY_EXPR:
 			{
 				UnaryExpr* expr = node.as(UnaryExpr);
-				w.node(expr.expr)!;
+				walk.node(expr.expr)!;
 				break;
 			}
 		case POST_UNARY_EXPR:
 			{
 				PostUnaryExpr* expr = node.as(PostUnaryExpr);
-				w.node(expr.expr)!;
+				walk.node(expr.expr)!;
 				break;
 			}
 		case COND_EXPR:
 			{
 				CondExpr* list = node.as(CondExpr);
-				w.all(list.exprs)!;
+				walk.all(list.exprs)!;
 				break;
 			}
 		case TRY_UNWRAP_CHAIN_EXPR:
 			{
 				TryUnwrapChainExpr* chain = node.as(TryUnwrapChainExpr);
-				w.all(chain.exprs)!;
+				walk.all(chain.exprs)!;
 				break;
 			}
 		case MACRO_BODY_EXPR:
 			{
 				MacroBodyExpr* expr = node.as(MacroBodyExpr);
-				w.all(expr.args)!;
-				w.opt(expr.body)!;
+				walk.all(expr.args)!;
+				walk.opt(expr.body)!;
 				break;
 			}
 		case CAST_EXPR:
 			{
 				CastExpr* cast = node.as(CastExpr);
-				w.node(cast.inner)!;
-				w.node(cast.operand)!;
+				walk.node(cast.inner)!;
+				walk.node(cast.operand)!;
 				break;
 			}
 		case GROUP_EXPR:
 			{
 				GroupExpr* group = node.as(GroupExpr);
-				w.node(group.inner)!;
+				walk.node(group.inner)!;
 				break;
 			}
 		case TERNARY_EXPR:
 			{
 				TernaryExpr* ternary = node.as(TernaryExpr);
-				w.node(ternary.cond)!;
-				w.node(ternary.then_expr)!;
-				w.node(ternary.else_expr)!;
+				walk.node(ternary.cond)!;
+				walk.node(ternary.then_expr)!;
+				walk.node(ternary.else_expr)!;
 				break;
 			}
 		case TRY_EXPR:
 			{
 				TryExpr* try_expr = node.as(TryExpr);
-				w.opt(try_expr.type)!;
-				w.node(try_expr.variable)!;
-				w.opt(try_expr.init)!;
+				walk.opt(try_expr.type)!;
+				walk.node(try_expr.variable)!;
+				walk.opt(try_expr.init)!;
 				break;
 			}
 		case CATCH_EXPR:
 			{
 				CatchExpr* catch_expr = node.as(CatchExpr);
-				w.opt(catch_expr.type)!;
-				w.opt(catch_expr.variable)!;
-				w.all(catch_expr.exprs)!;
+				walk.opt(catch_expr.type)!;
+				walk.opt(catch_expr.variable)!;
+				walk.all(catch_expr.exprs)!;
 				break;
 			}
 		case INITIALIZER_LIST_EXPR:
 			{
 				InitializerListExpr* init = node.as(InitializerListExpr);
-				w.all(init.exprs)!;
+				walk.all(init.exprs)!;
 				break;
 			}
 		case COMPOUND_LITERAL_EXPR:
 			{
 				CompoundLiteralExpr* lit = node.as(CompoundLiteralExpr);
-				w.node(lit.type_expr)!;
-				w.node(lit.initializer_expr)!;
+				walk.node(lit.type_expr)!;
+				walk.node(lit.initializer_expr)!;
 				break;
 			}
 		case DESIGNATED_INITIALIZER_EXPR:
 			{
 				DesignatedInitializerExpr* des = node.as(DesignatedInitializerExpr);
-				w.node(des.path)!;
-				w.node(des.value)!;
+				walk.node(des.path)!;
+				walk.node(des.value)!;
 				break;
 			}
 		case DESIGNATOR_EXPR:
 			{
 				DesignatorExpr* des = node.as(DesignatorExpr);
-				w.opt(des.path)!;
+				walk.opt(des.path)!;
 				switch (des.designator_kind)
 				{
-					case PERIOD: w.opt(des.data.field)!;
-					default: w.node(des.data.range)!;
+					case PERIOD: walk.opt(des.data.field)!;
+					default: walk.node(des.data.range)!;
 				}
 				break;
 			}
 		case NAMED_ARG_EXPR:
 			{
 				NamedArgExpr* named = node.as(NamedArgExpr);
-				w.node(named.value)!;
+				walk.node(named.value)!;
 				break;
 			}
 		case SPLAT_EXPR:
 			{
 				SplatExpr* splat = node.as(SplatExpr);
-				w.node(splat.inner)!;
+				walk.node(splat.inner)!;
 				break;
 			}
 		case LAMBDA_EXPR:
 			{
 				LambdaExpr* lambda = node.as(LambdaExpr);
-				w.opt(lambda.return_type)!;
-				w.all(lambda.params)!;
-				w.all(lambda.attributes)!;
-				w.node(lambda.body)!;
+				walk.opt(lambda.return_type)!;
+				walk.all(lambda.params)!;
+				walk.all(lambda.attributes)!;
+				walk.node(lambda.body)!;
 				break;
 			}
 		case RANGE_EXPR:
 			{
 				RangeExpr* range = node.as(RangeExpr);
-				w.opt(range.start)!;
-				w.opt(range.end)!;
+				walk.opt(range.start)!;
+				walk.opt(range.end)!;
 				break;
 			}
 		case CT_DEFINED_EXPR:
 			{
 				CtDefinedExpr* def = node.as(CtDefinedExpr);
-				w.all(def.expr_list)!;
+				walk.all(def.expr_list)!;
 				break;
 			}
 		case CT_REFLECT_EXPR:
 			{
 				CtReflectExpr* ref = node.as(CtReflectExpr);
-				w.node(ref.inner_expr)!;
+				walk.node(ref.inner_expr)!;
 				break;
 			}
 		case CT_STRINGIFY_EXPR:
 			{
 				CtStringifyExpr* str = node.as(CtStringifyExpr);
-				w.node(str.inner_expr)!;
+				walk.node(str.inner_expr)!;
 				break;
 			}
 		case CT_FEATURE_EXPR:
 			{
 				CtFeatureExpr* feat = node.as(CtFeatureExpr);
-				w.all(feat.expr_list)!;
+				walk.all(feat.expr_list)!;
 				break;
 			}
 		case CT_EVAL_EXPR:
 			{
 				CtEvalExpr* ev = node.as(CtEvalExpr);
-				w.node(ev.inner_expr)!;
+				walk.node(ev.inner_expr)!;
 				break;
 			}
 		case LENGTHOF_EXPR:
 			{
 				LengthofExpr* len = node.as(LengthofExpr);
-				w.node(len.inner_expr)!;
+				walk.node(len.inner_expr)!;
 				break;
 			}
 		case OPTIONAL_EXPR:
 			{
 				OptionalExpr* opt = node.as(OptionalExpr);
-				w.node(opt.inner_expr)!;
+				walk.node(opt.inner_expr)!;
 				break;
 			}
 		case MAYBE_DEREF_EXPR:
 			{
 				MaybeDerefExpr* md = node.as(MaybeDerefExpr);
-				w.node(md.left)!;
+				walk.node(md.left)!;
 				break;
 			}
 		case GENERIC_IDENT_EXPR:
 			{
 				GenericIdentExpr* gi = node.as(GenericIdentExpr);
-				w.node(gi.left)!;
-				w.all(gi.exprs)!;
+				walk.node(gi.left)!;
+				walk.all(gi.exprs)!;
 				break;
 			}
 		case EVAL_NAMED_ARG_EXPR:
 			{
 				EvalNamedArgExpr* ena = node.as(EvalNamedArgExpr);
-				w.node(ena.name)!;
-				w.node(ena.value)!;
+				walk.node(ena.name)!;
+				walk.node(ena.value)!;
 				break;
 			}
 		case CONTRACT_EXPR:
 			{
 				ContractExpr* ce = node.as(ContractExpr);
-				w.opt(ce.pinpoint)!;
-				w.node(ce.exprs)!;
-				w.opt(ce.expr_string)!;
+				walk.opt(ce.pinpoint)!;
+				walk.node(ce.exprs)!;
+				walk.opt(ce.expr_string)!;
 				break;
 			}
 		case VASPLAT_EXPR:
 			{
 				VasplatExpr* ve = node.as(VasplatExpr);
-				w.opt(ve.range_expr)!;
+				walk.opt(ve.range_expr)!;
 				break;
 			}
 		case VAARG_EXPR:
 			{
 				VaargExpr* ve = node.as(VaargExpr);
-				w.opt(ve.expr)!;
+				walk.opt(ve.expr)!;
 				break;
 			}
 		default:

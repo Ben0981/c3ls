@@ -18,7 +18,7 @@ fn String get_node_source_text(SourceFile* sf, Node* node)
 *>
 fn String? expand_macro(AnalyzerContext* ctx, SourceFile* sf, CallExpr* call, MacroDecl* mac)
 {
-	SourceFile* mf = source_file::file_of(ctx, (Node*)mac)!;
+	SourceFile* mf = source_file::file_of(ctx, mac)!;
 	Node* body = mac.body.get()!;
 	if (!call) return NOT_FOUND~;
 
@@ -34,18 +34,18 @@ fn String? expand_macro(AnalyzerContext* ctx, SourceFile* sf, CallExpr* call, Ma
 	DString out;
 	out.tinit();
 	sz previous_end = offsets.at(body.range.start);
-	for (sz i = mf.lexer.first_token_at(body.range.start); i < tokens.len && tokens[i].start.before(body.range.end); i++)
+	for (sz idx = mf.lexer.first_token_at(body.range.start); idx < tokens.len && tokens[idx].start.before(body.range.end); idx++)
 	{
-		Token token = tokens[i];
+		Token token = tokens[idx];
 		sz start = offsets.at(token.start);
 		out.append(mf.content[previous_end:start - previous_end]);
 		previous_end = offsets.at(token.end());
 		String text = mf.content[start:previous_end - start];
-		if (body_name.len && text == body_name && i + 1 < tokens.len && tokens[i + 1].kind == LPAREN)
+		if (body_name.len && text == body_name && idx + 1 < tokens.len && tokens[idx + 1].kind == LPAREN)
 		{
-			i = min(formatting::matching_close(tokens, i + 1), tokens.len - 1);
-			if (i + 1 < tokens.len && tokens[i + 1].kind == EOS) i++;
-			previous_end = offsets.at(tokens[i].end());
+			idx = min(formatting::matching_close(tokens, idx + 1), tokens.len - 1);
+			if (idx + 1 < tokens.len && tokens[idx + 1].kind == EOS) idx++;
+			previous_end = offsets.at(tokens[idx].end());
 			out.append(block);
 			continue;
 		}
@@ -72,7 +72,7 @@ fn void bind_arguments(AnalyzerContext* ctx, SourceFile* sf, SourceFile* mf, Cal
 	{
 		args.set(param_name(params[0]), operand_text(sf, call.callee.as(AccessExpr).left));
 	}
-	foreach (i, arg : call.args)
+	foreach (idx, arg : call.args)
 	{
 		if (!arg) continue;
 		if (arg.kind == NAMED_ARG_EXPR)
@@ -81,14 +81,14 @@ fn void bind_arguments(AnalyzerContext* ctx, SourceFile* sf, SourceFile* mf, Cal
 			args.set(named.name.text, operand_text(sf, named.value));
 			continue;
 		}
-		sz index = i + target.first_param;
+		sz index = idx + target.first_param;
 		if (index < params.len) args.set(param_name(params[index]), operand_text(sf, arg));
 	}
-	foreach (p : params)
+	foreach (param : params)
 	{
-		String name = param_name(p);
+		String name = param_name(param);
 		if (!name.len || args.has_key(name)) continue;
-		if (try init_expr = p.as(VarDecl).init_expr.get()) args.set(name, operand_text(mf, init_expr));
+		if (try init_expr = param.as(VarDecl).init_expr.get()) args.set(name, operand_text(mf, init_expr));
 	}
 }
 
@@ -270,12 +270,12 @@ fn String evaluate_compile_time(AnalyzerContext* ctx, SourceFile* sf, Node* node
 						{
 							if (!type_node && mod)
 							{
-								foreach (n : mod.nodes)
+								foreach (mod_node : mod.nodes)
 								{
-									if (!n || n.kind == ERROR) continue;
-									if (cursor::spelling(n, tmem) == left_name)
+									if (!mod_node || mod_node.kind == ERROR) continue;
+									if (cursor::spelling(mod_node, tmem) == left_name)
 									{
-										type_node = n;
+										type_node = mod_node;
 										break;
 									}
 								}

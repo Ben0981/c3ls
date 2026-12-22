@@ -123,16 +123,16 @@ fn Module*? find_module_by_identifier(LspWorkspace* ws, String current_module_na
 	return NOT_FOUND~;
 }
 
-fn LspRange to_lsp_range(Range r)
+fn LspRange to_lsp_range(Range range)
 {
 	return {
 		.start = {
-			.line = max(r.start.line, 0),
-			.character = max(r.start.column, 0)
+			.line = max(range.start.line, 0),
+			.character = max(range.start.column, 0)
 		},
 		.end = {
-			.line = r.end.line >= 0 ? r.end.line : max(r.start.line, 0),
-			.character = r.end.column >= 0 ? r.end.column : max(r.start.column, 0)
+			.line = range.end.line >= 0 ? range.end.line : max(range.start.line, 0),
+			.character = range.end.column >= 0 ? range.end.column : max(range.start.column, 0)
 		}
 	};
 }
@@ -172,7 +172,7 @@ fn HierarchyItem? hierarchy_item(AnalyzerContext* context, Node* decl)
 *>
 fn Node*? hierarchy_decl(LspProject* project, HierarchyItem item)
 {
-	Uri u = uri::parse(tmem, item.uri)!;
-	SourceFile* sf = project.workspace.get_source_file_by_path(u.path)!;
+	Uri item_uri = uri::parse(tmem, item.uri)!;
+	SourceFile* sf = project.workspace.get_source_file_by_path(item_uri.path)!;
 	return query::resolve_symbol_at(project.workspace.ctx, sf, to_location(item.selection_range.start));
 }

@@ -22,10 +22,10 @@ fn void ser_comma(JsonOutput* out, int indent) @noinline
 	if (indent != -1) out.append_char('\n');
 }
 
-fn void ser_str(JsonOutput* out, String s) @noinline
+fn void ser_str(JsonOutput* out, String text) @noinline
 {
 	out.append_char('"');
-	foreach (char c : s)
+	foreach (char c : text)
 	{
 		switch (c)
 		{
@@ -65,9 +65,9 @@ macro void serialize(JsonOutput* output, item, int indent, int depth) @local
 {
 	$switch :
 		$case $defined(item.to_nonnull()):
-			if (try v = item.get())
+			if (try value = item.get())
 			{
-				serialize(output, v, indent, depth);
+				serialize(output, value, indent, depth);
 			}
 			else
 			{
@@ -75,7 +75,7 @@ macro void serialize(JsonOutput* output, item, int indent, int depth) @local
 			}
 
 		$case $Typeof(item) == Node*:
-			node_serialize((Node*)item, output, indent, depth);
+			node_serialize(item, output, indent, depth);
 
 		$case $Typeof(item)::kind == BITSTRUCT:
 			output.start_obj(indent);
@@ -183,7 +183,7 @@ macro void serialize(JsonOutput* output, item, int indent, int depth) @local
 			if (len == 0) { output.append("[]"); return; }
 			output.append_char('[');
 			if (indent != -1) output.append_char('\n');
-			foreach (i, el : item)
+			foreach (idx, el : item)
 			{
 				ser_indent(output, indent, depth + 1);
 				$if $Typeof(el) == Node*:
@@ -191,7 +191,7 @@ macro void serialize(JsonOutput* output, item, int indent, int depth) @local
 				$else
 					serialize(output, el, indent, depth + 1);
 				$endif
-				if (i < len - 1) output.append_char(',');
+				if (idx < len - 1) output.append_char(',');
 				if (indent != -1) output.append_char('\n');
 			}
 			ser_indent(output, indent, depth);

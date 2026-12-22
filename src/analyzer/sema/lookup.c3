@@ -81,43 +81,43 @@ fn Type* Lookup.nested(&self, Type* outer, String name)
 }
 
 <*
- @param [&inout] t
+ @param [&inout] element
 *>
-fn Type* Lookup.pointer_to(&self, Type* t)
+fn Type* Lookup.pointer_to(&self, Type* element)
 {
-	if (!t.pointer_to) t.pointer_to = self.make(TYPE_POINTER, t);
-	return t.pointer_to;
+	if (!element.pointer_to) element.pointer_to = self.make(TYPE_POINTER, element);
+	return element.pointer_to;
 }
 
 <*
- @param [&inout] t
+ @param [&inout] element
 *>
-fn Type* Lookup.slice_of(&self, Type* t)
+fn Type* Lookup.slice_of(&self, Type* element)
 {
-	if (!t.slice_of) t.slice_of = self.make(TYPE_SLICE, t);
-	return t.slice_of;
+	if (!element.slice_of) element.slice_of = self.make(TYPE_SLICE, element);
+	return element.slice_of;
 }
 
 <*
  `t?`; an optional type stays as it is.
- @param [&inout] t
+ @param [&inout] element
 *>
-fn Type* Lookup.optional_of(&self, Type* t)
+fn Type* Lookup.optional_of(&self, Type* element)
 {
-	if (t.kind == TYPE_OPTIONAL) return t;
-	if (!t.optional_of) t.optional_of = self.make(TYPE_OPTIONAL, t);
-	return t.optional_of;
+	if (element.kind == TYPE_OPTIONAL) return element;
+	if (!element.optional_of) element.optional_of = self.make(TYPE_OPTIONAL, element);
+	return element.optional_of;
 }
 
 <*
- @param [&inout] t
+ @param [&inout] element
 *>
-fn Type* Lookup.array_of(&self, Type* t, String len) => self.derive(TYPE_ARRAY, t, len, {}, false);
+fn Type* Lookup.array_of(&self, Type* element, String len) => self.derive(TYPE_ARRAY, element, len, {}, false);
 
 <*
- @param [&inout] t
+ @param [&inout] element
 *>
-fn Type* Lookup.vector_of(&self, Type* t, String len) => self.derive(TYPE_VECTOR, t, len, {}, false);
+fn Type* Lookup.vector_of(&self, Type* element, String len) => self.derive(TYPE_VECTOR, element, len, {}, false);
 
 <*
  The instance of the generic type `generic` with `args`.
@@ -200,9 +200,9 @@ fn Type* Type.generic_base(&self) => self.kind == TYPE_NAMED && self.args.len ? 
 *>
 fn Type* Type.root(&self)
 {
-	Type* t = self;
-	while (t.kind != TYPE_NAMED && t.kind != TYPE_FUNCTION && t.inner) t = t.inner;
-	return t;
+	Type* current = self;
+	while (current.kind != TYPE_NAMED && current.kind != TYPE_FUNCTION && current.inner) current = current.inner;
+	return current;
 }
 
 <*
@@ -210,29 +210,29 @@ fn Type* Type.root(&self)
 *>
 fn Type* Type.outer(&self) => self.kind == TYPE_NAMED && !self.args.len ? self.inner : null;
 
-fn sz? Type.to_format(&self, Formatter* f) @dynamic
+fn sz? Type.to_format(&self, Formatter* formatter) @dynamic
 {
 	switch (self.kind)
 	{
 		case TYPE_NAMED:
-			sz n;
-			if (Type* outer = self.outer()) n += f.printf("%s.", outer)!;
-			n += f.print(self.name)!;
-			if (!self.args.len) return n;
-			n += f.print("{")!;
-			foreach (i, arg : self.args) n += f.printf(i ? ", %s" : "%s", arg)!;
-			return n + f.print("}")!;
-		case TYPE_POINTER: return f.printf("%s*", self.inner);
-		case TYPE_SLICE: return f.printf("%s[]", self.inner);
-		case TYPE_ARRAY: return f.printf("%s[%s]", self.inner, self.len);
-		case TYPE_VECTOR: return f.printf("%s[<%s>]", self.inner, self.len);
-		case TYPE_OPTIONAL: return f.printf("%s?", self.inner);
+			sz written;
+			if (Type* outer = self.outer()) written += formatter.printf("%s.", outer)!;
+			written += formatter.print(self.name)!;
+			if (!self.args.len) return written;
+			written += formatter.print("{")!;
+			foreach (idx, arg : self.args) written += formatter.printf(idx ? ", %s" : "%s", arg)!;
+			return written + formatter.print("}")!;
+		case TYPE_POINTER: return formatter.printf("%s*", self.inner);
+		case TYPE_SLICE: return formatter.printf("%s[]", self.inner);
+		case TYPE_ARRAY: return formatter.printf("%s[%s]", self.inner, self.len);
+		case TYPE_VECTOR: return formatter.printf("%s[<%s>]", self.inner, self.len);
+		case TYPE_OPTIONAL: return formatter.printf("%s?", self.inner);
 		case TYPE_FUNCTION:
-			sz n = f.printf("fn %s(", self.inner)!;
-			foreach (i, param : self.args) n += f.printf(i ? ", %s" : "%s", param)!;
-			if (self.variadic) n += f.print(self.args.len ? ", ..." : "...")!;
-			return n + f.print(")")!;
+			sz written = formatter.printf("fn %s(", self.inner)!;
+			foreach (idx, param : self.args) written += formatter.printf(idx ? ", %s" : "%s", param)!;
+			if (self.variadic) written += formatter.print(self.args.len ? ", ..." : "...")!;
+			return written + formatter.print(")")!;
 		default:
-			return f.print(self.name);
+			return formatter.print(self.name);
 	}
 }

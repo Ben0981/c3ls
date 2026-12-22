@@ -38,16 +38,16 @@ fn Range Token.range(&self) @inline => { self.start, self.end() };
 fn Location Token.end(&self)
 {
 	Location end = self.start;
-	foreach (c : self.value())
+	foreach (character : self.value())
 	{
-		if (c == '\n')
+		if (character == '\n')
 		{
 			end.line++;
 			end.column = 0;
 		}
 		else
 		{
-			end.column += core::utf16_units_of_byte(c);
+			end.column += core::utf16_units_of_byte(character);
 		}
 	}
 	return end;
@@ -91,9 +91,9 @@ fn sz Lexer.first_token_at(&self, Location loc)
 *>
 fn sz Lexer.token_at(&self, Location loc)
 {
-	sz i = self.first_token_at(loc);
-	if (i >= self.tokens.len() || loc.before(self.tokens[i].start)) i--;
-	return i >= 0 && self.tokens[i].range().contains(loc) ? i : -1;
+	sz tok_idx = self.first_token_at(loc);
+	if (tok_idx >= self.tokens.len() || loc.before(self.tokens[tok_idx].start)) tok_idx--;
+	return tok_idx >= 0 && self.tokens[tok_idx].range().contains(loc) ? tok_idx : -1;
 }
 
 <*
@@ -121,8 +121,8 @@ fn int comment_starts_after(Comment comment, Comment unused, Location* loc) @loc
 
 fn bool Token.is_eof(&self) @inline => self.kind == EOF;
 
-fn bool is_digit(char c) @inline => c.is_digit();
-fn bool is_alpha(char c) @inline => c.is_alpha();
+fn bool is_digit(char character) @inline => character.is_digit();
+fn bool is_alpha(char character) @inline => character.is_alpha();
 fn bool is_ident(char c) @inline => is_alpha(c) || is_digit(c) || c == '_';
 <*
  Whether `c` may be part of a name, its `@`, `#` or `$` sigil included.
@@ -135,11 +135,11 @@ fn bool is_all_upper(String text)
 	bool has_alpha = false;
 	if (text == "_") return false;
 
-	for (usz i = 0; i < text.len; i++)
+	for (usz idx = 0; idx < text.len; idx++)
 	{
-		char c = text[i];
-		if (c >= 'a' && c <= 'z') return false;
-		if ((c >= 'A' && c <= 'Z') || c == '_') has_alpha = true;
+		char character = text[idx];
+		if (character >= 'a' && character <= 'z') return false;
+		if ((character >= 'A' && character <= 'Z') || character == '_') has_alpha = true;
 	}
 	return has_alpha;
 }
@@ -219,15 +219,15 @@ fn Token lex_char(Lexer* self)
 
 	while (self.current != 0 && self.current != '\n')
 	{
-		char c = self.buffer[self.index];
+		char character = self.buffer[self.index];
 
-		if (c == '\'')
+		if (character == '\'')
 		{
 			advance(self);
 			return self.token_since(CHAR_LITERAL, start_index, start);
 		}
 
-		if (c == '\\' && self.peek() != '\n')
+		if (character == '\\' && self.peek() != '\n')
 		{
 			advance(self, 2);
 			continue;
@@ -256,15 +256,15 @@ fn Token lex_string(Lexer* self)
 	// A string ends on its line, as in c3c; only raw strings span lines.
 	while (self.current != 0 && self.current != '\n')
 	{
-		char c = self.current;
+		char character = self.current;
 
-		if (c == '"')
+		if (character == '"')
 		{
 			advance(self);
 			return self.token_since(STRING_LITERAL, start_index, start);
 		}
 
-		if (c == '\\' && self.peek() != '\n')
+		if (character == '\\' && self.peek() != '\n')
 		{
 			advance(self, 2);
 			continue;
@@ -528,57 +528,57 @@ fn void lex_contract(Lexer* self)
 
 	if (self.index > start_index)
 	{
-		Token t = self.token_since(DOCS_TEXT, start_index, start_loc);
-		self.tokens.push(t);
+		Token tok = self.token_since(DOCS_TEXT, start_index, start_loc);
+		self.tokens.push(tok);
 		// Only the prose is a comment; contract clauses are code.
-		self.comments.push({ t.range(), DOCS_TEXT });
+		self.comments.push({ tok.range(), DOCS_TEXT });
 	}
 
 	while (self.current != 0)
 	{
-		Token t = next(self);
+		Token tok = next(self);
 
-		if (t.kind == LINE_COMMENT || t.kind == BLOCK_COMMENT)
+		if (tok.kind == LINE_COMMENT || tok.kind == BLOCK_COMMENT)
 		{
 			continue;
 		}
 
-		if (t.kind == DOCS_END)
+		if (tok.kind == DOCS_END)
 		{
-			self.tokens.push(t);
+			self.tokens.push(tok);
 			return;
 		}
 
-		if (t.kind == EOF)
+		if (tok.kind == EOF)
 		{
-			self.tokens.push(t);
+			self.tokens.push(tok);
 			return;
 		}
 
-		if (t.kind == RETURN)
+		if (tok.kind == RETURN)
 		{
-			t.kind = IDENT;
+			tok.kind = IDENT;
 		}
 
-		self.tokens.push(t);
+		self.tokens.push(tok);
 	}
 }
 
 fn void advance(Lexer* self, int len = 1)
 {
-	for (int i = 0; i < len; i++)
+	for (int idx = 0; idx < len; idx++)
 	{
 		if (self.index < self.buffer.len)
 		{
-			char c = self.buffer[self.index];
-			if (c == '\n')
+			char character = self.buffer[self.index];
+			if (character == '\n')
 			{
 				self.location.line++;
 				self.location.column = 0;
 			}
 			else
 			{
-				self.location.column += core::utf16_units_of_byte(c);
+				self.location.column += core::utf16_units_of_byte(character);
 			}
 			self.index++;
 		}
@@ -599,15 +599,15 @@ fn void tokenize(Lexer* lexer)
 {
 	while (true)
 	{
-		Token t = next(lexer);
-		if (t.kind == LINE_COMMENT || t.kind == BLOCK_COMMENT)
+		Token tok = next(lexer);
+		if (tok.kind == LINE_COMMENT || tok.kind == BLOCK_COMMENT)
 		{
-			lexer.comments.push({ t.range(), t.kind });
+			lexer.comments.push({ tok.range(), tok.kind });
 			if (!lexer.emit_comments) continue;
 		}
-		lexer.tokens.push(t);
-		if (t.kind == EOF) break;
-		if (t.kind == DOCS_START) lex_contract(lexer);
+		lexer.tokens.push(tok);
+		if (tok.kind == EOF) break;
+		if (tok.kind == DOCS_START) lex_contract(lexer);
 	}
 }
 

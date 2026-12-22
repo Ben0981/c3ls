@@ -149,9 +149,9 @@ const TargetFeatures[*] C3C_TARGETS = {
 *>
 fn String[] features(Allocator allocator, Target target)
 {
-	foreach (t : C3C_TARGETS)
+	foreach (known : C3C_TARGETS)
 	{
-		if (t.os == target.os && t.arch == target.arch) return alloc::clone_slice(allocator, t.features);
+		if (known.os == target.os && known.arch == target.arch) return alloc::clone_slice(allocator, known.features);
 	}
 	return {};
 }

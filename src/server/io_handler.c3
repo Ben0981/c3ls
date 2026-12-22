@@ -71,12 +71,12 @@ fn sz? RawStdin.read(&self, char[] bytes) @dynamic
 	$if env::WIN32:
 		Win32_DWORD got;
 		if (!win32::readFile(win32::getStdHandle(win32::STD_INPUT_HANDLE), bytes.ptr, (Win32_DWORD)bytes.len, &got, null)) got = 0;
-		sz n = got;
+		sz count = got;
 	$else
-		sz n = max(libc::read(0, bytes.ptr, bytes.len), 0);
+		sz count = max(libc::read(0, bytes.ptr, bytes.len), 0);
 	$endif
-	if (n == 0) self.at_end = true;
-	return n;
+	if (count == 0) self.at_end = true;
+	return count;
 }
 
 fn char? RawStdin.read_byte(&self) @dynamic

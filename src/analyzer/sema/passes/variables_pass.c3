@@ -56,9 +56,9 @@ fn void run_variable_pass(SemaContext* ctx) => @pool()
 							if (ad.attribute_kind == AttributeKind.FEAT || ad.attribute_kind == AttributeKind.IF)
 							{
 								feat_suffix = string::format(ctx.allocator, "%s@%s", feat_suffix, ad.name.get().text ?? "feat");
-								foreach (e : ad.exprs)
+								foreach (expr : ad.exprs)
 								{
-									feat_suffix = string::format(ctx.allocator, "%s(%s)", feat_suffix, cursor::spelling(e, tmem));
+									feat_suffix = string::format(ctx.allocator, "%s(%s)", feat_suffix, cursor::spelling(expr, tmem));
 								}
 							}
 						}
@@ -69,9 +69,9 @@ fn void run_variable_pass(SemaContext* ctx) => @pool()
 					{
 						GenericDecl* gd = generics.as(GenericDecl);
 						gen_suffix = "<";
-						foreach (i, p_node : gd.params)
+						foreach (idx, p_node : gd.params)
 						{
-							if (i > 0) gen_suffix = string::format(ctx.allocator, "%s,", gen_suffix);
+							if (idx > 0) gen_suffix = string::format(ctx.allocator, "%s,", gen_suffix);
 							String pname = query::generic_param_name(p_node);
 							gen_suffix = string::format(ctx.allocator, "%s%s", gen_suffix, pname);
 						}
@@ -135,7 +135,7 @@ fn bool has_conditional_feat_or_if(Node* node) @local => cursor::has_attribute(n
 
 fn ChildVisitResult sema_on_enter(Node* node, Node* parent, void* user_data) @local
 {
-	SemaContext* ctx = (SemaContext*)user_data;
+	SemaContext* ctx = user_data;
 
 	switch (node.kind)
 	{
@@ -264,7 +264,7 @@ fn ChildVisitResult sema_on_enter(Node* node, Node* parent, void* user_data) @lo
 
 fn ChildVisitResult sema_on_exit(Node* node, Node* parent, void* user_data) @local
 {
-	SemaContext* ctx = (SemaContext*)user_data;
+	SemaContext* ctx = user_data;
 
 	switch (node.kind)
 	{

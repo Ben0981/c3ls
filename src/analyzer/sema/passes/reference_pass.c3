@@ -43,7 +43,7 @@ fn void run_reference_pass(SemaContext* ctx) => @pool()
 fn ChildVisitResult check_reference(Node* node, Node* parent, void* user_data) @local
 {
 	if (!node || node.kind == ERROR) return CONTINUE;
-	ReferenceCheck* check = (ReferenceCheck*)user_data;
+	ReferenceCheck* check = user_data;
 	AnalyzerContext* context = check.scope.context;
 	switch (node.kind)
 	{
@@ -115,9 +115,9 @@ fn String module_of(AnalyzerContext* context, Node* decl) @local
 	{
 		if (!found.len && mod)
 		{
-			foreach (n : mod.nodes)
+			foreach (mod_node : mod.nodes)
 			{
-				if (n == decl)
+				if (mod_node == decl)
 				{
 					found = mod_name;
 					break;
@@ -238,9 +238,9 @@ fn bool derives_from(AnalyzerContext* context, Node* expr, String name, List{Str
 	List{FeatureName} names;
 	names.tinit();
 	query::feature_names(expr, &names);
-	foreach (n : names)
+	foreach (feature_name : names)
 	{
-		String feature = n.ident.ident.text;
+		String feature = feature_name.ident.ident.text;
 		if (feature == name) return true;
 		if (array::contains(seen.array_view(), feature)) continue;
 		seen.push(feature);

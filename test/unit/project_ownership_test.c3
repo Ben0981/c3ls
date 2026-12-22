@@ -98,16 +98,10 @@ fn void only_the_lsp_target_decides_what_is_built()
 
 	TargetConfig lsp = {
 		.features = alloc::clone_slice(mem, (String[]){ "LSP_TARGET".copy(mem) }),
-		.sources = alloc::clone_slice(mem, (String[]){ "extra/**".copy(mem) }),
+		.sources = alloc::clone_slice(mem, (String[]){ "src/**".copy(mem), "extra/**".copy(mem) }),
 	};
 	proj.config.targets["app"] = lsp;
 	assert(!proj.builds_file("/p/tools/gen.c3"));
 	assert(proj.builds_file("/p/src/main.c3"));
 	assert(proj.builds_file("/p/extra/x.c3"));
-
-	// An override replaces the project's sources.
-	TargetConfig* app = proj.config.targets.get_ref("app")!!;
-	app.sources_override = alloc::clone_slice(mem, (String[]){ "only/**".copy(mem) });
-	assert(!proj.builds_file("/p/src/main.c3"));
-	assert(proj.builds_file("/p/only/y.c3"));
 }

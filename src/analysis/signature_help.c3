@@ -39,16 +39,16 @@ fn SignatureHelpResult? signature_help(LspProject* project, Uri uri, LspPosition
 		SourceFile* decl_sf = source_file::file_of(actx, target.decl) ?? sf;
 		if (try fn_type = query::function_type(actx, decl_sf, target.decl.as(VarDecl).type.get() ?? null))
 		{
-			sig_label = string::tformat("%s: %s", sig_label, query::bind_text(actx, declaration::node_text(actx, (Node*)fn_type), binding));
+			sig_label = string::tformat("%s: %s", sig_label, query::bind_text(actx, declaration::node_text(actx, fn_type), binding));
 		}
 	}
 
 	List{ParameterInformation} params;
 	params.tinit();
-	foreach (p : target.params[target.first_param..])
+	foreach (param : target.params[target.first_param..])
 	{
-		if (!p || p.kind != VAR_DECL) continue;
-		params.push({ .label = query::bind_text(actx, declaration::text(actx, p, true), binding) });
+		if (!param || param.kind != VAR_DECL) continue;
+		params.push({ .label = query::bind_text(actx, declaration::text(actx, param, true), binding) });
 	}
 
 	SignatureInformation[] sig_list = alloc::alloc_array(tmem, SignatureInformation, 1);

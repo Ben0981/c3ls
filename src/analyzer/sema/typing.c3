@@ -49,59 +49,59 @@ fn Type*[] generic_param_types(AnalyzerContext* context, Node* decl)
 	String owner = generics_owner(context, decl, generics);
 	List{Type*} params;
 	params.tinit();
-	foreach (p : generics.params)
+	foreach (param : generics.params)
 	{
-		params.push(context.lookup.generic_param(owner, generic_param_name(p)));
+		params.push(context.lookup.generic_param(owner, generic_param_name(param)));
 	}
 	return params.array_view();
 }
 
 <*
- The generic parameters of the instance `t` bound to its arguments.
- @param [&in] t
+ The generic parameters of the instance `type` bound to its arguments.
+ @param [&in] type
 *>
-fn GenericBinding binding_of(AnalyzerContext* context, Type* t)
+fn GenericBinding binding_of(AnalyzerContext* context, Type* type)
 {
-	if (t.kind != TYPE_NAMED || !t.args.len) return {};
-	Node*? decl = decl_of(context, t);
+	if (type.kind != TYPE_NAMED || !type.args.len) return {};
+	Node*? decl = decl_of(context, type);
 	if (catch decl) return {};
-	return { generic_param_types(context, decl), t.args };
+	return { generic_param_types(context, decl), type.args };
 }
 
 <*
- `t` with the parameters of `binding` replaced by their arguments.
+ `type` with the parameters of `binding` replaced by their arguments.
 *>
-fn Type* substitute(AnalyzerContext* context, Type* t, GenericBinding binding)
+fn Type* substitute(AnalyzerContext* context, Type* type, GenericBinding binding)
 {
-	if (!t || !binding.params.len) return t;
+	if (!type || !binding.params.len) return type;
 	Lookup* lookup = &context.lookup;
-	switch (t.kind)
+	switch (type.kind)
 	{
 		case TYPE_GENERIC_PARAM:
-			foreach (i, p : binding.params)
+			foreach (idx, param : binding.params)
 			{
-				if (p == t) return i < binding.args.len ? binding.args[i] : t;
+				if (param == type) return idx < binding.args.len ? binding.args[idx] : type;
 			}
-			return t;
-		case TYPE_POINTER:  return lookup.pointer_to(substitute(context, t.inner, binding));
-		case TYPE_SLICE:    return lookup.slice_of(substitute(context, t.inner, binding));
-		case TYPE_OPTIONAL: return lookup.optional_of(substitute(context, t.inner, binding));
-		case TYPE_ARRAY:    return lookup.array_of(substitute(context, t.inner, binding), t.len);
-		case TYPE_VECTOR:   return lookup.vector_of(substitute(context, t.inner, binding), t.len);
+			return type;
+		case TYPE_POINTER:  return lookup.pointer_to(substitute(context, type.inner, binding));
+		case TYPE_SLICE:    return lookup.slice_of(substitute(context, type.inner, binding));
+		case TYPE_OPTIONAL: return lookup.optional_of(substitute(context, type.inner, binding));
+		case TYPE_ARRAY:    return lookup.array_of(substitute(context, type.inner, binding), type.len);
+		case TYPE_VECTOR:   return lookup.vector_of(substitute(context, type.inner, binding), type.len);
 		case TYPE_NAMED:
-			if (!t.args.len) return t;
-			return lookup.instance(t.inner, substitute_all(context, t.args, binding));
+			if (!type.args.len) return type;
+			return lookup.instance(type.inner, substitute_all(context, type.args, binding));
 		case TYPE_FUNCTION:
-			return lookup.function(substitute(context, t.inner, binding), substitute_all(context, t.args, binding), t.variadic);
+			return lookup.function(substitute(context, type.inner, binding), substitute_all(context, type.args, binding), type.variadic);
 		default:
-			return t;
+			return type;
 	}
 }
 
 fn Type*[] substitute_all(AnalyzerContext* context, Type*[] types, GenericBinding binding) @local
 {
 	Type*[] out = alloc::new_array(tmem, Type*, types.len);
-	foreach (i, t : types) out[i] = substitute(context, t, binding);
+	foreach (idx, type : types) out[idx] = substitute(context, type, binding);
 	return out;
 }
 
@@ -158,14 +158,14 @@ fn Type* type_of_decl(AnalyzerContext* context, Node* decl, SourceFile* sf = nul
 {
 	Ident*? name = cursor::decl_name(decl);
 	if (catch name) return null;
-	Type* t                = context.lookup.named(qualified_name(context, decl), name.text);
+	Type* named = context.lookup.named(qualified_name(context, decl), name.text);
 	GenericDecl*? generics = generic_params(context, decl);
-	if (catch generics) return t;
+	if (catch generics) return named;
 	foreach (scoped : generics_in_scope(context, sf, loc))
 	{
-		if (scoped.generics == generics) return context.lookup.instance(t, generic_param_types(context, decl));
+		if (scoped.generics == generics) return context.lookup.instance(named, generic_param_types(context, decl));
 	}
-	return t;
+	return named;
 }
 
 <*
@@ -176,8 +176,8 @@ fn Type* resolve(AnalyzerContext* context, SourceFile* sf, Node* node, Location 
 	if (!node || node.kind != TYPE_EXPR) return null;
 	TypeExpr* te = node.as(TypeExpr);
 	if (loc.line < 0) loc = node.range.start;
-	Type* t = resolve_shape(context, sf, te, loc);
-	return t && te.optional ? context.lookup.optional_of(t) : t;
+	Type* shape = resolve_shape(context, sf, te, loc);
+	return shape && te.optional ? context.lookup.optional_of(shape) : shape;
 }
 
 <*
@@ -232,7 +232,7 @@ fn Type* resolve_shape(AnalyzerContext* context, SourceFile* sf, TypeExpr* te, L
 			Type* base = resolve(context, sf, te.generic.base, loc);
 			if (!base) return null;
 			Type*[] args = alloc::new_array(tmem, Type*, te.generic.params.len);
-			foreach (i, arg : te.generic.params) args[i] = resolve_argument(context, sf, arg, loc);
+			foreach (idx, arg : te.generic.params) args[idx] = resolve_argument(context, sf, arg, loc);
 			return lookup.instance(base.generic_base(), args);
 		case TYPE_TYPEOF:
 			return type_of(context, sf, te.expr, loc);
@@ -244,12 +244,12 @@ fn Type* resolve_shape(AnalyzerContext* context, SourceFile* sf, TypeExpr* te, L
 			List{Type*} params;
 			params.tinit();
 			bool variadic;
-			foreach (p : te.func.params)
+			foreach (param : te.func.params)
 			{
-				if (!p || p.kind != VAR_DECL) continue;
-				Type* param = resolve(context, sf, p.as(VarDecl).type.get() ?? null, loc);
-				if (!param) return null;
-				params.push(param);
+				if (!param || param.kind != VAR_DECL) continue;
+				Type* param_type = resolve(context, sf, param.as(VarDecl).type.get() ?? null, loc);
+				if (!param_type) return null;
+				params.push(param_type);
 			}
 			return lookup.function(ret, params.array_view(), variadic);
 	}
@@ -266,14 +266,14 @@ fn Type* resolve_argument(AnalyzerContext* context, SourceFile* sf, Node* arg, L
 }
 
 <*
- The declaration of the named type `t`, or of the generic type `t` is an instance of; null for any other
+ The declaration of the named type `type`, or of the generic type `type` is an instance of; null for any other
  type. Among platform variants, the one `sf` compiles at `loc` comes first.
  @return? NOT_FOUND
 *>
-fn Node*? decl_of(AnalyzerContext* context, Type* t, SourceFile* sf = null, Location loc = { -1, -1 })
+fn Node*? decl_of(AnalyzerContext* context, Type* type, SourceFile* sf = null, Location loc = { -1, -1 })
 {
-	if (!t) return NOT_FOUND~;
-	Type* base = t.generic_base();
+	if (!type) return NOT_FOUND~;
+	Type* base = type.generic_base();
 	if (base.kind != TYPE_NAMED) return NOT_FOUND~;
 	if (Type* outer = base.outer())
 	{
@@ -289,15 +289,15 @@ fn Node*? decl_of(AnalyzerContext* context, Type* t, SourceFile* sf = null, Loca
 }
 
 <*
- The types the alias or typedef `t` stands for, with its generic arguments bound: two for an alias
+ The types the alias or typedef `type` stands for, with its generic arguments bound: two for an alias
  chosen by a ternary. None for any other type.
 *>
-fn FixedList{Type*, 2} alias_target_types(AnalyzerContext* context, Type* t)
+fn FixedList{Type*, 2} alias_target_types(AnalyzerContext* context, Type* type)
 {
 	FixedList{Type*, 2} out;
-	Node*? decl = decl_of(context, t);
+	Node*? decl = decl_of(context, type);
 	if (catch decl) return out;
-	GenericBinding binding = binding_of(context, t);
+	GenericBinding binding = binding_of(context, type);
 	switch (decl.kind)
 	{
 		case TYPEDEF_DECL:
@@ -333,26 +333,26 @@ fn Type* alias_target(AnalyzerContext* context, Node* target) @local
 }
 
 <*
- What the typedef or alias `t` stands for, one step; with `inline_only`, typedefs that are not inline
- are not followed. Null when `t` is no such type.
+ What the typedef or alias `type` stands for, one step; with `inline_only`, typedefs that are not inline
+ are not followed. Null when `type` is no such type.
 *>
-fn Type* aliased(AnalyzerContext* context, Type* t, bool inline_only = false)
+fn Type* aliased(AnalyzerContext* context, Type* type, bool inline_only = false)
 {
-	if (!t) return null;
-	if (t.kind == TYPE_STRING) return context.lookup.slice_of(context.lookup.builtin(CHAR));
-	if (t.kind != TYPE_NAMED) return null;
-	Node*? decl = decl_of(context, t);
+	if (!type) return null;
+	if (type.kind == TYPE_STRING) return context.lookup.slice_of(context.lookup.builtin(CHAR));
+	if (type.kind != TYPE_NAMED) return null;
+	Node*? decl = decl_of(context, type);
 	if (catch decl) return null;
 	if (decl.kind != TYPEDEF_DECL && decl.kind != ALIAS_DECL) return null;
 	if (inline_only && decl.kind == TYPEDEF_DECL && !decl.as(TypedefDecl).is_inline) return null;
-	FixedList{Type*, 2} targets = alias_target_types(context, t);
+	FixedList{Type*, 2} targets = alias_target_types(context, type);
 	return targets.len() ? targets[0] : null;
 }
 
 <*
- Whether `t` is declared by an alias.
+ Whether `type` is declared by an alias.
 *>
-fn bool is_alias(AnalyzerContext* context, Type* t) => (decl_of(context, t).kind ?? NodeKind.ERROR) == ALIAS_DECL;
+fn bool is_alias(AnalyzerContext* context, Type* type) => (decl_of(context, type).kind ?? NodeKind.ERROR) == ALIAS_DECL;
 
 <*
  How many typedefs and aliases deep a type is followed, so that an
@@ -361,41 +361,44 @@ fn bool is_alias(AnalyzerContext* context, Type* t) => (decl_of(context, t).kind
 const int MAX_ALIAS_DEPTH = 16;
 
 <*
- `t` through its aliases: the type it is.
+ `type` through its aliases: the type it is.
 *>
-fn Type* canonical(AnalyzerContext* context, Type* t)
+fn Type* canonical(AnalyzerContext* context, Type* type)
 {
-	for (int depth = 0; depth < MAX_ALIAS_DEPTH && t && is_alias(context, t); depth++) t = aliased(context, t);
-	return t;
-}
-
-<*
- Whether `a` and `b` are the same known type, aliases followed. An unknown type is the same as none.
-*>
-fn bool same_type(AnalyzerContext* context, Type* a, Type* b)
-{
-	Type* t = canonical(context, a);
-	return t && t == canonical(context, b);
-}
-
-<*
- `t` through its aliases and typedefs: the type it is built on.
-*>
-fn Type* flatten(AnalyzerContext* context, Type* t)
-{
-	for (int depth = 0; depth < MAX_ALIAS_DEPTH && t; depth++)
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH && type && is_alias(context, type); depth++)
 	{
-		Type* next = aliased(context, t);
-		if (!next) return t;
-		t = next;
+		type = aliased(context, type);
 	}
-	return t;
+	return type;
 }
 
 <*
- `t` without its optional.
+ Whether `first` and `second` are the same known type, aliases followed. An unknown type is the same as none.
 *>
-fn Type* value_type(Type* t) => t && t.kind == TYPE_OPTIONAL ? t.inner : t;
+fn bool same_type(AnalyzerContext* context, Type* first, Type* second)
+{
+	Type* canonical_first = canonical(context, first);
+	return canonical_first && canonical_first == canonical(context, second);
+}
+
+<*
+ `type` through its aliases and typedefs: the type it is built on.
+*>
+fn Type* flatten(AnalyzerContext* context, Type* type)
+{
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH && type; depth++)
+	{
+		Type* next = aliased(context, type);
+		if (!next) return type;
+		type = next;
+	}
+	return type;
+}
+
+<*
+ `type` without its optional.
+*>
+fn Type* value_type(Type* type) => type && type.kind == TYPE_OPTIONAL ? type.inner : type;
 
 <*
  `text`, code naming the parameters of `binding`, with each type identifier naming one replaced by the
@@ -414,12 +417,12 @@ fn String bind_text(AnalyzerContext* context, String text, GenericBinding bindin
 	foreach (tok : lexer.tokens)
 	{
 		if (tok.kind != TYPE_IDENT && tok.kind != CT_TYPE_IDENT) continue;
-		foreach (i, param : binding.params)
+		foreach (idx, param : binding.params)
 		{
-			if (i >= binding.args.len || !binding.args[i] || param.name != tok.value()) continue;
+			if (idx >= binding.args.len || !binding.args[idx] || param.name != tok.value()) continue;
 			sz at = tok.text - text.ptr;
 			out.append(text[copied:at - copied]);
-			out.appendf("%s", binding.args[i]);
+			out.appendf("%s", binding.args[idx]);
 			copied = at + tok.value().len;
 			break;
 		}
@@ -429,6 +432,6 @@ fn String bind_text(AnalyzerContext* context, String text, GenericBinding bindin
 }
 
 <*
- `t` as shown to the user, or empty when unknown.
+ `type` as shown to the user, or empty when unknown.
 *>
-fn String type_name(Type* t) => t ? string::tformat("%s", t) : "";
+fn String type_name(Type* type) => type ? string::tformat("%s", type) : "";

@@ -118,9 +118,9 @@ fn CtValue? CtEvaluator.named(&self, IdentExpr* ident)
 	String name = ident.ident.text;
 	if (!@ok(ident.path_expr.get()))
 	{
-		foreach (i, param : self.params)
+		foreach (idx, param : self.params)
 		{
-			if (param.as(VarDecl).name.is(name)) return self.args[i];
+			if (param.as(VarDecl).name.is(name)) return self.args[idx];
 		}
 	}
 	Location loc = ident.range.start;
@@ -172,26 +172,26 @@ fn CtValue? CtEvaluator.binary(&self, BinaryExpr* be)
 				default:    return NOT_FOUND~;
 			}
 		case INTEGER:
-			int128 a = left.integer;
-			int128 b = right.integer;
+			int128 left_int = left.integer;
+			int128 right_int = right.integer;
 			switch (be.op)
 			{
-				case OP_ADD:     return { .kind = INTEGER, .integer = a + b };
-				case OP_SUB:     return { .kind = INTEGER, .integer = a - b };
-				case OP_MULT:    return { .kind = INTEGER, .integer = a * b };
-				case OP_DIV:     if (b != 0) return { .kind = INTEGER, .integer = a / b };
-				case OP_MOD:     if (b != 0) return { .kind = INTEGER, .integer = a % b };
-				case OP_SHL:     if (b >= 0 && b < 128) return { .kind = INTEGER, .integer = a << b };
-				case OP_SHR:     if (b >= 0 && b < 128) return { .kind = INTEGER, .integer = a >> b };
-				case OP_BIT_AND: return { .kind = INTEGER, .integer = a & b };
-				case OP_BIT_OR:  return { .kind = INTEGER, .integer = a | b };
-				case OP_BIT_XOR: return { .kind = INTEGER, .integer = a ^ b };
-				case OP_EQ:      return { .kind = BOOLEAN, .boolean = a == b };
-				case OP_NE:      return { .kind = BOOLEAN, .boolean = a != b };
-				case OP_LT:      return { .kind = BOOLEAN, .boolean = a < b };
-				case OP_LE:      return { .kind = BOOLEAN, .boolean = a <= b };
-				case OP_GT:      return { .kind = BOOLEAN, .boolean = a > b };
-				case OP_GE:      return { .kind = BOOLEAN, .boolean = a >= b };
+				case OP_ADD:     return { .kind = INTEGER, .integer = left_int + right_int };
+				case OP_SUB:     return { .kind = INTEGER, .integer = left_int - right_int };
+				case OP_MULT:    return { .kind = INTEGER, .integer = left_int * right_int };
+				case OP_DIV:     if (right_int != 0) return { .kind = INTEGER, .integer = left_int / right_int };
+				case OP_MOD:     if (right_int != 0) return { .kind = INTEGER, .integer = left_int % right_int };
+				case OP_SHL:     if (right_int >= 0 && right_int < 128) return { .kind = INTEGER, .integer = left_int << right_int };
+				case OP_SHR:     if (right_int >= 0 && right_int < 128) return { .kind = INTEGER, .integer = left_int >> right_int };
+				case OP_BIT_AND: return { .kind = INTEGER, .integer = left_int & right_int };
+				case OP_BIT_OR:  return { .kind = INTEGER, .integer = left_int | right_int };
+				case OP_BIT_XOR: return { .kind = INTEGER, .integer = left_int ^ right_int };
+				case OP_EQ:      return { .kind = BOOLEAN, .boolean = left_int == right_int };
+				case OP_NE:      return { .kind = BOOLEAN, .boolean = left_int != right_int };
+				case OP_LT:      return { .kind = BOOLEAN, .boolean = left_int < right_int };
+				case OP_LE:      return { .kind = BOOLEAN, .boolean = left_int <= right_int };
+				case OP_GT:      return { .kind = BOOLEAN, .boolean = left_int > right_int };
+				case OP_GE:      return { .kind = BOOLEAN, .boolean = left_int >= right_int };
 				default:         break;
 			}
 			return NOT_FOUND~;
@@ -210,11 +210,11 @@ fn CtValue? CtEvaluator.call(&self, CallExpr* call)
 	if (call.args.len != mac.params.len) return NOT_FOUND~;
 	// `CtValue` holds an `int128`, aligned beyond a plain allocation.
 	CtValue[] args = alloc::new_array_aligned(tmem, CtValue, mac.params.len);
-	foreach (i, param : mac.params)
+	foreach (idx, param : mac.params)
 	{
 		// Only compile-time parameters are known in the body.
 		if (!param || param.kind != VAR_DECL || !param.as(VarDecl).name.text().starts_with("$")) return NOT_FOUND~;
-		args[i] = self.value(call.args[i])!;
+		args[idx] = self.value(call.args[idx])!;
 	}
 	CtEvaluator body = {
 		.context = self.context, .sf = source_file::file_of(self.context, target.decl)!, .params = mac.params, .args = args, .depth = self.depth + 1
@@ -281,14 +281,14 @@ fn CtValue? CtEvaluator.switched(&self, CtSwitchStmt* sw)
 	CtValue subject;
 	if (try cond) subject = self.value(cond)!;
 	bool matched;
-	foreach (c : sw.cases)
+	foreach (case_node : sw.cases)
 	{
-		if (!c) return NOT_FOUND~;
+		if (!case_node) return NOT_FOUND~;
 		Node* body;
-		switch (c.kind)
+		switch (case_node.kind)
 		{
 			case CASE_STMT:
-				CaseStmt* cs = c.as(CaseStmt);
+				CaseStmt* cs = case_node.as(CaseStmt);
 				if (!matched)
 				{
 					if (@ok(cs.to_expr.get())) return NOT_FOUND~;
@@ -306,7 +306,7 @@ fn CtValue? CtEvaluator.switched(&self, CtSwitchStmt* sw)
 				body = cs.body;
 			case DEFAULT_STMT:
 				matched = true;
-				body = c.as(DefaultStmt).body;
+				body = case_node.as(DefaultStmt).body;
 			default:
 				return NOT_FOUND~;
 		}
@@ -318,17 +318,17 @@ fn CtValue? CtEvaluator.switched(&self, CtSwitchStmt* sw)
 }
 
 <*
- Whether `a` equals `b`, as a `$case` compares them.
+ Whether `left` equals `right`, as a `$case` compares them.
  @return? NOT_FOUND
 *>
-fn CtValue? CtEvaluator.binary_values(&self, CtValue a, CtValue b)
+fn CtValue? CtEvaluator.binary_values(&self, CtValue left, CtValue right)
 {
-	if (a.kind != b.kind) return NOT_FOUND~;
-	switch (a.kind)
+	if (left.kind != right.kind) return NOT_FOUND~;
+	switch (left.kind)
 	{
-		case INTEGER: return { .kind = BOOLEAN, .boolean = a.integer == b.integer };
-		case BOOLEAN: return { .kind = BOOLEAN, .boolean = a.boolean == b.boolean };
-		case TYPE:    return { .kind = BOOLEAN, .boolean = same_type(self.context, a.type, b.type) };
+		case INTEGER: return { .kind = BOOLEAN, .boolean = left.integer == right.integer };
+		case BOOLEAN: return { .kind = BOOLEAN, .boolean = left.boolean == right.boolean };
+		case TYPE:    return { .kind = BOOLEAN, .boolean = same_type(self.context, left.type, right.type) };
 	}
 }
 

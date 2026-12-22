@@ -33,7 +33,7 @@ fn void project_json_keys_are_loaded()
 				"type": "executable",
 				"sources-override": [ "app/**" ],
 				"test-sources-override": [ "app_test/**" ],
-				"features-override": [ "LSP_TARGET" ],
+				"features": [ "LSP_TARGET" ],
 				"dependencies-override": [ "sdl" ],
 				"dependency-search-paths-override": [ "vendor" ],
 			},
@@ -55,18 +55,68 @@ fn void project_json_keys_are_loaded()
 	test::eq(conf.dependency_search_paths[0], "lib");
 
 	TargetConfig app = conf.targets["app"]!!;
-	test::eq(app.sources_override[0], "app/**");
-	test::eq(app.test_sources_override[0], "app_test/**");
-	test::eq(app.features_override[0], "LSP_TARGET");
-	test::eq(app.dependencies_override[0], "sdl");
-	test::eq(app.dependency_search_paths_override[0], "vendor");
+	test::eq(app.sources.len, 1);
+	test::eq(app.sources[0], "app/**");
+	test::eq(app.test_sources.len, 1);
+	test::eq(app.test_sources[0], "app_test/**");
+	test::eq(app.features.len, 1);
+	test::eq(app.features[0], "LSP_TARGET");
+	test::eq(app.dependencies.len, 1);
+	test::eq(app.dependencies[0], "sdl");
+	test::eq(app.dependency_search_paths.len, 1);
+	test::eq(app.dependency_search_paths[0], "vendor");
 
 	TargetConfig tool = conf.targets["tool"]!!;
-	test::eq(tool.sources[0], "tool/**");
-	test::eq(tool.test_sources[0], "tool_test/**");
+	test::eq(tool.sources.len, 2);
+	test::eq(tool.sources[0], "src/**");
+	test::eq(tool.sources[1], "tool/**");
+	test::eq(tool.test_sources.len, 2);
+	test::eq(tool.test_sources[0], "test/**");
+	test::eq(tool.test_sources[1], "tool_test/**");
 	test::eq(tool.features[0], "T");
-	test::eq(tool.dependencies[0], "extra");
-	test::eq(tool.dependency_search_paths[0], "tool_lib");
+	test::eq(tool.dependencies.len, 2);
+	test::eq(tool.dependencies[0], "base");
+	test::eq(tool.dependencies[1], "extra");
+	test::eq(tool.dependency_search_paths.len, 2);
+	test::eq(tool.dependency_search_paths[0], "lib");
+	test::eq(tool.dependency_search_paths[1], "tool_lib");
+}
+
+fn void empty_override_replaces_project_sources()
+{
+	LspProject* proj = load_project(`{
+		"sources": [ "src/**" ],
+		"test-sources": [ "test/**" ],
+		"targets": {
+			"web": {
+				"sources-override": [],
+				"sources": [ "web/**" ],
+				"test-sources-override": [],
+			},
+		},
+	}`);
+	TargetConfig web = proj.config.targets["web"]!!;
+	test::eq(web.sources.len, 1);
+	test::eq(web.sources[0], "web/**");
+	test::eq(web.test_sources.len, 0);
+}
+
+fn void c3c_target_is_the_only_one_building_the_file()
+{
+	LspProject* proj = load_project(`{
+		"sources": [ "src/**" ],
+		"test-sources": [ "test/**" ],
+		"targets": {
+			"app": {},
+			"web": { "sources-override": [ "src/web/**" ], "test-sources-override": [] },
+			"tool": { "sources-override": [], "test-sources-override": [], "sources": [ "tool/**" ] },
+		},
+	}`);
+	Path root = path::tnew(proj.config.root_path)!!;
+	test::eq(proj.get_c3c_target((String)root.tappend("src/main.c3")!!), "app");
+	test::eq(proj.get_c3c_target((String)root.tappend("test/main_test.c3")!!), "app");
+	test::eq(proj.get_c3c_target((String)root.tappend("tool/gen.c3")!!), "tool");
+	test::eq(proj.get_c3c_target((String)root.tappend("src/web/page.c3")!!), "");
 }
 
 fn void project_json5_is_loaded()
@@ -114,7 +164,7 @@ fn void reloading_config_frees_previous_one()
 	(void)path::rmtree(root);
 	(void)path::mkdir(root, recursive: true);
 	defer (void)path::rmtree(root);
-	file::save(root.tappend("project.json")!!, `{ "sources": [ "src/**" ], "features": [ "F" ], "targets": { "app": { "sources-override": [ "app/**" ] } } }`)!!;
+	file::save(root.tappend("project.json")!!, `{ "sources": [ "src/**" ], "features": [ "F" ], "targets": { "app": { "sources-override": [ "app/**" ], "test-sources-override": [], "sources": [ "x/**" ] } } }`)!!;
 
 	LspProject proj;
 	config::load(&proj, root, mem);

@@ -70,9 +70,9 @@ fn Node*[]? implementers(AnalyzerContext* context, Node* iface) @local
 	interfaces.push(iface);
 	List{Node*} types;
 	types.tinit();
-	for (sz i = 0; i < interfaces.len(); i++)
+	for (sz idx = 0; idx < interfaces.len(); idx++)
 	{
-		foreach (lister : listers(context, interfaces[i])!)
+		foreach (lister : listers(context, interfaces[idx])!)
 		{
 			List{Node*}* into = lister.kind == INTERFACE_DECL ? &interfaces : &types;
 			if (!into.contains(lister)) into.push(lister);
@@ -140,9 +140,9 @@ fn Node*[]? all_interfaces(AnalyzerContext* context, Node* type) @local
 {
 	List{Node*} found;
 	found.tinit();
-	for (sz i = 0; i <= found.len(); i++)
+	for (sz idx = 0; idx <= found.len(); idx++)
 	{
-		Node* owner = i ? found[i - 1] : type;
+		Node* owner = idx ? found[idx - 1] : type;
 		SourceFile* sf = source_file::file_of(context, owner)!;
 		foreach (entry : declared_interfaces(owner))
 		{

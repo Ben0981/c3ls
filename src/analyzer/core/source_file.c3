@@ -99,7 +99,7 @@ fn void unregister_source_file(AnalyzerContext* context, SourceFile* sf)
 {
 	FileState*? state = context.file_states.get_ref(sf.path);
 	if (catch state) return;
-	foreach (r : state.registrations) drop_entries_of(context.allocator, r.map, r.key, sf);
+	foreach (registration : state.registrations) drop_entries_of(context.allocator, registration.map, registration.key, sf);
 	foreach (mod : state.modules)
 	{
 		mod.nodes.remove_using_test(&node_in_file, sf);
@@ -110,7 +110,7 @@ fn void unregister_source_file(AnalyzerContext* context, SourceFile* sf)
 			mod::free(context, mod);
 		}
 	}
-	foreach (r : state.registrations) alloc::free(context.allocator, r.key.ptr);
+	foreach (registration : state.registrations) alloc::free(context.allocator, registration.key.ptr);
 	state.registrations.free();
 	state.modules.free();
 	alloc::free(context.allocator, state.features.ptr);

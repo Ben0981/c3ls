@@ -7,16 +7,16 @@ import std::collections::list;
 fn Node* parse_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	Token t = ctx.current;
+	Token tok = ctx.current;
 
-	diagnostics::log_debug("parse_stmt: current = %s (%s)", t.value(), t.kind.description);
+	diagnostics::log_debug("parse_stmt: current = %s (%s)", tok.value(), tok.kind.description);
 
 	if (is_type(ctx))
 	{
 		return parse_decl_stmt(scope);
 	}
 
-	switch (t.kind)
+	switch (tok.kind)
 	{
 		case LBRACE:
 			return parse_compound_stmt(scope);
@@ -75,21 +75,21 @@ fn Node* parse_stmt(ContextScope scope)
 			{
 				.is_const,.is_local
 			}
-			), null), t.start);
+			), null), tok.start);
 		case STATIC:
 			advance(ctx);
 			return starting_at(parse_var_decl(scope.with_flags(
 			{
 				.is_static,.is_local
 			}
-			), null), t.start);
+			), null), tok.start);
 		case TLOCAL:
 			advance(ctx);
 			return starting_at(parse_var_decl(scope.with_flags(
 			{
 				.is_tlocal,.is_local
 			}
-			), null), t.start);
+			), null), tok.start);
 		case ASSERT:
 			return parse_assert_stmt(scope);
 		case CT_EXPAND:
@@ -98,13 +98,13 @@ fn Node* parse_stmt(ContextScope scope)
 			return parse_asm_block_stmt(scope);
 		case EOS:
 			advance(ctx);
-			return (Node*)ctx.ast.alloc_node(NopStmt, t.range());
+			return ctx.ast.alloc_node(NopStmt, tok.range());
 		default:
-			if (starts_expression_statement(t.kind)) return parse_decl_or_expr_stmt(scope);
+			if (starts_expression_statement(tok.kind)) return parse_decl_or_expr_stmt(scope);
 	}
 
-	diagnostics::error(ctx.context, t.range(), "Unexpected '%s' found when expecting a statement.", t.value());
-	Node* error = ctx.ast.error(t.range());
+	diagnostics::error(ctx.context, tok.range(), "Unexpected '%s' found when expecting a statement.", tok.value());
+	Node* error = ctx.ast.error(tok.range());
 	synchronize(ctx, STATEMENT);
 	return error;
 }
@@ -112,11 +112,11 @@ fn Node* parse_stmt(ContextScope scope)
 fn Node* parse_decl_or_expr_stmt(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	Token t = ctx.current;
+	Token tok = ctx.current;
 
 	Node* expr = starts_declaration(ctx) ? parse_type_expr(scope) : parse_expr(scope);
 
-	Range start = t.range();
+	Range start = tok.range();
 	if (expr.kind == TYPE_EXPR)
 	{
 		Node* decl = parse_var_decl(scope.with_flags(
@@ -139,7 +139,7 @@ fn Node* parse_decl_or_expr_stmt(ContextScope scope)
 		node.flags.has_error = true;
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_decl_stmt(ContextScope scope)
@@ -214,7 +214,7 @@ fn Node* parse_compound_stmt(ContextScope scope) => @pool()
 
 	node.statements = alloc::clone_slice(ctx.allocator, temp_stmts.array_view());
 
-	return (Node*)node;
+	return node;
 }
 
 fn bool parse_switch_body(ContextScope scope, List{Node*} * cases)
@@ -312,7 +312,7 @@ fn Node* parse_case_stmts(ContextScope scope, int row) => @pool()
 
 	compound_node.statements = alloc::clone_slice(ctx.allocator, stmts.array_view());
 
-	return (Node*)compound_node;
+	return compound_node;
 }
 
 fn Node* parse_case_stmt(ContextScope scope) => @pool()
@@ -324,7 +324,7 @@ fn Node* parse_case_stmt(ContextScope scope) => @pool()
 	TokenKind expected = flags.is_comptime ? CT_CASE : CASE;
 	if (!ctx.is(expected))
 	{
-		return (Node*)ctx.ast.error(ctx.current.range());
+		return ctx.ast.error(ctx.current.range());
 	}
 	advance(ctx);
 
@@ -363,7 +363,7 @@ fn Node* parse_default_stmt(ContextScope scope)
 	TokenKind expected = flags.is_comptime ? CT_DEFAULT : DEFAULT;
 	if (!ctx.is(expected))
 	{
-		return (Node*)ctx.ast.error(ctx.current.range());
+		return ctx.ast.error(ctx.current.range());
 	}
 	advance(ctx);
 
@@ -383,7 +383,7 @@ fn Node* parse_default_stmt(ContextScope scope)
 		node.flags.has_error = true;
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_nextcase_stmt(ContextScope scope)
@@ -415,7 +415,7 @@ fn Node* parse_nextcase_stmt(ContextScope scope)
 	}
 
 	(void)consume(ctx, EOS);
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_continue_break_stmt(ContextScope scope)
@@ -445,7 +445,7 @@ fn Node* parse_continue_break_stmt(ContextScope scope)
 		node.flags.has_error = true;
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_switch_stmt(ContextScope scope) => @pool()
@@ -457,7 +457,7 @@ fn Node* parse_switch_stmt(ContextScope scope) => @pool()
 	SwitchStmt* node = ctx.ast.alloc_node(SwitchStmt, start);
 	defer node.range.end = ctx.peek(-1).end();
 
-	parse_label(ctx, (Node*)node, &node.label);
+	parse_label(ctx, node, &node.label);
 
 	if (consume(ctx, LPAREN))
 	{
@@ -469,7 +469,7 @@ fn Node* parse_switch_stmt(ContextScope scope) => @pool()
 		}
 	}
 
-	node.attributes = parse_attributes(scope, (Node*)node);
+	node.attributes = parse_attributes(scope, node);
 
 	if (!consume(ctx, LBRACE))
 	{
@@ -516,7 +516,7 @@ fn Node* parse_return_stmt(ContextScope scope)
 		node.flags.has_error = true;
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_ct_switch_stmt(ContextScope scope) => @pool()
@@ -616,7 +616,7 @@ fn Node* parse_if_stmt(ContextScope scope)
 	IfStmt* node = ctx.ast.alloc_node(IfStmt, start);
 	defer node.range.end = ctx.peek(-1).end();
 
-	parse_label(ctx, (Node*)node, &node.label);
+	parse_label(ctx, node, &node.label);
 
 	if (!consume(ctx, LPAREN))
 	{
@@ -653,7 +653,7 @@ fn Node* parse_if_stmt(ContextScope scope)
 		}
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -705,8 +705,8 @@ fn Node* parse_ct_if_stmt(ContextScope scope) => @pool()
 		node.flags.has_error = true;
 	}
 
-	node.then_stmts = parse_ct_body(scope, (Node*)node, { CT_ELSE, CT_ENDIF }, "$if");
-	if (consume(ctx, CT_ELSE)) node.else_stmts = parse_ct_body(scope, (Node*)node, { CT_ENDIF }, "$else");
+	node.then_stmts = parse_ct_body(scope, node, { CT_ELSE, CT_ENDIF }, "$if");
+	if (consume(ctx, CT_ELSE)) node.else_stmts = parse_ct_body(scope, node, { CT_ENDIF }, "$else");
 
 	if (!consume(ctx, CT_ENDIF))
 	{
@@ -714,7 +714,7 @@ fn Node* parse_ct_if_stmt(ContextScope scope) => @pool()
 		node.flags.has_error = true;
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_for_stmt(ContextScope scope)
@@ -727,7 +727,7 @@ fn Node* parse_for_stmt(ContextScope scope)
 	ForStmt* node = ctx.ast.alloc_node(ForStmt, start);
 	defer node.range.end = ctx.peek(-1).end();
 
-	parse_label(ctx, (Node*)node, &node.label);
+	parse_label(ctx, node, &node.label);
 
 	if (!consume(ctx, LPAREN))
 	{
@@ -779,7 +779,7 @@ fn Node* parse_for_stmt(ContextScope scope)
 		}
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_ct_for_stmt(ContextScope scope) => @pool()
@@ -837,7 +837,7 @@ fn Node* parse_ct_for_stmt(ContextScope scope) => @pool()
 	CompoundStmt* comp_node = ctx.ast.alloc_node(CompoundStmt, ctx.current.range());
 	node.body = comp_node;
 
-	comp_node.statements = parse_ct_body(scope, (Node*)node, { CT_ENDFOR }, "$for");
+	comp_node.statements = parse_ct_body(scope, node, { CT_ENDFOR }, "$for");
 
 	comp_node.range.end = ctx.peek(-1).end();
 	if (!consume(ctx, CT_ENDFOR))
@@ -847,7 +847,7 @@ fn Node* parse_ct_for_stmt(ContextScope scope) => @pool()
 	}
 
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_while_stmt(ContextScope scope)
@@ -860,7 +860,7 @@ fn Node* parse_while_stmt(ContextScope scope)
 	WhileStmt* node = ctx.ast.alloc_node(WhileStmt, start);
 	defer node.range.end = ctx.peek(-1).end();
 
-	parse_label(ctx, (Node*)node, &node.label);
+	parse_label(ctx, node, &node.label);
 
 	if (!consume(ctx, LPAREN))
 	{
@@ -888,7 +888,7 @@ fn Node* parse_while_stmt(ContextScope scope)
 		node.flags.has_error = true;
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_do_while_stmt(ContextScope scope)
@@ -901,7 +901,7 @@ fn Node* parse_do_while_stmt(ContextScope scope)
 	DoWhileStmt* node = ctx.ast.alloc_node(DoWhileStmt, start);
 	defer node.range.end = ctx.peek(-1).end();
 
-	parse_label(ctx, (Node*)node, &node.label);
+	parse_label(ctx, node, &node.label);
 
 	node.body = parse_compound_stmt(scope);
 
@@ -928,7 +928,7 @@ fn Node* parse_do_while_stmt(ContextScope scope)
 		node.flags.has_error = true;
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_foreach_var(ContextScope scope)
@@ -969,7 +969,7 @@ fn Node* parse_foreach_var(ContextScope scope)
 	var_node.name.set(ctx.ident(ctx.current));
 	advance(ctx);
 
-	return (Node*)var_node;
+	return var_node;
 }
 
 fn Node* parse_foreach_stmt(ContextScope scope)
@@ -984,7 +984,7 @@ fn Node* parse_foreach_stmt(ContextScope scope)
 	defer node.range.end = ctx.peek(-1).end();
 	node.is_reverse = is_reverse;
 
-	parse_label(ctx, (Node*)node, &node.label);
+	parse_label(ctx, node, &node.label);
 
 	if (!consume(ctx, LPAREN))
 	{
@@ -1035,7 +1035,7 @@ fn Node* parse_foreach_stmt(ContextScope scope)
 		error_node(ctx, node);
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_ct_assert_stmt(ContextScope scope) => @pool()
@@ -1067,7 +1067,7 @@ fn Node* parse_ct_assert_stmt(ContextScope scope) => @pool()
 		error_node(ctx, node);
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_ct_error_stmt(ContextScope scope) => @pool()
@@ -1086,7 +1086,7 @@ fn Node* parse_ct_error_stmt(ContextScope scope) => @pool()
 		error_node(ctx, node);
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_ct_echo_stmt(ContextScope scope) => @pool()
@@ -1110,7 +1110,7 @@ fn Node* parse_ct_echo_stmt(ContextScope scope) => @pool()
 		error_node(ctx, node);
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_defer_stmt(ContextScope scope)
@@ -1167,7 +1167,7 @@ fn Node* parse_defer_stmt(ContextScope scope)
 		error_node(ctx, node);
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_assert_stmt(ContextScope scope)
@@ -1217,7 +1217,7 @@ fn Node* parse_assert_stmt(ContextScope scope)
 		error_node(ctx, node);
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_ct_foreach_stmt(ContextScope scope) => @pool()
@@ -1263,7 +1263,7 @@ fn Node* parse_ct_foreach_stmt(ContextScope scope) => @pool()
 	}
 
 	CompoundStmt* body = ctx.ast.alloc_node(CompoundStmt, ctx.current.range());
-	body.statements = parse_ct_body(scope, (Node*)node, { CT_ENDFOREACH }, "$foreach");
+	body.statements = parse_ct_body(scope, node, { CT_ENDFOREACH }, "$foreach");
 
 	body.range.end = ctx.peek(-1).end();
 	if (!consume(ctx, CT_ENDFOREACH))
@@ -1272,7 +1272,7 @@ fn Node* parse_ct_foreach_stmt(ContextScope scope) => @pool()
 		node.flags.has_error = true;
 	}
 
-	node.body = (Node*)body;
+	node.body = body;
 
 	return node;
 }
@@ -1295,7 +1295,7 @@ fn Node* parse_ct_foreach_var(ContextScope scope)
 		node.node.flags.has_error = true;
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_ct_expand_stmt(ContextScope scope)
@@ -1330,5 +1330,5 @@ fn Node* parse_ct_expand_stmt(ContextScope scope)
 		error_node(ctx, node);
 	}
 
-	return (Node*)node;
+	return node;
 }

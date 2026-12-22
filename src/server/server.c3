@@ -58,15 +58,15 @@ struct Document
 *>
 fn Document? open_document(String raw_uri)
 {
-	Uri u = uri::parse(tmem, raw_uri)!;
-	return { u, project_manager.get_or_create_project_for_uri(u) };
+	Uri parsed = uri::parse(tmem, raw_uri)!;
+	return { parsed, project_manager.get_or_create_project_for_uri(parsed) };
 }
 
 fn LspProject* get_project_for_raw_uri(String raw_uri)
 {
-	Uri? u = uri::parse(tmem, raw_uri);
-	if (catch u) return &project_manager.default_project;
-	return project_manager.get_or_create_project_for_uri(u);
+	Uri? parsed = uri::parse(tmem, raw_uri);
+	if (catch parsed) return &project_manager.default_project;
+	return project_manager.get_or_create_project_for_uri(parsed);
 }
 
 struct LspResponse <Result>
@@ -229,12 +229,12 @@ fn LspDiagnostic[] diagnostics_for_path(String file_path, LspWorkspace* ws)
 	String norm_path = uri::normalize_path(tmem, file_path);
 	LspWorkspace* owner = ws;
 	LspProject* owner_project;
-	project_manager.@each_project(; LspProject* p)
+	project_manager.@each_project(; LspProject* project)
 	{
-		if (try f = p.files.get(norm_path) && f && !f.is_library)
+		if (try file = project.files.get(norm_path) && file && !file.is_library)
 		{
-			owner = &p.workspace;
-			owner_project = p;
+			owner = &project.workspace;
+			owner_project = project;
 		}
 	};
 
@@ -245,7 +245,7 @@ fn LspDiagnostic[] diagnostics_for_path(String file_path, LspWorkspace* ws)
 	if (owner_project == &project_manager.default_project && !is_stdlib_file(file_path) && !owner_project.checks_alone(norm_path))
 	{
 		bool in_project_folder;
-		project_manager.projects.@each(; root, p)
+		project_manager.projects.@each(; root, project)
 		{
 			in_project_folder = in_project_folder || core::is_in_dir(norm_path, root);
 		};
@@ -254,17 +254,24 @@ fn LspDiagnostic[] diagnostics_for_path(String file_path, LspWorkspace* ws)
 			: "Not in a project: compiler checks are off. Add a project.json for full diagnostics.";
 		all.push({ .severity = INFORMATION, .source = "c3ls", .message = message });
 	}
-	project_manager.@each_project(; LspProject* p)
+	project_manager.@each_project(; LspProject* project)
 	{
-		if (&p.workspace != owner)
+		if (&project.workspace != owner)
 		{
-			if (try list = p.workspace.c3c_diagnostics.get_ref(norm_path))
+			if (try list = project.workspace.c3c_diagnostics.get_ref(norm_path))
 			{
-				foreach (d : *list)
+				foreach (diag : *list)
 				{
 					bool seen;
-					foreach (a : all) seen = seen || (mem::equals(&a.range, &d.range, 1) && a.severity == d.severity && a.message == d.message);
-					if (!seen) all.push(d);
+					foreach (existing : all)
+					{
+						if (mem::equals(&existing.range, &diag.range, 1) && existing.severity == diag.severity && existing.message == diag.message)
+						{
+							seen = true;
+							break;
+						}
+					}
+					if (!seen) all.push(diag);
 				}
 			}
 		}
@@ -381,14 +388,14 @@ fn void loop()
 *>
 fn void process_batch(LspMessage[] batch)
 {
-	foreach (i, &message : batch)
+	foreach (idx, &message : batch)
 	{
 		if (message.id && is_cancelled_in(batch, message.id))
 		{
 			respond_cancelled(message);
 			continue;
 		}
-		if (is_superseded_in(batch, i))
+		if (is_superseded_in(batch, idx))
 		{
 			respond{Object*}(message, null);
 			continue;
@@ -654,7 +661,7 @@ fn void? on_did_close(LspMessage* message, DidCloseParams* params)
 	LspProject* proj = get_project_for_raw_uri(params.document.uri);
 	core::close_document(proj, params.document.uri);
 	mirror_to_other_projects(proj, params.document.uri);
-	if (try u = uri::parse(tmem, params.document.uri)) core::reshare_file(&project_manager, u.path);
+	if (try parsed = uri::parse(tmem, params.document.uri)) core::reshare_file(&project_manager, parsed.path);
 }
 
 <*
@@ -663,13 +670,13 @@ fn void? on_did_close(LspMessage* message, DidCloseParams* params)
 *>
 fn void mirror_to_other_projects(LspProject* owner, DocumentUri document)
 {
-	Uri? u = uri::parse(tmem, document);
-	if (catch u) return;
+	Uri? parsed = uri::parse(tmem, document);
+	if (catch parsed) return;
 	LspFile owned;
-	if (try file = owner.files.get(u.path)) owned = *file;
+	if (try file = owner.files.get(parsed.path)) owned = *file;
 	project_manager.@each_project(; LspProject* proj)
 	{
-		if (proj != owner) proj.mirror_file(u.path, owned.is_open ? owned.text : "", owned.version, owned.is_open);
+		if (proj != owner) proj.mirror_file(parsed.path, owned.is_open ? owned.text : "", owned.version, owned.is_open);
 	};
 }
 
@@ -678,11 +685,11 @@ fn void? on_did_save(LspMessage* message, DidSaveParams* params)
 	// A client that watches files reports the save as a change too.
 	if (!client.watches_files)
 	{
-		if (try u = uri::parse(tmem, params.document.uri))
+		if (try parsed = uri::parse(tmem, params.document.uri))
 		{
-			if (config::is_project_config_file(u.path))
+			if (config::is_project_config_file(parsed.path))
 			{
-				core::reload_config(&project_manager, u.path.path_tdirname()!);
+				core::reload_config(&project_manager, parsed.path.path_tdirname()!);
 				return;
 			}
 		}
@@ -866,10 +873,10 @@ fn SymbolInformation[] workspace_symbols(String query)
 	{
 		if (try syms = symbols::query_workspace_symbols(proj, query))
 		{
-			foreach (s : syms)
+			foreach (symbol : syms)
 			{
-				LspPosition start = s.location.range.start;
-				if (seen.add(string::tformat("%s|%s|%d|%d", s.name, s.location.uri, start.line, start.character))) all_syms.push(s);
+				LspPosition start = symbol.location.range.start;
+				if (seen.add(string::tformat("%s|%s|%d|%d", symbol.name, symbol.location.uri, start.line, start.character))) all_syms.push(symbol);
 			}
 		}
 	};
@@ -973,7 +980,7 @@ fn void? on_execute_command(LspMessage* message, ExecuteCommandParams* params)
 fn void watch_project_configs()
 {
 	FileSystemWatcher[] watchers = mem::temp_array(FileSystemWatcher, config::CONFIG_NAMES.len);
-	foreach (i, name : config::CONFIG_NAMES) watchers[i] = { .globPattern = string::tformat("**/%s", name) };
+	foreach (idx, name : config::CONFIG_NAMES) watchers[idx] = { .globPattern = string::tformat("**/%s", name) };
 	LspRegisterCapabilityRequest request = {
 		.jsonrpc = "2.0",
 		.id = "c3ls/watch-project-configs",
@@ -995,11 +1002,11 @@ fn void? on_did_change_watched(LspMessage* message, DidChangeWatchedFilesParams*
 	reloaded_roots.tinit();
 	foreach (ev : params.changes)
 	{
-		if (try u = uri::parse(tmem, ev.uri))
+		if (try parsed = uri::parse(tmem, ev.uri))
 		{
-			if (config::is_project_config_file(u.path))
+			if (config::is_project_config_file(parsed.path))
 			{
-				String root = u.path.path_tdirname()!;
+				String root = parsed.path.path_tdirname()!;
 				if (reloaded_roots.add(root)) core::reload_config(&project_manager, root);
 				continue;
 			}
@@ -1022,9 +1029,9 @@ fn bool is_stdlib_file(String path)
 	if (!std_path) return false;
 	Path? root = path::tnew(std_path);
 	if (catch root) return false;
-	String r = uri::normalize_path(tmem, (String)root);
+	String normalized = uri::normalize_path(tmem, (String)root);
 	path = uri::normalize_path(tmem, path);
-	return path.starts_with(r) && (path.len == r.len || path[r.len] == '/');
+	return path.starts_with(normalized) && (path.len == normalized.len || path[normalized.len] == '/');
 }
 
 <*

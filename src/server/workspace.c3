@@ -65,7 +65,7 @@ fn void LspWorkspace.init(&self, Allocator allocator)
 *>
 fn void free_messages(List{LspDiagnostic}* list, Allocator allocator) @local
 {
-	foreach (d : *list) d.message.free(allocator);
+	foreach (diag : *list) diag.message.free(allocator);
 	list.clear();
 }
 
@@ -135,14 +135,14 @@ fn Node*? LspWorkspace.find_symbol_by_name(&self, String name, SourceFile* sf = 
 	{
 		if (mod && (!sf || query::is_module_visible_at(self.ctx, sf, loc, mod_name)))
 		{
-			foreach (n : mod.nodes)
+			foreach (mod_node : mod.nodes)
 			{
-				if (!n || (sf && !query::is_symbol_accessible_at(self.ctx, sf, loc, n, mod_name))) continue;
+				if (!mod_node || (sf && !query::is_symbol_accessible_at(self.ctx, sf, loc, mod_node, mod_name))) continue;
 				Node*[] members;
-				switch (n.kind)
+				switch (mod_node.kind)
 				{
-					case ENUM_DECL: members = n.as(EnumDecl).variants;
-					case STRUCT_DECL: members = n.as(StructDecl).fields;
+					case ENUM_DECL: members = mod_node.as(EnumDecl).variants;
+					case STRUCT_DECL: members = mod_node.as(StructDecl).fields;
 					default: continue;
 				}
 				foreach (member : members)
@@ -183,18 +183,18 @@ fn bool positions_less_than_or_equal(LspPosition p1, LspPosition p2) @local
 	return p1.character <= p2.character;
 }
 
-fn bool ranges_overlap(LspRange a, LspRange b) @local
+fn bool ranges_overlap(LspRange first, LspRange second) @local
 {
-	if (a.start.line == b.start.line && a.start.character == b.start.character) return true;
-	if (a.start.line == a.end.line && a.start.character == a.end.character)
+	if (first.start.line == second.start.line && first.start.character == second.start.character) return true;
+	if (first.start.line == first.end.line && first.start.character == first.end.character)
 	{
-		return positions_less_than_or_equal(b.start, a.start) && positions_less_than(a.start, b.end);
+		return positions_less_than_or_equal(second.start, first.start) && positions_less_than(first.start, second.end);
 	}
-	if (b.start.line == b.end.line && b.start.character == b.end.character)
+	if (second.start.line == second.end.line && second.start.character == second.end.character)
 	{
-		return positions_less_than_or_equal(a.start, b.start) && positions_less_than(b.start, a.end);
+		return positions_less_than_or_equal(first.start, second.start) && positions_less_than(second.start, first.end);
 	}
-	return positions_less_than(a.start, b.end) && positions_less_than(b.start, a.end);
+	return positions_less_than(first.start, second.end) && positions_less_than(second.start, first.end);
 }
 
 fn LspDiagnostic[] LspWorkspace.get_diagnostics(&self, String path)
@@ -275,23 +275,23 @@ fn void LspWorkspace.parse_c3c_lsp_output(&self, String output, String root_path
 	bool in_protocol;
 	foreach (line : output.tsplit("\n"))
 	{
-		String l = line.trim().strip_prefix(">").trim();
+		String trimmed = line.trim().strip_prefix(">").trim();
 
-		if (l == "BEGINLSP")
+		if (trimmed == "BEGINLSP")
 		{
 			in_protocol = true;
 			continue;
 		}
-		if (l == "ENDLSP-OK" || l == "ENDLSP-ERROR")
+		if (trimmed == "ENDLSP-OK" || trimmed == "ENDLSP-ERROR")
 		{
 			in_protocol = false;
 			break;
 		}
 
-		if (!in_protocol || !l.starts_with("LSPERR|")) continue;
+		if (!in_protocol || !trimmed.starts_with("LSPERR|")) continue;
 
 		// Severity, file, line, column, then the message.
-		String[] fields = l["LSPERR|".len..].tsplit("|", max: 5);
+		String[] fields = trimmed["LSPERR|".len..].tsplit("|", max: 5);
 		if (fields.len < 5) continue;
 		// c3c quotes and escapes the path and the message.
 		String? raw_file = fields[1].trim().tunescape(allow_unquoted: true);
@@ -343,8 +343,8 @@ fn void LspWorkspace.parse_c3c_lsp_output(&self, String output, String root_path
 			// Without a length, as from a c3c without `--lsp2`, the range is the token where the error starts.
 			if (!span_len)
 			{
-				sz i = sf.lexer.token_at({ .line = (int)l_0, .column = (int)range.start.character });
-				if (i >= 0) range = analysis::to_lsp_range(sf.lexer.tokens[i].range());
+				sz tok_idx = sf.lexer.token_at({ .line = (int)l_0, .column = (int)range.start.character });
+				if (tok_idx >= 0) range = analysis::to_lsp_range(sf.lexer.tokens[tok_idx].range());
 			}
 		}
 

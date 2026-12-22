@@ -26,14 +26,14 @@ fn void Folds.add(&self, uint start_line, uint end_line, String kind)
 	self.ranges.push({ .startLine = start_line, .endLine = end_line, .kind = kind });
 }
 
-fn ChildVisitResult collect_folding_callback(Node* c, Node* p, void* user_data)
+fn ChildVisitResult collect_folding_callback(Node* child, Node* parent, void* user_data)
 {
-	if (!c || c.kind == ERROR) return CONTINUE;
+	if (!child || child.kind == ERROR) return CONTINUE;
 	Folds* folds = user_data;
 
-	if (c.range.start.line < c.range.end.line)
+	if (child.range.start.line < child.range.end.line)
 	{
-		switch (c.kind)
+		switch (child.kind)
 		{
 			case COMPOUND_STMT:
 			case STRUCT_DECL:
@@ -48,7 +48,7 @@ fn ChildVisitResult collect_folding_callback(Node* c, Node* p, void* user_data)
 			case DO_WHILE_STMT:
 			case FOREACH_STMT:
 			case IF_STMT:
-				folds.add((uint)c.range.start.line, (uint)c.range.end.line, "region");
+				folds.add((uint)child.range.start.line, (uint)child.range.end.line, "region");
 			default:
 				break;
 		}

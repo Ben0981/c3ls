@@ -70,39 +70,39 @@ fn bool in_own_initializer(VarDecl* vd, Location loc)
 	return vd.range.touches(loc);
 }
 
-fn ChildVisitResult collect_scope_bindings(Node* c, Node* p, void* user_data) @local
+fn ChildVisitResult collect_scope_bindings(Node* child, Node* parent, void* user_data) @local
 {
-	if (!c || c.kind == ERROR) return CONTINUE;
+	if (!child || child.kind == ERROR) return CONTINUE;
 	LocalScopeSearch* search = user_data;
 	if (search.loc.line >= 0)
 	{
 		// Parameters are in scope in the whole declaration, its contract included; other bindings only after it.
-		bool is_param = c.kind == VAR_DECL && c.as(VarDecl).var_kind >= VAR_PARAM;
-		if (!is_param && search.loc.before(c.range.start)) return CONTINUE;
-		if (opens_scope(c.kind) && !c.range.contains(search.loc)) return CONTINUE;
-		if (c.kind == IF_STMT && c.as(IfStmt).else_body.contains(search.loc))
+		bool is_param = child.kind == VAR_DECL && child.as(VarDecl).var_kind >= VAR_PARAM;
+		if (!is_param && search.loc.before(child.range.start)) return CONTINUE;
+		if (opens_scope(child.kind) && !child.range.contains(search.loc)) return CONTINUE;
+		if (child.kind == IF_STMT && child.as(IfStmt).else_body.contains(search.loc))
 		{
 			// The `else` branch sees `catch` bindings of the condition, not `try` ones.
-			IfStmt* if_stmt = c.as(IfStmt);
+			IfStmt* if_stmt = child.as(IfStmt);
 			search.skip_try_bindings = true;
-			cursor::visit(if_stmt.condition, c, { .on_enter = &collect_scope_bindings }, search);
+			cursor::visit(if_stmt.condition, child, { .on_enter = &collect_scope_bindings }, search);
 			search.skip_try_bindings = false;
-			cursor::visit(if_stmt.else_body.get()!!, c, { .on_enter = &collect_scope_bindings }, search);
+			cursor::visit(if_stmt.else_body.get()!!, child, { .on_enter = &collect_scope_bindings }, search);
 			return CONTINUE;
 		}
 	}
-	switch (c.kind)
+	switch (child.kind)
 	{
 		case GENERIC_DECL:
 			return CONTINUE;
 		case VAR_DECL:
-			if (search.loc.line < 0 || !in_own_initializer(c.as(VarDecl), search.loc)) search.out.push({ c, p });
+			if (search.loc.line < 0 || !in_own_initializer(child.as(VarDecl), search.loc)) search.out.push({ child, parent });
 		case TRY_EXPR:
 			// `try x = value` declares `x`; `try x` unwraps the variable `x`.
-			TryExpr* te = c.as(TryExpr);
-			if (!search.skip_try_bindings && te.variable.kind == IDENT_EXPR && @ok(te.init.get())) search.out.push({ c, p });
+			TryExpr* te = child.as(TryExpr);
+			if (!search.skip_try_bindings && te.variable.kind == IDENT_EXPR && @ok(te.init.get())) search.out.push({ child, parent });
 		case CATCH_EXPR:
-			if (try variable = c.as(CatchExpr).variable.get() && variable.kind == IDENT_EXPR) search.out.push({ c, p });
+			if (try variable = child.as(CatchExpr).variable.get() && variable.kind == IDENT_EXPR) search.out.push({ child, parent });
 		default:
 			break;
 	}
@@ -237,12 +237,12 @@ struct BodyCallSearch @local
 	CallExpr* call;
 }
 
-fn ChildVisitResult find_body_call_callback(Node* c, Node* p, void* user_data) @local
+fn ChildVisitResult find_body_call_callback(Node* child, Node* parent, void* user_data) @local
 {
 	BodyCallSearch* search = user_data;
-	if (c.kind == CALL_EXPR && names_param(c.as(CallExpr).callee, search.name))
+	if (child.kind == CALL_EXPR && names_param(child.as(CallExpr).callee, search.name))
 	{
-		search.call = c.as(CallExpr);
+		search.call = child.as(CallExpr);
 		return BREAK;
 	}
 	return RECURSE;
@@ -319,7 +319,14 @@ fn bool is_swizzle(String name)
 	foreach (set : SWIZZLE_SETS)
 	{
 		bool all = true;
-		foreach (c : name) all = all && @ok(set.index_of_char(c));
+		foreach (character : name)
+		{
+			if (!@ok(set.index_of_char(character)))
+			{
+				all = false;
+				break;
+			}
+		}
 		if (all) return true;
 	}
 	return false;
@@ -379,9 +386,9 @@ fn String caller_module(SourceFile* sf, Location loc)
 fn String get_module_name_at_location(SourceFile* sf, Location loc)
 {
 	if (!sf) return "";
-	for (sz i = section_at(sf, loc); i >= 0; i--)
+	for (sz section = section_at(sf, loc); section >= 0; section--)
 	{
-		String name = module_decl_name(sf.ast.statements[sf.ast.module_decls[i]]);
+		String name = module_decl_name(sf.ast.statements[sf.ast.module_decls[section]]);
 		if (name.len) return name;
 	}
 	return get_source_file_module_name(sf);
@@ -435,20 +442,20 @@ fn bool module_is_within(String mod, String ancestor) @local
 *>
 fn bool section_imports_reach(SourceFile* sf, Location loc, String target_mod, bool require_public) @local
 {
-	foreach (i : section_imports(sf, loc))
+	foreach (stmt_idx : section_imports(sf, loc))
 	{
-		ImportDecl* imp = sf.ast.statements[i].as(ImportDecl);
-		bool stmt_is_public = cursor::has_attribute((Node*)imp, PUBLIC, null);
-		bool stmt_is_recursive = !cursor::has_attribute((Node*)imp, NORECURSE, null);
+		ImportDecl* imp = sf.ast.statements[stmt_idx].as(ImportDecl);
+		bool stmt_is_public = cursor::has_attribute(imp, PUBLIC, null);
+		bool stmt_is_recursive = !cursor::has_attribute(imp, NORECURSE, null);
 
-		foreach (p : imp.paths)
+		foreach (path : imp.paths)
 		{
-			if (!p || p.kind != PATH_EXPR) continue;
-			PathExpr* pe = p.as(PathExpr);
+			if (!path || path.kind != PATH_EXPR) continue;
+			PathExpr* pe = path.as(PathExpr);
 			String imp_path = pe.path.text.strip_suffix("::");
 			if (imp_path.len == 0) continue;
-			if (require_public && !stmt_is_public && !cursor::has_attribute(p, PUBLIC, null)) continue;
-			if (import_reaches(imp_path, stmt_is_recursive && !cursor::has_attribute(p, NORECURSE, null), target_mod)) return true;
+			if (require_public && !stmt_is_public && !cursor::has_attribute(path, PUBLIC, null)) continue;
+			if (import_reaches(imp_path, stmt_is_recursive && !cursor::has_attribute(path, NORECURSE, null), target_mod)) return true;
 		}
 	}
 	return false;
@@ -468,7 +475,7 @@ fn List{String} visible_modules(AnalyzerContext* context, SourceFile* sf, Locati
 {
 	List{String} visible;
 	visible.tinit();
-	context.modules.@each(; name, m)
+	context.modules.@each(; name, mod)
 	{
 		if (is_module_visible_at(context, sf, loc, name)) visible.push(name);
 	};
@@ -523,13 +530,13 @@ fn List{String} explicit_imports_at(SourceFile* sf, Location loc) @local
 	List{String} list;
 	list.tinit();
 	if (!sf) return list;
-	foreach (i : section_imports(sf, loc))
+	foreach (stmt_idx : section_imports(sf, loc))
 	{
-		ImportDecl* imp = sf.ast.statements[i].as(ImportDecl);
-		foreach (p : imp.paths)
+		ImportDecl* imp = sf.ast.statements[stmt_idx].as(ImportDecl);
+		foreach (path : imp.paths)
 		{
-			if (!p || p.kind != PATH_EXPR) continue;
-			PathExpr* pe = p.as(PathExpr);
+			if (!path || path.kind != PATH_EXPR) continue;
+			PathExpr* pe = path.as(PathExpr);
 			String imp_path = pe.path.text.strip_suffix("::");
 			if (imp_path.len > 0)
 			{
@@ -569,9 +576,9 @@ fn bool is_symbol_accessible_at(AnalyzerContext* context, SourceFile* sf, Locati
 			sz start_idx = 0;
 			sz end_idx = 0;
 			get_module_section_stmt_range(sf, loc, &start_idx, &end_idx);
-			for (sz i = start_idx; i < end_idx; i++)
+			for (sz stmt_idx = start_idx; stmt_idx < end_idx; stmt_idx++)
 			{
-				Node* sec_stmt = sf.ast.statements.get(i);
+				Node* sec_stmt = sf.ast.statements.get(stmt_idx);
 				if (!sec_stmt) continue;
 				if (sec_stmt == target_node || sec_stmt.range.contains_range(target_node.range))
 				{
@@ -590,15 +597,15 @@ fn bool is_symbol_accessible_at(AnalyzerContext* context, SourceFile* sf, Locati
 }
 
 <*
- Adds the module `m` that a prefix names to `candidates`; whether it ends
+ Adds the module `candidate` that a prefix names to `candidates`; whether it ends
  the search of `resolve_module_for_prefix`: no `all` list is being filled,
- and `m` declares `symbol` or no symbol is asked for.
+ and `candidate` declares `symbol` or no symbol is asked for.
  @param [&in] candidates
 *>
-fn bool settles(AnalyzerContext* context, SourceFile* sf, Location loc, Module* m, String symbol, List{Module*}* all, List{Module*}* candidates) @local
+fn bool settles(AnalyzerContext* context, SourceFile* sf, Location loc, Module* candidate, String symbol, List{Module*}* all, List{Module*}* candidates) @local
 {
-	candidates.push(m);
-	return !all && (!symbol.len || @ok(find_symbol_in_module(context, m, symbol, sf, loc)));
+	candidates.push(candidate);
+	return !all && (!symbol.len || @ok(find_symbol_in_module(context, candidate, symbol, sf, loc)));
 }
 
 <*
@@ -610,9 +617,9 @@ fn AliasDecl*? module_alias_at(SourceFile* sf, Location loc, String name)
 	sz start_idx = 0;
 	sz end_idx = 0;
 	get_module_section_stmt_range(sf, loc, &start_idx, &end_idx);
-	for (sz i = start_idx; i < end_idx; i++)
+	for (sz stmt_idx = start_idx; stmt_idx < end_idx; stmt_idx++)
 	{
-		Node* stmt = sf.ast.statements.get(i);
+		Node* stmt = sf.ast.statements.get(stmt_idx);
 		if (!stmt || stmt.kind != ALIAS_DECL) continue;
 		AliasDecl* ad = stmt.as(AliasDecl);
 		if (try target = ad.target.get() && ad.alias_kind == MODULE_ALIAS && ad.name.is(name) && target.kind == PATH_EXPR) return ad;
@@ -632,8 +639,8 @@ fn String module_alias_target(AliasDecl* ad) => ad.target.get()!!.as(PathExpr).p
 fn Node*? module_path_decl(AnalyzerContext* context, SourceFile* sf, Location loc, String mod_name) @local
 {
 	Module* mod = resolve_module_for_prefix(context, sf, loc, mod_name)!;
-	if (try ad = module_alias_at(sf, loc, mod_name) && module_alias_target(ad) == mod.name) return (Node*)ad;
-	return mod.module_decls.len() ? (Node*)mod.module_decls.get(0) : NOT_FOUND~;
+	if (try ad = module_alias_at(sf, loc, mod_name) && module_alias_target(ad) == mod.name) return ad;
+	return mod.module_decls.len() ? mod.module_decls.get(0) : NOT_FOUND~;
 }
 
 <*
@@ -651,9 +658,9 @@ fn Module*? resolve_module_for_prefix(AnalyzerContext* context, SourceFile* sf, 
 	List{Module*} candidates;
 	candidates.tinit();
 
-	if (try m = context.modules.get(mod_prefix))
+	if (try mod = context.modules.get(mod_prefix))
 	{
-		if (settles(context, sf, loc, m, symbol, all, &candidates)) return m;
+		if (settles(context, sf, loc, mod, symbol, all, &candidates)) return mod;
 	}
 
 	String caller_mod = caller_module(sf, loc);
@@ -701,11 +708,11 @@ fn Module*? resolve_module_for_prefix(AnalyzerContext* context, SourceFile* sf, 
 			}
 
 			String imp_prefix = string::tformat("%s::", imp);
-			context.modules.@each(; mname, m)
+			context.modules.@each(; mname, mod)
 			{
 				if (mname.starts_with(imp_prefix) && (mname == mod_prefix || mname.ends_with(suffix)))
 				{
-					if (settles(context, sf, loc, m, symbol, all, &candidates)) return m;
+					if (settles(context, sf, loc, mod, symbol, all, &candidates)) return mod;
 				}
 			};
 		}
@@ -725,11 +732,11 @@ fn Module*? resolve_module_for_prefix(AnalyzerContext* context, SourceFile* sf, 
 	}
 
 	String suffix = string::tformat("::%s", mod_prefix);
-	context.modules.@each(; mname, m)
+	context.modules.@each(; mname, mod)
 	{
 		if (mname == mod_prefix || mname.ends_with(suffix))
 		{
-			if (settles(context, sf, loc, m, symbol, all, &candidates)) return m;
+			if (settles(context, sf, loc, mod, symbol, all, &candidates)) return mod;
 		}
 	};
 	if (all)
@@ -754,7 +761,7 @@ fn bool in_generic_module(AnalyzerContext* context, Node* type, String module_na
 	if (!mod) return false;
 	foreach (md : mod.module_decls)
 	{
-		if (md && @ok(generics_of((Node*)md))) return true;
+		if (md && @ok(generics_of(md))) return true;
 	}
 	return false;
 }
@@ -912,11 +919,11 @@ fn Node*? find_callable_in_module(AnalyzerContext* context, Module* mod, String 
 	String qname = string::tformat("%s::%s", mod.name, name);
 	if (try fn_info = context.registry.functions.get(qname))
 	{
-		if (try n = first_callable(context, fn_info, sf, loc)) return n;
+		if (try callable = first_callable(context, fn_info, sf, loc)) return callable;
 	}
 	if (try mac_info = context.registry.macros.get(qname))
 	{
-		if (try n = first_callable(context, mac_info, sf, loc)) return n;
+		if (try callable = first_callable(context, mac_info, sf, loc)) return callable;
 	}
 	foreach (stmt : mod.nodes)
 	{
@@ -942,7 +949,7 @@ fn Node*? find_symbol_in_module(AnalyzerContext* context, Module* mod, String sy
 {
 	if (!mod || symbol_name.len == 0) return NOT_FOUND~;
 
-	if (try c = find_callable_in_module(context, mod, symbol_name, sf, loc)) return c;
+	if (try callable = find_callable_in_module(context, mod, symbol_name, sf, loc)) return callable;
 
 	String qname = string::tformat("%s::%s", mod.name, symbol_name);
 	if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(qname) ?? (DeclInfo*)null)) return accessible;
@@ -990,11 +997,11 @@ fn Node*? find_callable_in_scope(AnalyzerContext* context, SourceFile* sf, Strin
 		String local_qname = string::tformat("%s::%s", effective_mod, name);
 		if (try fn_info = context.registry.functions.get(local_qname))
 		{
-			if (try n = first_callable(context, fn_info, sf, loc)) return n;
+			if (try callable = first_callable(context, fn_info, sf, loc)) return callable;
 		}
 		if (try mac_info = context.registry.macros.get(local_qname))
 		{
-			if (try n = first_callable(context, mac_info, sf, loc)) return n;
+			if (try callable = first_callable(context, mac_info, sf, loc)) return callable;
 		}
 	}
 
@@ -1052,29 +1059,29 @@ fn bool has_unknown_element(AnalyzerContext* context, Type* type)
 fn Node* pick_method(AnalyzerContext* context, DeclInfo* candidates, String name, Type* type, SourceFile* sf, Location loc, String caller_mod, List{Node*}* all = null, bool any_element = false) @local
 {
 	Node* found = null;
-	foreach (m : ranked(context, sf, loc, candidates))
+	foreach (candidate : ranked(context, sf, loc, candidates))
 	{
-		if (cursor::spelling(m.node, tmem).strip_prefix("@") != name) continue;
-		if (!receiver_matches(context, m.node, type, any_element)) continue;
-		if (sf && !is_symbol_accessible_at(context, sf, loc, m.node, m.mod)) continue;
+		if (cursor::spelling(candidate.node, tmem).strip_prefix("@") != name) continue;
+		if (!receiver_matches(context, candidate.node, type, any_element)) continue;
+		if (sf && !is_symbol_accessible_at(context, sf, loc, candidate.node, candidate.mod)) continue;
 		if (all)
 		{
-			all.push(m.node);
+			all.push(candidate.node);
 			continue;
 		}
-		if (m.mod == caller_mod) return m.node;
-		if (!found) found = m.node;
+		if (candidate.mod == caller_mod) return candidate.node;
+		if (!found) found = candidate.node;
 	}
 	if (!all || !all.len()) return found;
 	quicksort(all.array_view(), &declared_before);
 	return all.get(0);
 }
 
-fn int declared_before(Node* a, Node* b) @local
+fn int declared_before(Node* first, Node* second) @local
 {
-	if (a.file_id != b.file_id) return a.file_id < b.file_id ? -1 : 1;
-	if (a.range.start.before(b.range.start)) return -1;
-	return b.range.start.before(a.range.start) ? 1 : 0;
+	if (first.file_id != second.file_id) return first.file_id < second.file_id ? -1 : 1;
+	if (first.range.start.before(second.range.start)) return -1;
+	return second.range.start.before(first.range.start) ? 1 : 0;
 }
 
 <*
@@ -1087,9 +1094,9 @@ fn List{Type*} method_sources(AnalyzerContext* context, SourceFile* sf, Location
 	List{Type*} sources;
 	sources.tinit();
 	add_method_source(&sources, type);
-	for (sz i = 0; i < sources.len() && i < MAX_ALIAS_DEPTH; i++)
+	for (sz idx = 0; idx < sources.len() && idx < MAX_ALIAS_DEPTH; idx++)
 	{
-		Type* source = sources[i];
+		Type* source = sources[idx];
 		Node*? decl = decl_of(context, source, sf, loc);
 		if (catch decl)
 		{
@@ -1146,17 +1153,17 @@ fn Member? find_method(AnalyzerContext* context, Type* type, String method_name,
 	foreach (source : method_sources(context, sf, loc, type))
 	{
 		DeclInfo* by_type = context.registry.methods_by_type.get(method_key(source)) ?? null;
-		if (Node* m = pick_method(context, by_type, name, source, sf, loc, caller_mod)) return { m, source };
+		if (Node* method = pick_method(context, by_type, name, source, sf, loc, caller_mod)) return { method, source };
 		if (has_unknown_element(context, source))
 		{
 			DeclInfo* on_vectors = context.registry.vector_methods.get(name) ?? null;
-			if (Node* m = pick_method(context, on_vectors, name, source, sf, loc, caller_mod, overloads, true)) return { m, source };
+			if (Node* method = pick_method(context, on_vectors, name, source, sf, loc, caller_mod, overloads, true)) return { method, source };
 		}
 		if (try decl = decl_of(context, source, sf, loc) && decl.kind == INTERFACE_DECL)
 		{
-			foreach (m : decl.as(InterfaceDecl).methods)
+			foreach (method : decl.as(InterfaceDecl).methods)
 			{
-				if (m && m.kind == FN_DECL && m.as(FnDecl).name.is(name)) return { m, source };
+				if (method && method.kind == FN_DECL && method.as(FnDecl).name.is(name)) return { method, source };
 			}
 		}
 	}
@@ -1224,10 +1231,10 @@ fn Member? member_of_type_node(AnalyzerContext* context, Node* type_node, Type* 
 				if (!sub || sub == type) continue;
 				if (try res = find_member(context, sub, member_name, sf, loc)) return res;
 			}
-			foreach (f : sd.fields)
+			foreach (field : sd.fields)
 			{
-				if (!f || f.kind != VAR_DECL || !f.as(VarDecl).var_flags.is_inline) continue;
-				Type* sub = substitute(context, resolve_in_place(context, f.as(VarDecl).type.get() ?? null), binding);
+				if (!field || field.kind != VAR_DECL || !field.as(VarDecl).var_flags.is_inline) continue;
+				Type* sub = substitute(context, resolve_in_place(context, field.as(VarDecl).type.get() ?? null), binding);
 				if (!sub || sub == type) continue;
 				if (try res = find_member(context, sub, member_name, sf, loc)) return res;
 			}
@@ -1317,9 +1324,9 @@ fn Node*? find_symbol_in_context(AnalyzerContext* context, SourceFile* sf, Strin
 	}
 
 	String caller_mod = caller_module(sf, loc);
-	if (try m = context.modules.get(caller_mod))
+	if (try mod = context.modules.get(caller_mod))
 	{
-		if (try sym = find_symbol_in_module(context, m, symbol_name, sf, loc)) return sym;
+		if (try sym = find_symbol_in_module(context, mod, symbol_name, sf, loc)) return sym;
 	}
 
 	Node* found = null;
@@ -1436,9 +1443,9 @@ fn Type* type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location 
 			// `T::kind` is a TypeKind whatever `T` is, even a compile-time `$Type`.
 			if (acc.access_kind == STATIC && @ok(acc.member.get()))
 			{
-				if (try p = TypeProperty::lookup_field(name, acc.member.spelling()))
+				if (try prop = TypeProperty::lookup_field(name, acc.member.spelling()))
 				{
-					switch (p)
+					switch (prop)
 					{
 						case VALUES:
 							Type* type = type_of(context, sf, acc.left, effective_loc);
@@ -1520,19 +1527,19 @@ struct AccessSearchContext
 	Node* found_access;
 }
 
-fn ChildVisitResult find_access_callback(Node* c, Node* p, void* user_data)
+fn ChildVisitResult find_access_callback(Node* child, Node* parent, void* user_data)
 {
-	if (!c || c.kind == ERROR) return CONTINUE;
-	AccessSearchContext* ctx = (AccessSearchContext*)user_data;
+	if (!child || child.kind == ERROR) return CONTINUE;
+	AccessSearchContext* ctx = user_data;
 
-	switch (c.kind)
+	switch (child.kind)
 	{
 		case ACCESS_EXPR:
-			AccessExpr* acc = c.as(AccessExpr);
+			AccessExpr* acc = child.as(AccessExpr);
 			// A `$eval(...)` member is not a name; what it contains is resolved on its own.
 			if (try member = acc.member.get() && member.kind == IDENT_EXPR && member.range.contains_range(ctx.target_range))
 			{
-				ctx.found_access = c;
+				ctx.found_access = child;
 				return BREAK;
 			}
 		default:
@@ -1549,23 +1556,23 @@ struct AncestorSearch
 	bool found;
 }
 
-fn ChildVisitResult ancestor_enter(Node* c, Node* p, void* user_data) @local
+fn ChildVisitResult ancestor_enter(Node* child, Node* parent, void* user_data) @local
 {
-	AncestorSearch* s = (AncestorSearch*)user_data;
-	s.stack.push(c);
-	if (c == s.target)
+	AncestorSearch* search = user_data;
+	search.stack.push(child);
+	if (child == search.target)
 	{
-		s.found = true;
+		search.found = true;
 		return BREAK;
 	}
-	if (!c || c.kind == ERROR || !c.range.contains_range(s.target.range)) return CONTINUE;
+	if (!child || child.kind == ERROR || !child.range.contains_range(search.target.range)) return CONTINUE;
 	return RECURSE;
 }
 
-fn ChildVisitResult ancestor_exit(Node* c, Node* p, void* user_data) @local
+fn ChildVisitResult ancestor_exit(Node* child, Node* parent, void* user_data) @local
 {
-	AncestorSearch* s = (AncestorSearch*)user_data;
-	s.stack.remove_last();
+	AncestorSearch* search = user_data;
+	search.stack.remove_last();
 	return CONTINUE;
 }
 
@@ -1575,24 +1582,24 @@ fn ChildVisitResult ancestor_exit(Node* c, Node* p, void* user_data) @local
 *>
 fn List{Node*} ancestors_of(SourceFile* sf, Node* target)
 {
-	AncestorSearch s = {.target = target };
-	s.stack.tinit();
+	AncestorSearch search = {.target = target };
+	search.stack.tinit();
 	// The declaration holding `target` is found by binary search; scanning every statement is the fallback.
 	Node*? top = enclosing_top_level(sf, target.range.start);
 	if (try top && top.kind != ERROR)
 	{
-		cursor::visit(top, null, {.on_enter = &ancestor_enter,.on_exit = &ancestor_exit }, &s);
-		if (s.found) return s.stack;
-		s.stack.clear();
+		cursor::visit(top, null, {.on_enter = &ancestor_enter,.on_exit = &ancestor_exit }, &search);
+		if (search.found) return search.stack;
+		search.stack.clear();
 	}
 	foreach (stmt : sf.ast.statements)
 	{
 		if (!stmt || stmt.kind == ERROR) continue;
-		cursor::visit(stmt, null, {.on_enter = &ancestor_enter,.on_exit = &ancestor_exit }, &s);
-		if (s.found) return s.stack;
+		cursor::visit(stmt, null, {.on_enter = &ancestor_enter,.on_exit = &ancestor_exit }, &search);
+		if (search.found) return search.stack;
 	}
-	s.stack.clear();
-	return s.stack;
+	search.stack.clear();
+	return search.stack;
 }
 
 <*
@@ -1635,10 +1642,10 @@ fn List{Node*} enclosing_labeled(SourceFile* sf, Location loc)
 	Node*? node = node_at(sf, loc);
 	if (catch node) return labeled;
 	List{Node*} stack = ancestors_of(sf, node);
-	foreach_r (n : stack)
+	foreach_r (ancestor : stack)
 	{
-		if (n.kind == LAMBDA_EXPR) break;
-		if (@ok(label_of(n))) labeled.push(n);
+		if (ancestor.kind == LAMBDA_EXPR) break;
+		if (@ok(label_of(ancestor))) labeled.push(ancestor);
 	}
 	return labeled;
 }
@@ -1649,10 +1656,10 @@ fn List{Node*} enclosing_labeled(SourceFile* sf, Location loc)
 fn Type* designator_chain_type(AnalyzerContext* context, SourceFile* sf, Type* owner, Node* des) @local
 {
 	if (!des || des.kind != DESIGNATOR_EXPR || !owner) return null;
-	DesignatorExpr* d = des.as(DesignatorExpr);
-	Type* base = designator_chain_type(context, sf, owner, d.path.get() ?? null) ?: owner;
-	if (d.designator_kind != PERIOD) return element_type(context, sf, base);
-	if (try field = d.data.field.get() && field.kind == IDENT_EXPR) return member_type(context, sf, base, field.as(IdentExpr).ident.text);
+	DesignatorExpr* designator = des.as(DesignatorExpr);
+	Type* base = designator_chain_type(context, sf, owner, designator.path.get() ?? null) ?: owner;
+	if (designator.designator_kind != PERIOD) return element_type(context, sf, base);
+	if (try field = designator.data.field.get() && field.kind == IDENT_EXPR) return member_type(context, sf, base, field.as(IdentExpr).ident.text);
 	return null;
 }
 
@@ -1696,9 +1703,8 @@ fn CallTarget call_target_at(AnalyzerContext* context, SourceFile* sf, Location 
 	Node*? ident = node_at(sf, name);
 	if (catch ident) return {};
 	List{Node*} stack = ancestors_of(sf, ident);
-	sz n = stack.len();
-	AccessExpr* access = n >= 2 && stack[n - 2].kind == ACCESS_EXPR && stack[n - 2].as(AccessExpr).member.is(ident) ? stack[n - 2].as(AccessExpr) : null;
-	GenericIdentExpr* generic = n >= 2 && stack[n - 2].kind == GENERIC_IDENT_EXPR && stack[n - 2].as(GenericIdentExpr).left == ident ? stack[n - 2].as(GenericIdentExpr) : null;
+	AccessExpr* access = stack.len() >= 2 && stack[^2].kind == ACCESS_EXPR && stack[^2].as(AccessExpr).member.is(ident) ? stack[^2].as(AccessExpr) : null;
+	GenericIdentExpr* generic = stack.len() >= 2 && stack[^2].kind == GENERIC_IDENT_EXPR && stack[^2].as(GenericIdentExpr).left == ident ? stack[^2].as(GenericIdentExpr) : null;
 	return target_of(context, sf, ident, access, generic);
 }
 
@@ -1767,7 +1773,7 @@ fn GenericBinding call_binding(AnalyzerContext* context, SourceFile* sf, Node* d
 	}
 	if (!generic) return {};
 	Type*[] args = alloc::new_array(tmem, Type*, generic.exprs.len);
-	foreach (i, arg : generic.exprs) args[i] = resolve_argument(context, sf, arg, arg ? arg.range.start : generic.range.start);
+	foreach (idx, arg : generic.exprs) args[idx] = resolve_argument(context, sf, arg, arg ? arg.range.start : generic.range.start);
 	return { generic_param_types(context, decl), args };
 }
 
@@ -1782,16 +1788,16 @@ struct ExpansionSearch
 	Node* assigned_to;
 }
 
-fn ChildVisitResult find_expansion_callback(Node* c, Node* p, void* user_data) @local
+fn ChildVisitResult find_expansion_callback(Node* child, Node* parent, void* user_data) @local
 {
 	ExpansionSearch* search = user_data;
-	switch (c.kind)
+	switch (child.kind)
 	{
 		case VAR_DECL:
-			VarDecl* vd = c.as(VarDecl);
+			VarDecl* vd = child.as(VarDecl);
 			if (try type = vd.type.get() && try init_expr = vd.init_expr.get() && names_param(init_expr, search.name)) search.declared_type = type;
 		case BINARY_EXPR:
-			BinaryExpr* be = c.as(BinaryExpr);
+			BinaryExpr* be = child.as(BinaryExpr);
 			if (be.op == OP_ASSIGN && names_param(be.right, search.name)) search.assigned_to = be.left;
 		default:
 			break;
@@ -1840,10 +1846,10 @@ fn Type* macro_result_type(AnalyzerContext* context, SourceFile* sf, CallExpr* c
 	if (catch body) return null;
 	List{Node*} returns;
 	returns.tinit();
-	cursor::visit(body, null, { .on_enter = fn ChildVisitResult(Node* c, Node* p, void* user_data)
+	cursor::visit(body, null, { .on_enter = fn ChildVisitResult(Node* child, Node* parent, void* user_data)
 	{
-		if (c.kind == LAMBDA_EXPR) return CONTINUE;
-		if (c.kind == RETURN_STMT && @ok(c.as(ReturnStmt).expr.get())) ((List{Node*}*)user_data).push(c.as(ReturnStmt).expr.get()!!);
+		if (child.kind == LAMBDA_EXPR) return CONTINUE;
+		if (child.kind == RETURN_STMT && @ok(child.as(ReturnStmt).expr.get())) ((List{Node*}*)user_data).push(child.as(ReturnStmt).expr.get()!!);
 		return RECURSE;
 	} }, &returns);
 	SourceFile* macro_sf = source_file::file_of(context, target.decl) ?? sf;
@@ -1872,12 +1878,12 @@ fn Type* bind_type_arguments(AnalyzerContext* context, Type* type, CallTarget ta
 	List{Type*} args;
 	args.tinit();
 	String owner = qualified_name(context, target.decl);
-	foreach (pi, p : target.params)
+	foreach (param_idx, param : target.params)
 	{
-		if (!p || p.kind != VAR_DECL || pi < target.first_param) continue;
-		Ident*? param_name = p.as(VarDecl).name.get();
+		if (!param || param.kind != VAR_DECL || param_idx < target.first_param) continue;
+		Ident*? param_name = param.as(VarDecl).name.get();
 		if (catch param_name) continue;
-		sz ai = pi - target.first_param;
+		sz ai = param_idx - target.first_param;
 		if (!param_name.text.starts_with("$") || ai >= call.args.len || !call.args[ai] || call.args[ai].kind != TYPE_EXPR) continue;
 		params.push(context.lookup.generic_param(owner, param_name.text));
 		args.push(resolve(context, source_file::file_of(context, call) ?? null, call.args[ai]));
@@ -1900,19 +1906,19 @@ fn Type* call_param_type(AnalyzerContext* context, SourceFile* sf, CallExpr* cal
 
 	if (arg_name.len > 0)
 	{
-		foreach (p : params)
+		foreach (param : params)
 		{
-			if (p && p.kind == VAR_DECL && p.as(VarDecl).name.is(arg_name)) return param_type(context, sf, target, call, p.as(VarDecl));
+			if (param && param.kind == VAR_DECL && param.as(VarDecl).name.is(arg_name)) return param_type(context, sf, target, call, param.as(VarDecl));
 		}
 		return null;
 	}
 
-	foreach (i, a : call.args)
+	foreach (idx, call_arg : call.args)
 	{
-		if (a != arg) continue;
-		sz pi = i + target.first_param;
-		if (pi >= params.len || !params[pi] || params[pi].kind != VAR_DECL) return null;
-		return param_type(context, sf, target, call, params[pi].as(VarDecl));
+		if (call_arg != arg) continue;
+		sz param_idx = idx + target.first_param;
+		if (param_idx >= params.len || !params[param_idx] || params[param_idx].kind != VAR_DECL) return null;
+		return param_type(context, sf, target, call, params[param_idx].as(VarDecl));
 	}
 	return null;
 }
@@ -2006,18 +2012,18 @@ fn Type* expected_type(AnalyzerContext* context, SourceFile* sf, Node*[] stack, 
 			return parent.as(TernaryExpr).cond == list ? null : expected_type(context, sf, stack, idx - 1);
 		case CASE_STMT:
 			if (parent.as(CaseStmt).body == list) return null;
-			for (sz i = idx - 1; i > 0; i--)
+			for (sz level = idx - 1; level > 0; level--)
 			{
-				if (stack[i - 1].kind == SWITCH_STMT) return type_of(context, sf, stack[i - 1].as(SwitchStmt).cond.get() ?? null, list.range.start);
-				if (stack[i - 1].kind == CT_SWITCH_STMT) return type_of(context, sf, stack[i - 1].as(CtSwitchStmt).cond.get() ?? null, list.range.start);
+				if (stack[level - 1].kind == SWITCH_STMT) return type_of(context, sf, stack[level - 1].as(SwitchStmt).cond.get() ?? null, list.range.start);
+				if (stack[level - 1].kind == CT_SWITCH_STMT) return type_of(context, sf, stack[level - 1].as(CtSwitchStmt).cond.get() ?? null, list.range.start);
 			}
 			return null;
 		case RETURN_STMT:
-			for (sz i = idx; i > 0; i--)
+			for (sz level = idx; level > 0; level--)
 			{
-				Node* n = stack[i - 1];
-				if (n.kind == FN_DECL || n.kind == MACRO_DECL) return resolve(context, sf, return_type(n) ?? null);
-				if (n.kind == LAMBDA_EXPR) return resolve(context, sf, n.as(LambdaExpr).return_type.get() ?? null);
+				Node* ancestor = stack[level - 1];
+				if (ancestor.kind == FN_DECL || ancestor.kind == MACRO_DECL) return resolve(context, sf, return_type(ancestor) ?? null);
+				if (ancestor.kind == LAMBDA_EXPR) return resolve(context, sf, ancestor.as(LambdaExpr).return_type.get() ?? null);
 			}
 			return null;
 		default:
@@ -2050,11 +2056,11 @@ fn ExpressionSlot expression_slot_at(AnalyzerContext* context, SourceFile* sf, L
 		if (try after = node_at(sf, next_start))
 		{
 			List{Node*} chain = ancestors_of(sf, after);
-			foreach (i, n : chain)
+			foreach (pos, chain_node : chain)
 			{
-				if (n != node || i + 1 >= chain.len() || chain[i + 1].range.start != next_start) continue;
+				if (chain_node != node || pos + 1 >= chain.len() || chain[pos + 1].range.start != next_start) continue;
 				stack = chain;
-				idx = i + 1;
+				idx = pos + 1;
 				break;
 			}
 		}
@@ -2097,10 +2103,10 @@ fn CallSite? call_site_at(SourceFile* sf, Location loc)
 {
 	Token[] tokens = sf.lexer.tokens.array_view();
 	Node* node = node_at(sf, loc)!;
-	foreach_r (n : ancestors_of(sf, node))
+	foreach_r (ancestor : ancestors_of(sf, node))
 	{
-		if (n.kind != CALL_EXPR) continue;
-		CallExpr* call = n.as(CallExpr);
+		if (ancestor.kind != CALL_EXPR) continue;
+		CallExpr* call = ancestor.as(CallExpr);
 		if (!call.callee.range.end.before(loc)) continue;
 		// The token after the last argument, past a trailing comma, closes the list when it is `)`.
 		Location last_end = call.args.len ? call.args[^1].range.end : call.callee.range.end;
@@ -2109,12 +2115,12 @@ fn CallSite? call_site_at(SourceFile* sf, Location loc)
 		if (after < tokens.len && tokens[after].kind == COMMA) after++;
 		if (after < tokens.len && tokens[after].kind == RPAREN && tokens[after].start.before(loc)) continue;
 		sz argument;
-		foreach (i, arg : call.args)
+		foreach (idx, arg : call.args)
 		{
 			if (!arg || loc.before(arg.range.end) || loc == arg.range.end) break;
 			// An argument before `loc` counts once the comma after it is written.
 			sz next = sf.lexer.first_token_at(arg.range.end);
-			if (next < tokens.len && tokens[next].kind == COMMA && tokens[next].start.before(loc)) argument = i + 1;
+			if (next < tokens.len && tokens[next].kind == COMMA && tokens[next].start.before(loc)) argument = idx + 1;
 		}
 		return { call, argument };
 	}
@@ -2144,11 +2150,11 @@ fn Type* initializer_slot_type(AnalyzerContext* context, SourceFile* sf, Locatio
 		case node.kind == DESIGNATED_INITIALIZER_EXPR:
 			return designated_value_type(context, sf, view, top);
 		case node.kind == DESIGNATOR_EXPR:
-			sz i = top;
-			while (i > 0 && stack[i - 1].kind == DESIGNATOR_EXPR) i--;
-			if (i > 0 && stack[i - 1].kind == DESIGNATED_INITIALIZER_EXPR) i--;
-			if (i < 1 || stack[i - 1].kind != INITIALIZER_LIST_EXPR) return null;
-			Type* owner = expected_type(context, sf, view, i - 1);
+			sz idx = top;
+			while (idx > 0 && stack[idx - 1].kind == DESIGNATOR_EXPR) idx--;
+			if (idx > 0 && stack[idx - 1].kind == DESIGNATED_INITIALIZER_EXPR) idx--;
+			if (idx < 1 || stack[idx - 1].kind != INITIALIZER_LIST_EXPR) return null;
+			Type* owner = expected_type(context, sf, view, idx - 1);
 			return designator_chain_type(context, sf, owner, node.as(DesignatorExpr).path.get() ?? null) ?: owner;
 		case !parent:
 			return null;
@@ -2167,9 +2173,9 @@ fn Type* initializer_slot_type(AnalyzerContext* context, SourceFile* sf, Locatio
 fn Node*? enclosing_switch(SourceFile* sf, Location loc)
 {
 	Node* node = node_at(sf, loc)!;
-	foreach_r (n : ancestors_of(sf, node))
+	foreach_r (ancestor : ancestors_of(sf, node))
 	{
-		if (n.kind == SWITCH_STMT || n.kind == CT_SWITCH_STMT) return n;
+		if (ancestor.kind == SWITCH_STMT || ancestor.kind == CT_SWITCH_STMT) return ancestor;
 	}
 	return NOT_FOUND~;
 }
@@ -2185,20 +2191,19 @@ fn Node*? resolve_designator_field(AnalyzerContext* context, SourceFile* sf, Nod
 	*is_designator = false;
 	if (!target || target.kind != IDENT_EXPR) return NOT_FOUND~;
 	List{Node*} stack = ancestors_of(sf, target);
-	sz n = stack.len();
-	if (n < 2 || stack[n - 2].kind != DESIGNATOR_EXPR) return NOT_FOUND~;
-	DesignatorExpr* d = stack[n - 2].as(DesignatorExpr);
-	if (d.designator_kind != PERIOD || d.data.field != target) return NOT_FOUND~;
+	if (stack.len() < 2 || stack[^2].kind != DESIGNATOR_EXPR) return NOT_FOUND~;
+	DesignatorExpr* designator = stack[^2].as(DesignatorExpr);
+	if (designator.designator_kind != PERIOD || designator.data.field != target) return NOT_FOUND~;
 	*is_designator = true;
 
-	sz i = n - 2;
-	while (i > 0 && stack[i - 1].kind == DESIGNATOR_EXPR) i--;
-	if (i > 0 && stack[i - 1].kind == DESIGNATED_INITIALIZER_EXPR) i--;
-	if (i < 1 || stack[i - 1].kind != INITIALIZER_LIST_EXPR) return NOT_FOUND~;
+	sz level = stack.len() - 2;
+	while (level > 0 && stack[level - 1].kind == DESIGNATOR_EXPR) level--;
+	if (level > 0 && stack[level - 1].kind == DESIGNATED_INITIALIZER_EXPR) level--;
+	if (level < 1 || stack[level - 1].kind != INITIALIZER_LIST_EXPR) return NOT_FOUND~;
 
 	Node*[] view = stack.array_view();
-	Type* owner = expected_type(context, sf, view, i - 1);
-	Type* base = designator_chain_type(context, sf, owner, d.path.get() ?? null) ?: owner;
+	Type* owner = expected_type(context, sf, view, level - 1);
+	Type* base = designator_chain_type(context, sf, owner, designator.path.get() ?? null) ?: owner;
 	if (!base) return NOT_FOUND~;
 	return find_member(context, base, target.as(IdentExpr).ident.text, sf).node;
 }
@@ -2218,9 +2223,8 @@ fn Node*? node_at(SourceFile* sf, Location loc)
 	Node* node = in_top ?? cursor::find_at(sf.ast.statements.array_view(), at)!;
 	if (node.kind != PATH_EXPR || node.range.contains(loc)) return node;
 	List{Node*} stack = ancestors_of(sf, node);
-	sz n = stack.len();
-	if (n < 2) return node;
-	Node* parent = stack[n - 2];
+	if (stack.len() < 2) return node;
+	Node* parent = stack[^2];
 	switch (parent.kind)
 	{
 		case IDENT_EXPR:
@@ -2422,10 +2426,10 @@ fn Type* method_return_type(AnalyzerContext* context, Node* method, Type* owner)
 fn Type* value_property_type(AnalyzerContext* context, SourceFile* sf, Type* type, ValueProperty property)
 {
 	Lookup* lookup = &context.lookup;
-	Type* t = receiver_value(type);
-	for (int depth = 0; depth < MAX_ALIAS_DEPTH && t; depth++)
+	Type* current = receiver_value(type);
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH && current; depth++)
 	{
-		switch (t.kind)
+		switch (current.kind)
 		{
 			case TYPE_SLICE:
 			case TYPE_ARRAY:
@@ -2433,7 +2437,7 @@ fn Type* value_property_type(AnalyzerContext* context, SourceFile* sf, Type* typ
 				switch (property)
 				{
 					case LEN: return lookup.builtin(SZ);
-					case PTR: return t.kind == TYPE_SLICE ? lookup.pointer_to(t.inner) : null;
+					case PTR: return current.kind == TYPE_SLICE ? lookup.pointer_to(current.inner) : null;
 					default: return null;
 				}
 			case TYPE_ANY:
@@ -2455,15 +2459,15 @@ fn Type* value_property_type(AnalyzerContext* context, SourceFile* sf, Type* typ
 					default: return null;
 				}
 			case TYPE_STRING:
-				t = aliased(context, t);
+				current = aliased(context, current);
 			case TYPE_NAMED:
-				Node*? decl = decl_of(context, t, sf);
+				Node*? decl = decl_of(context, current, sf);
 				if (catch decl) return null;
 				switch (decl.kind)
 				{
 					case TYPEDEF_DECL:
 					case ALIAS_DECL:
-						t = aliased(context, t);
+						current = aliased(context, current);
 					case INTERFACE_DECL:
 						if (property == ValueProperty.PTR) return lookup.pointer_to(lookup.builtin(VOID));
 						return property == ValueProperty.TYPE ? lookup.builtin(TYPEID) : null;
@@ -2489,28 +2493,28 @@ fn Type* value_property_type(AnalyzerContext* context, SourceFile* sf, Type* typ
 *>
 fn Type* element_type(AnalyzerContext* context, SourceFile* sf, Type* type, Location loc = { -1, -1 })
 {
-	Type* t = value_type(type);
+	Type* current = value_type(type);
 	bool past_typedef;
-	for (int depth = 0; depth < MAX_ALIAS_DEPTH && t; depth++)
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH && current; depth++)
 	{
-		switch (t.kind)
+		switch (current.kind)
 		{
 			case TYPE_POINTER:
 			case TYPE_SLICE:
 			case TYPE_ARRAY:
 			case TYPE_VECTOR:
-				return t.inner;
+				return current.inner;
 			default:
 				break;
 		}
 		if (!past_typedef)
 		{
-			OperatorMatch op = operator_method(context, sf, t, OV_ELEMENT_AT, loc: loc);
+			OperatorMatch op = operator_method(context, sf, current, OV_ELEMENT_AT, loc: loc);
 			if (op.method) return method_return_type(context, op.method, op.owner);
 		}
 		// Only built-in indexing reaches through a typedef; overloads do not.
-		if (try decl = decl_of(context, t, sf, loc) && decl.kind == TYPEDEF_DECL) past_typedef = true;
-		t = aliased(context, t);
+		if (try decl = decl_of(context, current, sf, loc) && decl.kind == TYPEDEF_DECL) past_typedef = true;
+		current = aliased(context, current);
 	}
 	return null;
 }
@@ -2543,14 +2547,14 @@ struct OperatorMatch
 *>
 fn OperatorMatch operator_method(AnalyzerContext* context, SourceFile* sf, Type* type, OverloadKind kind, bool reverse = false, Type* other = null, Location loc = { -1, -1 })
 {
-	Type* t = value_type(type);
-	for (int depth = 0; depth < MAX_ALIAS_DEPTH && t; depth++)
+	Type* current = value_type(type);
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH && current; depth++)
 	{
-		OperatorMatch found = declared_operator_method(context, sf, t, kind, reverse, other, loc);
+		OperatorMatch found = declared_operator_method(context, sf, current, kind, reverse, other, loc);
 		if (found.method) return found;
 		// A typedef, even an inline one, is a type of its own without the overloads of what it wraps.
-		if (!is_alias(context, t)) return {};
-		t = aliased(context, t);
+		if (!is_alias(context, current)) return {};
+		current = aliased(context, current);
 	}
 	return {};
 }
@@ -2558,19 +2562,19 @@ fn OperatorMatch operator_method(AnalyzerContext* context, SourceFile* sf, Type*
 <*
  Overload of `kind` declared on `type` itself; see `operator_method`.
  @param [&in] context
- @param [&in] t
+ @param [&in] type
 *>
-fn OperatorMatch declared_operator_method(AnalyzerContext* context, SourceFile* sf, Type* t, OverloadKind kind, bool reverse, Type* other, Location loc) @local
+fn OperatorMatch declared_operator_method(AnalyzerContext* context, SourceFile* sf, Type* type, OverloadKind kind, bool reverse, Type* other, Location loc) @local
 {
 	OperatorMatch found;
-	if (t.kind != TYPE_NAMED) return found;
-	GenericBinding binding = binding_of(context, t);
-	foreach (op : ranked(context, sf, loc, context.registry.methods_by_type.get(method_key(t)) ?? (DeclInfo*)null))
+	if (type.kind != TYPE_NAMED) return found;
+	GenericBinding binding = binding_of(context, type);
+	foreach (op : ranked(context, sf, loc, context.registry.methods_by_type.get(method_key(type)) ?? (DeclInfo*)null))
 	{
 		if (found.level == EXACT) break;
 		Node* method = op.node;
 		if (!overloads(method, kind, reverse)) continue;
-		if (!receiver_matches(context, method, t)) continue;
+		if (!receiver_matches(context, method, type)) continue;
 		if (sf && !is_symbol_accessible_at(context, sf, loc, method, op.mod)) continue;
 		NodeArray params = method.kind == FN_DECL ? method.as(FnDecl).params : method.as(MacroDecl).params;
 		Node*? operand = params.len > 1 && params[1] && params[1].kind == VAR_DECL ? params[1].as(VarDecl).type.get() : NOT_FOUND~;
@@ -2581,7 +2585,7 @@ fn OperatorMatch declared_operator_method(AnalyzerContext* context, SourceFile* 
 			if (params.len > 1 && !@ok(operand)) level = WILDCARD;
 			if (try operand && same_type(context, substitute(context, resolve_in_place(context, operand), binding), other)) level = EXACT;
 		}
-		if (level > found.level) found = { method, level, t };
+		if (level > found.level) found = { method, level, type };
 	}
 	return found;
 }
@@ -2633,13 +2637,13 @@ fn Type* arithmetic_type(AnalyzerContext* context, SourceFile* sf, OperatorKind 
 		if (left == right) return promoted(context, left);
 		if (left.kind == TYPE_VECTOR) return left;
 		if (right.kind == TYPE_VECTOR) return right;
-		Type*? a = numeric(left);
-		Type*? b = numeric(right);
-		if (try w = wider(a, b)) return promoted(context, w);
-		if (@ok(b) && right_expr && right_expr.kind == LITERAL_EXPR) return left;
-		if (@ok(a) && left_expr && left_expr.kind == LITERAL_EXPR) return right;
-		Type* flat_left = @ok(a) ? left : aliased(context, left, true);
-		Type* flat_right = @ok(b) ? right : aliased(context, right, true);
+		Type*? left_num = numeric(left);
+		Type*? right_num = numeric(right);
+		if (try widest = wider(left_num, right_num)) return promoted(context, widest);
+		if (@ok(right_num) && right_expr && right_expr.kind == LITERAL_EXPR) return left;
+		if (@ok(left_num) && left_expr && left_expr.kind == LITERAL_EXPR) return right;
+		Type* flat_left = @ok(left_num) ? left : aliased(context, left, true);
+		Type* flat_right = @ok(right_num) ? right : aliased(context, right, true);
 		if (flat_left == left && flat_right == right) return null;
 		left = flat_left;
 		right = flat_right;
@@ -2684,7 +2688,7 @@ fn void operator_overloads_at(AnalyzerContext* context, SourceFile* sf, Location
 	Node*? at_node = node_at(sf, loc);
 	if (catch at_node) return;
 	List{Node*} stack = ancestors_of(sf, at_node);
-	foreach_r (i, node : stack)
+	foreach_r (idx, node : stack)
 	{
 		if (!node || at.before(node.range.start)) continue;
 		switch (node.kind)
@@ -2721,13 +2725,13 @@ fn void operator_overloads_at(AnalyzerContext* context, SourceFile* sf, Location
 				if (unary.method) out.push({ unary.method, unary.owner });
 				return;
 			case DESIGNATOR_EXPR:
-				DesignatorExpr* d = node.as(DesignatorExpr);
-				Node*? path = d.path.get();
+				DesignatorExpr* designator = node.as(DesignatorExpr);
+				Node*? path = designator.path.get();
 				if (catch path) continue;
-				if (d.designator_kind != INDEX || at.before(path.range.end)) continue;
-				Node* index = d.data.range;
+				if (designator.designator_kind != INDEX || at.before(path.range.end)) continue;
+				Node* index = designator.data.range;
 				if (index && !at.before(index.range.start) && at.before(index.range.end)) continue;
-				Node* parent = i > 0 ? stack[i - 1] : null;
+				Node* parent = idx > 0 ? stack[idx - 1] : null;
 				OverloadKind kind = OV_ELEMENT_AT;
 				if (parent && parent.kind == BINARY_EXPR && parent.as(BinaryExpr).op == OP_ASSIGN && parent.as(BinaryExpr).left == node) kind = OV_ELEMENT_SET;
 				if (parent && parent.kind == UNARY_EXPR && parent.as(UnaryExpr).operator == UNARYOP_ADDR) kind = OV_ELEMENT_REF;
@@ -2747,43 +2751,43 @@ fn void operator_overloads_at(AnalyzerContext* context, SourceFile* sf, Location
 }
 
 <*
- `t` when it is a built-in numeric type.
+ `type` when it is a built-in numeric type.
 *>
-fn Type*? numeric(Type* t) @local
+fn Type*? numeric(Type* type) @local
 {
-	if (!t) return NOT_FOUND~;
-	switch (t.kind)
+	if (!type) return NOT_FOUND~;
+	switch (type.kind)
 	{
 		case TYPE_I8: case TYPE_I16: case TYPE_I32: case TYPE_I64: case TYPE_I128:
 		case TYPE_U8: case TYPE_U16: case TYPE_U32: case TYPE_U64: case TYPE_U128:
 		case TYPE_F16: case TYPE_BF16: case TYPE_F32: case TYPE_F64:
 		case TYPE_SZ: case TYPE_USZ: case TYPE_IPTR: case TYPE_UPTR:
-			return t;
+			return type;
 		default:
 			return NOT_FOUND~;
 	}
 }
 
-fn uint bits(Type* t) @local => BitSizes::from_ordinal(t.data.builtin.bitsize).bits;
+fn uint bits(Type* type) @local => BitSizes::from_ordinal(type.data.builtin.bitsize).bits;
 
-fn bool is_signed(Type* t) @local => (t.kind >= TYPE_I8 && t.kind <= TYPE_I128) || t.kind == TYPE_SZ || t.kind == TYPE_IPTR;
+fn bool is_signed(Type* type) @local => (type.kind >= TYPE_I8 && type.kind <= TYPE_I128) || type.kind == TYPE_SZ || type.kind == TYPE_IPTR;
 
 <*
  The wider of two numeric types: floats over integers, more bits over fewer,
  and between signed and unsigned of equal size the unsigned one.
- @param [&in] a
+ @param [&in] left
 *>
-fn Type* wider(Type* a, Type* b) @local
+fn Type* wider(Type* left, Type* right) @local
 {
-	if (a.is_float() || b.is_float())
+	if (left.is_float() || right.is_float())
 	{
-		if (a.is_float() && b.is_float()) return bits(a) >= bits(b) ? a : b;
-		return a.is_float() ? a : b;
+		if (left.is_float() && right.is_float()) return bits(left) >= bits(right) ? left : right;
+		return left.is_float() ? left : right;
 	}
-	if (is_signed(a) == is_signed(b)) return bits(a) >= bits(b) ? a : b;
-	Type* s = is_signed(a) ? a : b;
-	Type* u = is_signed(a) ? b : a;
-	return bits(s) > bits(u) ? s : u;
+	if (is_signed(left) == is_signed(right)) return bits(left) >= bits(right) ? left : right;
+	Type* signed_type = is_signed(left) ? left : right;
+	Type* unsigned_type = is_signed(left) ? right : left;
+	return bits(signed_type) > bits(unsigned_type) ? signed_type : unsigned_type;
 }
 
 <*
@@ -2792,10 +2796,10 @@ fn Type* wider(Type* a, Type* b) @local
 *>
 fn Type* promoted(AnalyzerContext* context, Type* type) @local
 {
-	Type*? t = numeric(type);
-	if (catch t) return type;
-	if (bits(t) >= 32) return type;
-	return context.lookup.builtin(t.is_float() ? FLOAT : INT);
+	Type*? num = numeric(type);
+	if (catch num) return type;
+	if (bits(num) >= 32) return type;
+	return context.lookup.builtin(num.is_float() ? FLOAT : INT);
 }
 
 <*
@@ -2869,28 +2873,28 @@ fn Type* binary_type(AnalyzerContext* context, SourceFile* sf, BinaryExpr* be, L
 *>
 fn Type* unary_type(AnalyzerContext* context, SourceFile* sf, UnaryExpr* ue, Location loc) @local
 {
-	Type* t = type_of(context, sf, ue.expr, loc);
-	if (!t) return null;
+	Type* operand = type_of(context, sf, ue.expr, loc);
+	if (!operand) return null;
 	switch (ue.operator)
 	{
 		case UNARYOP_DEREF:
-			return t.kind == TYPE_POINTER ? t.inner : null;
+			return operand.kind == TYPE_POINTER ? operand.inner : null;
 		case UNARYOP_ADDR:
 		case UNARYOP_TADDR:
-			return context.lookup.pointer_to(t);
+			return context.lookup.pointer_to(operand);
 		case UNARYOP_NOT:
 			return context.lookup.builtin(BOOL);
 		case UNARYOP_NEG:
 		case UNARYOP_BITNEG:
 			OverloadKind kind = ue.operator == UNARYOP_NEG ? OV_UNARY_MINUS : OV_NEGATE;
-			OperatorMatch op = operator_method(context, sf, t, kind, loc: loc);
+			OperatorMatch op = operator_method(context, sf, operand, kind, loc: loc);
 			if (op.method) return method_return_type(context, op.method, op.owner);
-			return promoted(context, t);
+			return promoted(context, operand);
 		case UNARYOP_PLUS:
-			return promoted(context, t);
+			return promoted(context, operand);
 		case UNARYOP_INC:
 		case UNARYOP_DEC:
-			return t;
+			return operand;
 		case UNARYOP_ERROR:
 			return null;
 	}
@@ -2920,16 +2924,16 @@ fn GenericBinding member_binding(AnalyzerContext* context, SourceFile* sf, Type*
 }
 
 <*
- Type whose members `t`, declared by `decl`, exposes as its own: what a typedef or alias stands for, or
+ Type whose members `type`, declared by `decl`, exposes as its own: what a typedef or alias stands for, or
  the type of a struct's inline member. Null when there is none.
  @param [&in] decl
 *>
-fn Type* embedded_type(AnalyzerContext* context, Type* t, Node* decl) @local
+fn Type* embedded_type(AnalyzerContext* context, Type* type, Node* decl) @local
 {
-	if (decl.kind != STRUCT_DECL) return aliased(context, t);
-	foreach (f : decl.as(StructDecl).fields)
+	if (decl.kind != STRUCT_DECL) return aliased(context, type);
+	foreach (field : decl.as(StructDecl).fields)
 	{
-		if (f && f.kind == VAR_DECL && f.as(VarDecl).var_flags.is_inline) return substitute(context, resolve_in_place(context, f.as(VarDecl).type.get() ?? null), binding_of(context, t));
+		if (field && field.kind == VAR_DECL && field.as(VarDecl).var_flags.is_inline) return substitute(context, resolve_in_place(context, field.as(VarDecl).type.get() ?? null), binding_of(context, type));
 	}
 	return null;
 }
@@ -2943,9 +2947,8 @@ fn GenericBinding member_binding_at(AnalyzerContext* context, SourceFile* sf, Lo
 	Node*? node = node_at(sf, loc);
 	if (catch node) return {};
 	List{Node*} stack = ancestors_of(sf, node);
-	sz n = stack.len();
-	if (n < 2 || stack[n - 2].kind != ACCESS_EXPR) return {};
-	AccessExpr* access = stack[n - 2].as(AccessExpr);
+	if (stack.len() < 2 || stack[^2].kind != ACCESS_EXPR) return {};
+	AccessExpr* access = stack[^2].as(AccessExpr);
 	if (!access.member.is(node) || access.left.kind == TYPE_EXPR) return {};
 	Type* receiver = type_of(context, sf, access.left, loc);
 	return receiver ? member_binding(context, sf, receiver, member) : {};
@@ -2980,11 +2983,11 @@ fn Node*? find_enum_argument_value(AnalyzerContext* context, SourceFile* sf, Enu
 		Node*? values = variant.as(VarDecl).assoc_values.get();
 		if (catch values) continue;
 		if (values.kind != INITIALIZER_LIST_EXPR || !values.range.contains(loc)) continue;
-		foreach (i, arg : values.as(InitializerListExpr).exprs)
+		foreach (idx, arg : values.as(InitializerListExpr).exprs)
 		{
 			if (!arg || !arg.range.contains(loc)) continue;
-			if (i >= ed.assoc_params.len) return NOT_FOUND~;
-			Node* type_node = decl_of(context, canonical(context, resolve_in_place(context, ed.assoc_params[i].as(VarDecl).type.get() ?? null)), sf, loc)!;
+			if (idx >= ed.assoc_params.len) return NOT_FOUND~;
+			Node* type_node = decl_of(context, canonical(context, resolve_in_place(context, ed.assoc_params[idx].as(VarDecl).type.get() ?? null)), sf, loc)!;
 			if (type_node.kind != ENUM_DECL) return NOT_FOUND~;
 			foreach (value : type_node.as(EnumDecl).variants)
 			{
@@ -3003,9 +3006,9 @@ fn Node*? find_enum_argument_value(AnalyzerContext* context, SourceFile* sf, Enu
 fn Node*? enclosing_top_level(SourceFile* sf, Location loc)
 {
 	Node*[] stmts = sf.ast.statements.array_view();
-	for (sz i = sort::binarysearch(stmts, (Node*)null, &starts_at_or_before, &loc) - 1; i >= 0; i--)
+	for (sz idx = sort::binarysearch(stmts, null, &starts_at_or_before, &loc) - 1; idx >= 0; idx--)
 	{
-		if (stmts[i]) return stmts[i].range.contains(loc) ? stmts[i] : NOT_FOUND~;
+		if (stmts[idx]) return stmts[idx].range.contains(loc) ? stmts[idx] : NOT_FOUND~;
 	}
 	return NOT_FOUND~;
 }
@@ -3020,9 +3023,9 @@ fn int starts_at_or_before(Node* stmt, Node* unused, Location* loc) @local => !s
 *>
 fn Node*? find_param(AnalyzerContext* context, SourceFile* sf, Node* decl, String name) @local
 {
-	foreach (p : callable_params(context, sf, decl))
+	foreach (param : callable_params(context, sf, decl))
 	{
-		if (p && p.kind == VAR_DECL && p.as(VarDecl).name.is(name)) return p;
+		if (param && param.kind == VAR_DECL && param.as(VarDecl).name.is(name)) return param;
 	}
 	return NOT_FOUND~;
 }
@@ -3131,9 +3134,9 @@ fn Node*? resolve_symbol_at(AnalyzerContext* context, SourceFile* sf, Location l
 	if (try label = label_of(target_node) && label.range.touches(loc)) return target_node;
 	if (try label = jump_label(target_node) && label.range.touches(loc))
 	{
-		foreach (n : enclosing_labeled(sf, target_node.range.start))
+		foreach (labeled : enclosing_labeled(sf, target_node.range.start))
 		{
-			if ((label_of(n).text ?? "") == label.text) return n;
+			if ((label_of(labeled).text ?? "") == label.text) return labeled;
 		}
 		return NOT_FOUND~;
 	}
@@ -3148,9 +3151,8 @@ fn Node*? resolve_symbol_at(AnalyzerContext* context, SourceFile* sf, Location l
 	{
 		Ident* name = target_node.as(NamedArgExpr).name;
 		List{Node*} stack = ancestors_of(sf, target_node);
-		sz n = stack.len();
-		if (!name || n < 2 || stack[n - 2].kind != CALL_EXPR) return NOT_FOUND~;
-		Node* callee = call_target(context, sf, stack[n - 2].as(CallExpr)).decl;
+		if (!name || stack.len() < 2 || stack[^2].kind != CALL_EXPR) return NOT_FOUND~;
+		Node* callee = call_target(context, sf, stack[^2].as(CallExpr)).decl;
 		return callee ? find_param(context, sf, callee, name.text) : NOT_FOUND~;
 	}
 
@@ -3300,7 +3302,7 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 	if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(symbol_name) ?? (DeclInfo*)null)) return accessible;
 
 	String caller_mod = get_module_name_at_location(sf, loc);
-	if (try c = find_callable_in_scope(context, sf, symbol_name, caller_mod, loc)) return c;
+	if (try callable = find_callable_in_scope(context, sf, symbol_name, caller_mod, loc)) return callable;
 
 	List{String} imports = get_imported_modules_at_location(sf, loc);
 	foreach (imp : imports)
@@ -3336,13 +3338,13 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 	return NOT_FOUND~;
 }
 
-fn String file_stem_from_path(String p)
+fn String file_stem_from_path(String path)
 {
-	sz s1 = p.rindex_of_char('/') ?? 0;
-	sz s2 = p.rindex_of_char('\\') ?? 0;
+	sz s1 = path.rindex_of_char('/') ?? 0;
+	sz s2 = path.rindex_of_char('\\') ?? 0;
 	sz last_slash = s1 > s2 ? s1 : s2;
-	bool has_slash = (last_slash > 0) || (p.len > 0 && (p[0] == '/' || p[0] == '\\'));
-	String filename = has_slash ? p[last_slash + 1..] : p;
+	bool has_slash = (last_slash > 0) || (path.len > 0 && (path[0] == '/' || path[0] == '\\'));
+	String filename = has_slash ? path[last_slash + 1..] : path;
 	if (try dot = filename.rindex_of_char('.'))
 	{
 		return filename[:dot];

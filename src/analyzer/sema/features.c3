@@ -80,13 +80,13 @@ fn Node*? featdef_of(AnalyzerContext* context, String name)
 *>
 fn bool in_feature_list(SourceFile* sf, Node* node)
 {
-	foreach_r (n : ancestors_of(sf, node))
+	foreach_r (ancestor : ancestors_of(sf, node))
 	{
-		switch (n.kind)
+		switch (ancestor.kind)
 		{
 			case CT_FEATURE_EXPR: return true;
-			case ATTRIBUTE_DECL: return n.as(AttributeDecl).attribute_kind == FEAT;
-			case FEATDEF_DECL: return n.as(FeatdefDecl).value.contains(node.range.start);
+			case ATTRIBUTE_DECL: return ancestor.as(AttributeDecl).attribute_kind == FEAT;
+			case FEATDEF_DECL: return ancestor.as(FeatdefDecl).value.contains(node.range.start);
 			default: break;
 		}
 	}
@@ -248,10 +248,10 @@ fn void branch_features(SourceFile* sf, Location loc, List{CtFeatureExpr*}* out)
 					if (stmt && stmt.range.contains(loc)) out.push(ct_if.expr.as(CtFeatureExpr));
 				}
 			case CT_SWITCH_STMT:
-				foreach (c : node.as(CtSwitchStmt).cases)
+				foreach (case_node : node.as(CtSwitchStmt).cases)
 				{
-					if (!c || c.kind != CASE_STMT || !c.range.contains(loc)) continue;
-					Node* expr = c.as(CaseStmt).expr;
+					if (!case_node || case_node.kind != CASE_STMT || !case_node.range.contains(loc)) continue;
+					Node* expr = case_node.as(CaseStmt).expr;
 					if (expr && expr.kind == CT_FEATURE_EXPR) out.push(expr.as(CtFeatureExpr));
 				}
 			default:
@@ -307,17 +307,30 @@ fn String[][] platform_feature_sets(AnalyzerContext* context, SourceFile* sf, Lo
 	feat_attributes(context, code, &attrs);
 	List{FeatureName} named;
 	named.tinit();
-	foreach (attr : attrs) foreach (expr : attr.exprs) feature_names(expr, &named);
-	foreach (branch : branches) foreach (expr : branch.expr_list) feature_names(expr, &named);
+	foreach (attr : attrs)
+	{
+		foreach (expr : attr.exprs) feature_names(expr, &named);
+	}
+	foreach (branch : branches)
+	{
+		foreach (expr : branch.expr_list) feature_names(expr, &named);
+	}
 	List{String} custom;
 	custom.tinit();
-	foreach (n : named)
+	foreach (name : named)
 	{
-		if (n.negated) continue;
-		String f = n.ident.ident.text;
+		if (name.negated) continue;
+		String feature = name.ident.ident.text;
 		bool defined;
-		foreach (t : arch::C3C_TARGETS) defined = defined || array::contains(t.features, f);
-		if (!defined && !array::contains(custom.array_view(), f)) custom.push(f);
+		foreach (target_info : arch::C3C_TARGETS)
+		{
+			if (array::contains(target_info.features, feature))
+			{
+				defined = true;
+				break;
+			}
+		}
+		if (!defined && !array::contains(custom.array_view(), feature)) custom.push(feature);
 	}
 
 	List{String} with_custom;
@@ -331,11 +344,11 @@ fn String[][] platform_feature_sets(AnalyzerContext* context, SourceFile* sf, Lo
 	}
 	foreach (assume : (bool[2]){ true, false })
 	{
-		foreach (t : arch::C3C_TARGETS)
+		foreach (target_info : arch::C3C_TARGETS)
 		{
 			List{String} features;
 			features.tinit();
-			features.push_all(t.features);
+			features.push_all(target_info.features);
 			if (assume) features.push_all(custom.array_view());
 			if (code_holds(context, features.array_view(), sf, code, branches.array_view())) sets.push(features.array_view());
 		}
@@ -416,9 +429,9 @@ fn void usable_variants(AnalyzerContext* context, SourceFile* sf, Location loc, 
 	List{Node*} variants;
 	variants.tinit();
 	platform_variants(context, decl, &variants);
-	foreach (v : variants)
+	foreach (variant : variants)
 	{
-		if (v != decl && variant_rank(context, sf, platforms, v) == 2) out.push(v);
+		if (variant != decl && variant_rank(context, sf, platforms, variant) == 2) out.push(variant);
 	}
 }
 
@@ -589,9 +602,9 @@ fn Node*? CtCondition.constant(&self, String name)
 *>
 fn String? type_kind_name(AnalyzerContext* context, Type* type) @local
 {
-	Type* t = canonical(context, type);
-	if (!t) return NOT_FOUND~;
-	switch (t.kind)
+	Type* canonical_type = canonical(context, type);
+	if (!canonical_type) return NOT_FOUND~;
+	switch (canonical_type.kind)
 	{
 		case TYPE_POINTER: return "POINTER";
 		case TYPE_OPTIONAL: return "OPTIONAL";
@@ -610,7 +623,7 @@ fn String? type_kind_name(AnalyzerContext* context, Type* type) @local
 		case TYPE_FAULT: return "FAULT";
 		case TYPE_STRING: return "TYPEDEF";
 		case TYPE_NAMED:
-			Node* decl = decl_of(context, t)!;
+			Node* decl = decl_of(context, canonical_type)!;
 			switch (decl.kind)
 			{
 				case STRUCT_DECL:

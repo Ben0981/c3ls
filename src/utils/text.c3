@@ -10,18 +10,18 @@ import analyzer::core, analyzer::core::constants, analyzer::lexer;
 *>
 fn sz compute_byte_offset(String content, sz target_line, sz target_char)
 {
-	sz i = 0;
-	for (sz line = 0; line < target_line && i < content.len; line++)
+	sz offset = 0;
+	for (sz line = 0; line < target_line && offset < content.len; line++)
 	{
-		i += (content[i..].index_of_char('\n') ?? (content.len - i)) + 1;
+		offset += (content[offset..].index_of_char('\n') ?? (content.len - offset)) + 1;
 	}
 	sz units = 0;
-	while (i < content.len && units < target_char && content[i] != '\n')
+	while (offset < content.len && units < target_char && content[offset] != '\n')
 	{
-		sz bytes = content.len - i;
-		if (try c = conv::utf8_to_char32(&content[i], &bytes))
+		sz bytes = content.len - offset;
+		if (try codepoint = conv::utf8_to_char32(&content[offset], &bytes))
 		{
-			units += c > 0xFFFF ? 2 : 1;
+			units += codepoint > 0xFFFF ? 2 : 1;
 		}
 		else
 		{
@@ -29,9 +29,9 @@ fn sz compute_byte_offset(String content, sz target_line, sz target_char)
 			bytes = 1;
 			units++;
 		}
-		i += bytes;
+		offset += bytes;
 	}
-	return min(i, content.len);
+	return min(offset, content.len);
 }
 
 <*
@@ -44,14 +44,14 @@ fn String extract_prefix(String text, sz byte_offset)
 	sz start_idx = byte_offset;
 	while (start_idx > 0)
 	{
-		char c = text[start_idx - 1];
-		if (lexer::is_ident(c))
+		char character = text[start_idx - 1];
+		if (lexer::is_ident(character))
 		{
 			start_idx--;
 		}
 		else
 		{
-			switch (c)
+			switch (character)
 			{
 				case '@':
 				case '#':

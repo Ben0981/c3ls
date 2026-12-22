@@ -133,10 +133,10 @@ fn bool follows_arrow(Context* ctx) @local => ctx.before && ctx.sf.lexer.tokens[
 
 fn void append_snippet_text(DString* out, String text) @local
 {
-	foreach (c : text)
+	foreach (character : text)
 	{
-		if (c == '$' || c == '}' || c == '\\') out.append_char('\\');
-		out.append_char(c);
+		if (character == '$' || character == '}' || character == '\\') out.append_char('\\');
+		out.append_char(character);
 	}
 }
 
@@ -155,11 +155,11 @@ struct CallParam
 *>
 fn int append_placeholders(DString* out, CallParam[] params) @local
 {
-	foreach (i, param : params)
+	foreach (idx, param : params)
 	{
-		if (i) out.append(", ");
+		if (idx) out.append(", ");
 		if (param.named) out.appendf("%s: ", param.name);
-		out.appendf("${%d:", i + 1);
+		out.appendf("${%d:", idx + 1);
 		append_snippet_text(out, param.name);
 		out.append_char('}');
 	}
@@ -187,9 +187,9 @@ fn String call_insert_text(Context* ctx, String name, NodeArray params, bool is_
 	List{CallParam} required;
 	required.tinit();
 	bool skipped = false;
-	foreach (i, param : params)
+	foreach (idx, param : params)
 	{
-		if (i == 0 && is_method) continue;
+		if (idx == 0 && is_method) continue;
 		if (!param || param.kind != VAR_DECL) continue;
 		VarDecl* vd = param.as(VarDecl);
 		Ident*? param_name = vd.name.get();
@@ -269,17 +269,17 @@ fn String rank_prefix(Context* ctx, String symbol_name, Type* node_type) @local
 }
 
 <*
- Whether values of `a` fit where `b` is expected for ranking: both are built on the same type, as `Foo*`
+ Whether values of `first` fit where `second` is expected for ranking: both are built on the same type, as `Foo*`
  and `Foo`, or `List{int}` and `List{String}`.
  @param [&in] ctx
- @param [&in] a
- @param [&in] b
+ @param [&in] first
+ @param [&in] second
 *>
-fn bool same_kind_of_value(Context* ctx, Type* a, Type* b) @local
+fn bool same_kind_of_value(Context* ctx, Type* first, Type* second) @local
 {
 	AnalyzerContext* actx = ctx.ws.ctx;
-	Type* ca = query::canonical(actx, a);
-	Type* cb = query::canonical(actx, b);
+	Type* ca = query::canonical(actx, first);
+	Type* cb = query::canonical(actx, second);
 	return ca && cb && ca.root().generic_base() == cb.root().generic_base();
 }
 
@@ -495,7 +495,7 @@ fn void provide_keywords(Context* ctx, List{CompletionItem}* items)
 *>
 fn void provide_labels(Context* ctx, List{CompletionItem}* items, Location loc, TokenKind jump) @local
 {
-	foreach (i, stmt : query::enclosing_labeled(ctx.sf, loc))
+	foreach (idx, stmt : query::enclosing_labeled(ctx.sf, loc))
 	{
 		Ident*? label = query::label_of(stmt);
 		if (catch label) continue;
@@ -521,7 +521,7 @@ fn void provide_labels(Context* ctx, List{CompletionItem}* items, Location loc, 
 			.detail = declaration::text(ctx.ws.ctx, stmt, true),
 			.insertText = jump == NEXTCASE ? string::tformat("%s: ", name) : name,
 			.filterText = name,
-			.sortText = string::tformat("0000_%04d", i)
+			.sortText = string::tformat("0000_%04d", idx)
 		}
 		);
 	}
@@ -645,7 +645,10 @@ fn void provide_contract_tags(Context* ctx, List{CompletionItem}* items) @local
 	bool generic = decl + 2 < tokens.len && tokens[decl + 2].kind == LESS;
 	if (kind == MODULE)
 	{
-		for (sz i = decl; i < tokens.len && tokens[i].kind != EOS && !generic; i++) generic = tokens[i].kind == LESS;
+		for (sz idx = decl; idx < tokens.len && tokens[idx].kind != EOS && !generic; idx++)
+		{
+			generic = tokens[idx].kind == LESS;
+		}
 	}
 	// A member, enum value or fault: the contract is inside its declaration.
 	bool element;
@@ -729,15 +732,15 @@ fn void provide_module_paths(Context* ctx, List{CompletionItem}* items)
 {
 	// The module names, each followed by `::`, before the typed word.
 	Token[] tokens = ctx.sf.lexer.tokens.array_view();
-	sz i = utils::tokens_before(ctx.sf, ctx.offset - ctx.prefix.len);
+	sz tok_idx = utils::tokens_before(ctx.sf, ctx.offset - ctx.prefix.len);
 	// `std:` completes nothing.
-	if (i && tokens[i - 1].kind == COLON) return;
+	if (tok_idx && tokens[tok_idx - 1].kind == COLON) return;
 	List{String} segments;
 	segments.tinit();
-	while (i >= 2 && tokens[i - 1].kind == SCOPE && tokens[i - 2].kind == IDENT)
+	while (tok_idx >= 2 && tokens[tok_idx - 1].kind == SCOPE && tokens[tok_idx - 2].kind == IDENT)
 	{
-		segments.insert_at(0, tokens[i - 2].value());
-		i -= 2;
+		segments.insert_at(0, tokens[tok_idx - 2].value());
+		tok_idx -= 2;
 	}
 	String base_path = string::join(tmem, segments.array_view(), "::");
 	String filter_prefix = ctx.prefix;
@@ -752,7 +755,7 @@ fn void provide_module_paths(Context* ctx, List{CompletionItem}* items)
 		String doc_text = "";
 		if (mod && mod.module_decls.len() > 0)
 		{
-			doc_text = cursor::docs((Node*)mod.module_decls.get(0));
+			doc_text = cursor::docs(mod.module_decls.get(0));
 		}
 
 		if (base_path.len == 0)
@@ -891,9 +894,9 @@ fn void provide_named_args(Context* ctx, List{CompletionItem}* items)
 	sz positional_count = 0;
 	List{String} used_names;
 	used_names.tinit();
-	foreach (i, arg : site.call.args)
+	foreach (idx, arg : site.call.args)
 	{
-		if (i >= site.argument) break;
+		if (idx >= site.argument) break;
 		if (arg && arg.kind == NAMED_ARG_EXPR)
 		{
 			used_names.push(arg.as(NamedArgExpr).name.text.strip_prefix("#").strip_prefix("$"));
@@ -904,23 +907,27 @@ fn void provide_named_args(Context* ctx, List{CompletionItem}* items)
 		}
 	}
 
-	for (sz i = start_idx; i < params.len; i++)
+	for (sz idx = start_idx; idx < params.len; idx++)
 	{
-		sz param_pos_idx = i - start_idx;
+		sz param_pos_idx = idx - start_idx;
 		if (param_pos_idx < positional_count) continue;
 
-		Node* p = params[i];
-		if (!p || p.kind != VAR_DECL) continue;
-		VarDecl* vd = p.as(VarDecl);
+		Node* param = params[idx];
+		if (!param || param.kind != VAR_DECL) continue;
+		VarDecl* vd = param.as(VarDecl);
 		String raw_name = vd.name.text();
 		if (raw_name.len == 0 || vd.var_flags.is_variadic) continue;
 
 		String pname = raw_name.strip_prefix("#").strip_prefix("$");
 
 		bool already_used = false;
-		foreach (u : used_names)
+		foreach (used : used_names)
 		{
-			if (u == pname) { already_used = true; break; }
+			if (used == pname)
+			{
+				already_used = true;
+				break;
+			}
 		}
 		if (already_used) continue;
 
@@ -1045,26 +1052,26 @@ fn void add_global_match(Context* ctx, List{GlobalMatch}* matches, String name, 
 
 <*
  Same order as `ranked_before` on the items the matches become.
- @param [&in] a
- @param [&in] b
+ @param [&in] first
+ @param [&in] second
 *>
-fn int ranked_match_before(GlobalMatch* a, GlobalMatch* b) @local
+fn int ranked_match_before(GlobalMatch* first, GlobalMatch* second) @local
 {
-	int order = a.rank.compare_to(b.rank);
+	int order = first.rank.compare_to(second.rank);
 	if (order) return order;
-	if (a.hidden != b.hidden) return a.hidden ? 1 : -1;
-	order = a.name.compare_to(b.name);
+	if (first.hidden != second.hidden) return first.hidden ? 1 : -1;
+	order = first.name.compare_to(second.name);
 	if (order) return order;
 	// Same order as comparing their `data` strings, e.g. "symbol:std::io:printn": module, `:`, name.
-	sz a_len = a.mod.len + 1 + a.name.len;
-	sz b_len = b.mod.len + 1 + b.name.len;
-	for (sz i = 0; i < a_len && i < b_len; i++)
+	sz first_len = first.mod.len + 1 + first.name.len;
+	sz second_len = second.mod.len + 1 + second.name.len;
+	for (sz idx = 0; idx < first_len && idx < second_len; idx++)
 	{
-		char ca = i < a.mod.len ? a.mod[i] : i == a.mod.len ? ':' : a.name[i - a.mod.len - 1];
-		char cb = i < b.mod.len ? b.mod[i] : i == b.mod.len ? ':' : b.name[i - b.mod.len - 1];
+		char ca = idx < first.mod.len ? first.mod[idx] : idx == first.mod.len ? ':' : first.name[idx - first.mod.len - 1];
+		char cb = idx < second.mod.len ? second.mod[idx] : idx == second.mod.len ? ':' : second.name[idx - second.mod.len - 1];
 		if (ca != cb) return ca < cb ? -1 : 1;
 	}
-	return a_len < b_len ? -1 : (int)(a_len > b_len);
+	return first_len < second_len ? -1 : (int)(first_len > second_len);
 }
 
 <*
@@ -1211,24 +1218,24 @@ fn void provide_global(Context* ctx, List{CompletionItem}* items)
 }
 
 <*
- Whether c3c resolves an unqualified name to `a` rather than to `b`, both
+ Whether c3c resolves an unqualified name to `first` rather than to `second`, both
  visible there (sema_first_is_preferred): the caller's own module first, then
  `@builtin`, then outside generic modules, then outside `std::core`. Its
  last rule, `@weak` aliases of the same type, is not modelled.
- @param [&in] a
+ @param [&in] first
  @param [&in] ctx
- @param [&in] b
+ @param [&in] second
 *>
-fn bool preferred_over(Context* ctx, GlobalMatch* a, GlobalMatch* b) @local
+fn bool preferred_over(Context* ctx, GlobalMatch* first, GlobalMatch* second) @local
 {
-	bool a_own = a.mod == ctx.caller_mod;
-	bool b_own = b.mod == ctx.caller_mod;
+	bool a_own = first.mod == ctx.caller_mod;
+	bool b_own = second.mod == ctx.caller_mod;
 	if (a_own != b_own) return a_own;
-	bool a_builtin = cursor::has_attribute(a.node, BUILTIN, null);
-	bool b_builtin = cursor::has_attribute(b.node, BUILTIN, null);
+	bool a_builtin = cursor::has_attribute(first.node, BUILTIN, null);
+	bool b_builtin = cursor::has_attribute(second.node, BUILTIN, null);
 	if (a_builtin && !b_builtin) return true;
-	if (query::is_generic_decl(ctx.ws.ctx, b.node) && !query::is_generic_decl(ctx.ws.ctx, a.node)) return true;
-	if (b.mod.starts_with("std::core")) return !b_builtin || a_builtin;
+	if (query::is_generic_decl(ctx.ws.ctx, second.node) && !query::is_generic_decl(ctx.ws.ctx, first.node)) return true;
+	if (second.mod.starts_with("std::core")) return !b_builtin || a_builtin;
 	return false;
 }
 
@@ -1243,30 +1250,30 @@ fn void add_best_matches(Context* ctx, List{CompletionItem}* items, GlobalMatch[
 	picked.tinit();
 	HashSet{String} ambiguous;
 	ambiguous.tinit();
-	foreach (&m : matches)
+	foreach (&match : matches)
 	{
-		if (!m.is_type || (m.hidden && !cursor::has_attribute(m.node, BUILTIN, null))) continue;
+		if (!match.is_type || (match.hidden && !cursor::has_attribute(match.node, BUILTIN, null))) continue;
 		// A declaration the target does not compile, through `@feat`, is no candidate for c3c either.
-		if (!query::feat_enabled(ctx.ws.ctx, ctx.sf, m.node)) continue;
-		GlobalMatch*? current = picked.get(m.name);
+		if (!query::feat_enabled(ctx.ws.ctx, ctx.sf, match.node)) continue;
+		GlobalMatch*? current = picked.get(match.name);
 		if (catch current)
 		{
-			picked.set(m.name, m);
+			picked.set(match.name, match);
 		}
-		else if (preferred_over(ctx, m, current))
+		else if (preferred_over(ctx, match, current))
 		{
-			picked.set(m.name, m);
-			ambiguous.remove(m.name);
+			picked.set(match.name, match);
+			ambiguous.remove(match.name);
 		}
-		else if (!preferred_over(ctx, current, m))
+		else if (!preferred_over(ctx, current, match))
 		{
-			ambiguous.add(m.name);
+			ambiguous.add(match.name);
 		}
 	}
-	foreach (&m : matches)
+	foreach (&match : matches)
 	{
-		if (!m.is_type) continue;
-		if ((picked.get(m.name) ?? null) != m || ambiguous.contains(m.name)) m.qualifier_mod = m.mod;
+		if (!match.is_type) continue;
+		if ((picked.get(match.name) ?? null) != match || ambiguous.contains(match.name)) match.qualifier_mod = match.mod;
 	}
 	// Only the best `MAX_ITEMS` can survive the cap in `resolve`; built in rank order, they match what sorting all would give.
 	if (matches.len > MAX_ITEMS)
@@ -1274,7 +1281,10 @@ fn void add_best_matches(Context* ctx, List{CompletionItem}* items, GlobalMatch[
 		quicksort(matches, &ranked_match_before);
 		matches = matches[:MAX_ITEMS];
 	}
-	foreach (&m : matches) add_symbol_completion(ctx, items, m.name, m.node, m.mod, ctx.prefix, module_qualifier(ctx, m.node, m.qualifier_mod));
+	foreach (&match : matches)
+	{
+		add_symbol_completion(ctx, items, match.name, match.node, match.mod, ctx.prefix, module_qualifier(ctx, match.node, match.qualifier_mod));
+	}
 }
 
 <*
@@ -1416,25 +1426,25 @@ const String[] SWIZZLES @local = { "x", "y", "z", "w", "r", "g", "b", "a", "xy",
 fn void inject_vector_swizzles(List{CompletionItem}* items, String prefix, Type* vector)
 {
 	sz length = vector.len.to_int() ?? 4;
-	foreach (c : SWIZZLES)
+	foreach (swizzle : SWIZZLES)
 	{
 		bool fits = true;
-		foreach (ch : c)
+		foreach (ch : swizzle)
 		{
 			sz index = query::SWIZZLE_SETS[0].index_of_char(ch) ?? query::SWIZZLE_SETS[1].index_of_char(ch) ?? 0;
 			if (index >= length) fits = false;
 		}
 		if (!fits) continue;
-		if (prefix.len == 0 || c.starts_with(prefix))
+		if (prefix.len == 0 || swizzle.starts_with(prefix))
 		{
 			items.push(
 			{
-				.label = c,
+				.label = swizzle,
 				.kind = FIELD,
 				.detail = "swizzle",
-				.insertText = c,
-				.filterText = c,
-				.sortText = string::tformat("0001_%s", c),
+				.insertText = swizzle,
+				.filterText = swizzle,
+				.sortText = string::tformat("0001_%s", swizzle),
 				.data = "property"
 			}
 			);
@@ -1450,13 +1460,13 @@ fn void provide_interface_methods(Context* ctx, List{CompletionItem}* items, Nod
 	if (depth >= query::MAX_ALIAS_DEPTH) return;
 	InterfaceDecl* id = iface.as(InterfaceDecl);
 	String owner = id.name.text();
-	foreach (m : id.methods)
+	foreach (method : id.methods)
 	{
-		if (!m || m.kind != FN_DECL) continue;
-		Ident*? method_name = m.as(FnDecl).name.get();
+		if (!method || method.kind != FN_DECL) continue;
+		Ident*? method_name = method.as(FnDecl).name.get();
 		if (catch method_name) continue;
 		String name = method_name.text;
-		if (fuzzy_match(name, ctx.prefix) && seen_methods.add(name)) add_symbol_completion(ctx, items, name, m, owner, ctx.prefix);
+		if (fuzzy_match(name, ctx.prefix) && seen_methods.add(name)) add_symbol_completion(ctx, items, name, method, owner, ctx.prefix);
 	}
 	foreach (parent : id.interfaces)
 	{
@@ -1606,10 +1616,10 @@ fn void collect_already_set_fields(Context* ctx, HashSet{String}* out_set) @loca
 	Node*? at = query::node_at(ctx.sf, ctx.at);
 	if (catch at) return;
 	InitializerListExpr* list;
-	foreach_r (n : query::ancestors_of(ctx.sf, at))
+	foreach_r (ancestor : query::ancestors_of(ctx.sf, at))
 	{
-		if (n.kind != INITIALIZER_LIST_EXPR) continue;
-		list = n.as(InitializerListExpr);
+		if (ancestor.kind != INITIALIZER_LIST_EXPR) continue;
+		list = ancestor.as(InitializerListExpr);
 		break;
 	}
 	if (!list) return;
@@ -1673,7 +1683,7 @@ fn void collect_struct_fields_recursive(Context* ctx, List{CompletionItem}* item
 				String fname = fdecl.name.text();
 				if (fname.len > 0 && fuzzy_match(fname, ctx.prefix))
 				{
-					if (seen_fields.add(fname)) add_field(ctx, items, (Node*)fdecl, fname, declaration::type_text(ctx.ws.ctx, fdecl.type));
+					if (seen_fields.add(fname)) add_field(ctx, items, fdecl, fname, declaration::type_text(ctx.ws.ctx, fdecl.type));
 				}
 				if (fdecl.var_flags.is_inline)
 				{
@@ -1829,9 +1839,9 @@ fn void add_type_properties(AnalyzerContext* context, SourceFile* sf, Location l
 					List{TypeProperty} underlying;
 					underlying.tinit();
 					add_type_properties(context, base_file, base.range.start, base, &underlying, depth + 1);
-					foreach (p : underlying)
+					foreach (prop : underlying)
 					{
-						if (array::contains(INHERITED[..], p)) out.push(p);
+						if (array::contains(INHERITED[..], prop)) out.push(prop);
 					}
 				case ALIAS_DECL:
 					Node* target = decl.as(AliasDecl).target.get() ?? null;
@@ -1877,10 +1887,10 @@ fn void provide_type_properties(Context* ctx, List{CompletionItem}* items, Node*
 	add_type_properties(ctx.ws.ctx, ctx.sf, ctx.loc, type, &props);
 	HashSet{String} seen;
 	seen.tinit();
-	foreach (p : props)
+	foreach (prop : props)
 	{
-		if (of_typeid && p == TYPEID) continue;
-		if (seen.add(p.name)) @add_prop(items, p.name, p.type_desc.starts_with("fn") ? METHOD : PROPERTY, p.type_desc, p.doc);
+		if (of_typeid && prop == TYPEID) continue;
+		if (seen.add(prop.name)) @add_prop(items, prop.name, prop.type_desc.starts_with("fn") ? METHOD : PROPERTY, prop.type_desc, prop.doc);
 	}
 }
 
@@ -1948,17 +1958,17 @@ fn void provide_reflected_properties(Context* ctx, List{CompletionItem}* items, 
 	}
 	HashSet{String} seen;
 	seen.tinit();
-	foreach (p : props)
+	foreach (prop : props)
 	{
-		if (!seen.add(p.name)) continue;
+		if (!seen.add(prop.name)) continue;
 		items.push({
-			.label = p.name,
-			.kind = p == GET_TAG || p == HAS_TAG ? METHOD : PROPERTY,
-			.detail = p.type_desc,
-			.documentation = { .value = p.doc, .kind = MARKDOWN },
-			.insertText = p.name,
-			.filterText = p.name,
-			.sortText = string::tformat("0001_%s", p.name),
+			.label = prop.name,
+			.kind = prop == GET_TAG || prop == HAS_TAG ? METHOD : PROPERTY,
+			.detail = prop.type_desc,
+			.documentation = { .value = prop.doc, .kind = MARKDOWN },
+			.insertText = prop.name,
+			.filterText = prop.name,
+			.sortText = string::tformat("0001_%s", prop.name),
 			.data = "property"
 		});
 	}
@@ -2074,9 +2084,9 @@ fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 					Type* held = compile_time ? query::type_of(ctx.ws.ctx, ctx.sf, base, base.range.start) : null;
 					if (held && held.kind == TYPE_TYPEID)
 					{
-						foreach (p : TypeProperty::values)
+						foreach (prop : TypeProperty::values)
 						{
-							if (p != TYPEID) @add_prop(items, p.name, p.type_desc.starts_with("fn") ? METHOD : PROPERTY, p.type_desc, p.doc);
+							if (prop != TYPEID) @add_prop(items, prop.name, prop.type_desc.starts_with("fn") ? METHOD : PROPERTY, prop.type_desc, prop.doc);
 						}
 						HashSet{String} seen_methods;
 						seen_methods.tinit();
@@ -2201,10 +2211,10 @@ fn AttributeTargetKind attribute_target(Context* ctx) @local
 	if (catch at) return NONE;
 	List{Node*} stack = query::ancestors_of(ctx.sf, at);
 	sz attr = -1;
-	foreach_r (i, n : stack)
+	foreach_r (idx, ancestor : stack)
 	{
-		if (n.kind != ATTRIBUTE_DECL) continue;
-		attr = i;
+		if (ancestor.kind != ATTRIBUTE_DECL) continue;
+		attr = idx;
 		break;
 	}
 	// The completion point is the attribute's own name; inside its arguments an expression goes.
@@ -2245,8 +2255,8 @@ fn AttributeTargetKind attribute_target(Context* ctx) @local
 			if (catch len) return NONE;
 			if (len.kind == LITERAL_EXPR && len.as(LiteralExpr).literal_kind == INT_LITERAL)
 			{
-				uint128 n = len.as(LiteralExpr).integer;
-				if (n == 0 || (n & (n - 1)) != 0) return NONE;
+				uint128 count = len.as(LiteralExpr).integer;
+				if (count == 0 || (count & (count - 1)) != 0) return NONE;
 			}
 			return VECTOR_TYPE;
 		case VAR_DECL:
@@ -2274,12 +2284,12 @@ fn AttributeTargetKind attribute_target(Context* ctx) @local
 fn void collect_already_handled_cases(Node* switch_node, Location loc, HashSet{String}* out_set) @local
 {
 	NodeArray cases = switch_node.kind == SWITCH_STMT ? switch_node.as(SwitchStmt).cases : switch_node.as(CtSwitchStmt).cases;
-	foreach (c : cases)
+	foreach (case_node : cases)
 	{
-		if (!c || c.kind != CASE_STMT || c.range.contains(loc)) continue;
-		Node*? value = c.as(CaseStmt).expr;
-		if (try v = value && v.kind == ACCESS_EXPR) value = v.as(AccessExpr).member.get();
-		if (try v = value && v.kind == IDENT_EXPR) out_set.add(v.as(IdentExpr).ident.text);
+		if (!case_node || case_node.kind != CASE_STMT || case_node.range.contains(loc)) continue;
+		Node*? value = case_node.as(CaseStmt).expr;
+		if (try unwrapped = value && unwrapped.kind == ACCESS_EXPR) value = unwrapped.as(AccessExpr).member.get();
+		if (try unwrapped = value && unwrapped.kind == IDENT_EXPR) out_set.add(unwrapped.as(IdentExpr).ident.text);
 	}
 }
 
@@ -2293,9 +2303,9 @@ fn bool in_parentheses(Context* ctx) @local
 	if (@ok(query::call_site_at(ctx.sf, ctx.at))) return true;
 	Node*? node = query::node_at(ctx.sf, ctx.at);
 	if (catch node) return false;
-	foreach_r (n : query::ancestors_of(ctx.sf, node))
+	foreach_r (ancestor : query::ancestors_of(ctx.sf, node))
 	{
-		switch (n.kind)
+		switch (ancestor.kind)
 		{
 			case GROUP_EXPR:
 			case CAST_EXPR:
@@ -2303,7 +2313,7 @@ fn bool in_parentheses(Context* ctx) @local
 			case EXPR_LIST:
 				return true;
 			case FOREACH_STMT:
-				return ctx.at.before(n.as(ForeachStmt).body.range.start);
+				return ctx.at.before(ancestor.as(ForeachStmt).body.range.start);
 			case COMPOUND_STMT:
 			case FN_DECL:
 			case MACRO_DECL:
@@ -2338,7 +2348,10 @@ fn ScopeKind detect_completion_scope(Context* ctx, Type** out_expected_type, Loc
 		if (!stmt || ctx.at.before(stmt.range.start)) continue;
 		if (stmt.kind != IMPORT_DECL && stmt.kind != MODULE_DECL) break;
 		bool ended;
-		for (sz i = ctx.sf.lexer.first_token_at(stmt.range.start); i < before; i++) ended = ended || tokens[i].kind == EOS;
+		for (sz idx = ctx.sf.lexer.first_token_at(stmt.range.start); idx < before; idx++)
+		{
+			if (tokens[idx].kind == EOS) ended = true;
+		}
 		if (!ended) return IMPORT;
 		break;
 	}
@@ -2363,15 +2376,15 @@ fn ScopeKind detect_completion_scope(Context* ctx, Type** out_expected_type, Loc
 		Node*? at_colon = query::node_at(ctx.sf, colon);
 		List{Node*} colon_stack;
 		if (try at_colon) colon_stack = query::ancestors_of(ctx.sf, at_colon);
-		foreach_r (n : colon_stack)
+		foreach_r (ancestor : colon_stack)
 		{
-			if (n.kind == DEFAULT_STMT)
+			if (ancestor.kind == DEFAULT_STMT)
 			{
-				if (!n.as(DefaultStmt).body.range.start.before(colon)) return NONE;
+				if (!ancestor.as(DefaultStmt).body.range.start.before(colon)) return NONE;
 				break;
 			}
-			if (n.kind != CASE_STMT) continue;
-			CaseStmt* cs = n.as(CaseStmt);
+			if (ancestor.kind != CASE_STMT) continue;
+			CaseStmt* cs = ancestor.as(CaseStmt);
 			Node* value = cs.to_expr.get() ?? cs.expr;
 			if (!colon.before(value.range.end) && !cs.body.range.start.before(colon)) return NONE;
 			break;
@@ -2468,7 +2481,7 @@ fn void resolve_item(LspProject* project, CompletionItem* item)
 			String doc_comment = "";
 			if (try mod = analysis::find_module_by_identifier(&project.workspace, "", mod_name) && mod.module_decls.len() > 0)
 			{
-				doc_comment = declaration::docs((Node*)mod.module_decls.get(0));
+				doc_comment = declaration::docs(mod.module_decls.get(0));
 			}
 
 			DString md_buf;
@@ -2526,12 +2539,12 @@ fn void resolve_item(LspProject* project, CompletionItem* item)
 					}
 					if (catch target_node)
 					{
-						foreach (n : mod.nodes)
+						foreach (mod_node : mod.nodes)
 						{
-							if (!n || n.kind == ERROR) continue;
-							if (n.kind == FAULTDEF_DECL)
+							if (!mod_node || mod_node.kind == ERROR) continue;
+							if (mod_node.kind == FAULTDEF_DECL)
 							{
-								FaultdefDecl* fd = n.as(FaultdefDecl);
+								FaultdefDecl* fd = mod_node.as(FaultdefDecl);
 								foreach (fault_node : fd.faults)
 								{
 									if (!fault_node || fault_node.kind != FAULT_DECL) continue;
@@ -2544,10 +2557,10 @@ fn void resolve_item(LspProject* project, CompletionItem* item)
 								}
 								if (@ok(target_node)) break;
 							}
-							String sname = cursor::spelling(n, tmem);
+							String sname = cursor::spelling(mod_node, tmem);
 							if (sname == sym || sname.strip_prefix("@") == sym.strip_prefix("@"))
 							{
-								target_node = n;
+								target_node = mod_node;
 								break;
 							}
 						}
@@ -2646,12 +2659,12 @@ fn CompletionItem[]? resolve(LspProject* project, Uri uri, LspPosition pos, Comp
  Client order: by `sortText`, the label when it has none, then by label;
  same-named symbols of different modules by `data`, which holds the module.
 *>
-fn int ranked_before(CompletionItem* a, CompletionItem* b) @local
+fn int ranked_before(CompletionItem* first, CompletionItem* second) @local
 {
-	int order = (a.sortText ?: a.label).compare_to(b.sortText ?: b.label);
+	int order = (first.sortText ?: first.label).compare_to(second.sortText ?: second.label);
 	if (order) return order;
-	order = a.label.compare_to(b.label);
-	return order ? order : a.data.compare_to(b.data);
+	order = first.label.compare_to(second.label);
+	return order ? order : first.data.compare_to(second.data);
 }
 
 <*
@@ -2664,9 +2677,9 @@ fn bool in_feature_list(Context* ctx) @local
 {
 	Token[] tokens = ctx.sf.lexer.tokens.array_view();
 	int depth;
-	for (sz i = utils::tokens_before(ctx.sf, ctx.offset); i > 0; i--)
+	for (sz idx = utils::tokens_before(ctx.sf, ctx.offset); idx > 0; idx--)
 	{
-		switch (tokens[i - 1].kind)
+		switch (tokens[idx - 1].kind)
 		{
 			case CONST_IDENT:
 			case IDENT:
@@ -2680,11 +2693,11 @@ fn bool in_feature_list(Context* ctx) @local
 				depth++;
 			case LPAREN:
 				if (depth-- > 0) continue;
-				if (i < 2) return false;
-				Token before = tokens[i - 2];
+				if (idx < 2) return false;
+				Token before = tokens[idx - 2];
 				return before.kind == CT_FEATURE || (before.kind == AT_IDENT && (AttributeKind::lookup_field(str, before.value()) ?? AttributeKind.NONE) == FEAT);
 			case EQ:
-				return depth == 0 && i >= 3 && tokens[i - 2].kind == CONST_IDENT && tokens[i - 3].kind == CT_FEATDEF;
+				return depth == 0 && idx >= 3 && tokens[idx - 2].kind == CONST_IDENT && tokens[idx - 3].kind == CT_FEATDEF;
 			default:
 				return false;
 		}
@@ -2749,9 +2762,9 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 	// No `;` follows on the cursor's line: it is a statement.
 	bool is_stmt = true;
 	Token[] line_tokens = sf.lexer.tokens.array_view();
-	for (sz i = utils::tokens_before(sf, offset); i < line_tokens.len && line_tokens[i].start.line == loc.line; i++)
+	for (sz idx = utils::tokens_before(sf, offset); idx < line_tokens.len && line_tokens[idx].start.line == loc.line; idx++)
 	{
-		if (line_tokens[i].kind == EOS) is_stmt = false;
+		if (line_tokens[idx].kind == EOS) is_stmt = false;
 	}
 
 	Context ctx = {
@@ -2788,9 +2801,9 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 	// After `$$` only the compiler's builtins fit.
 	if (ctx.prefix.starts_with("$$"))
 	{
-		foreach (b : Builtin::values)
+		foreach (builtin : Builtin::values)
 		{
-			String label = string::tformat("$$%s", b.name);
+			String label = string::tformat("$$%s", builtin.name);
 			if (!fuzzy_match(label, ctx.prefix)) continue;
 			InsertTextFormat format = PLAIN_TEXT;
 			String insert_text = label;
@@ -2798,7 +2811,7 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 			{
 				List{CallParam} required;
 				required.tinit();
-				foreach (param : b.params.tsplit(", "))
+				foreach (param : builtin.params.tsplit(", "))
 				{
 					if (param.len && !param.contains("...") && !param.contains("=")) required.push({ param, false });
 				}
@@ -2815,16 +2828,16 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 					insert_text = out.str_view();
 				}
 			}
-			items.push({ .label = label, .kind = FUNCTION, .detail = b.signature(), .documentation = { .kind = MARKDOWN, .value = b.doc },
-				.insertText = insert_text, .insertTextFormat = format, .filterText = label, .sortText = string::tformat("0001_%s", b.name),
+			items.push({ .label = label, .kind = FUNCTION, .detail = builtin.signature(), .documentation = { .kind = MARKDOWN, .value = builtin.doc },
+				.insertText = insert_text, .insertTextFormat = format, .filterText = label, .sortText = string::tformat("0001_%s", builtin.name),
 				.textEdit = replace_typed(&ctx, insert_text) });
 		}
-		foreach (c : BuiltinConstant::values)
+		foreach (constant : BuiltinConstant::values)
 		{
-			String label = string::tformat("$$%s", c.name);
+			String label = string::tformat("$$%s", constant.name);
 			if (!fuzzy_match(label, ctx.prefix)) continue;
-			items.push({ .label = label, .kind = CONSTANT, .detail = "compiler builtin constant", .documentation = { .kind = MARKDOWN, .value = c.doc },
-				.insertText = label, .filterText = label, .sortText = string::tformat("0001_%s", c.name), .textEdit = replace_typed(&ctx, label) });
+			items.push({ .label = label, .kind = CONSTANT, .detail = "compiler builtin constant", .documentation = { .kind = MARKDOWN, .value = constant.doc },
+				.insertText = label, .filterText = label, .sortText = string::tformat("0001_%s", constant.name), .textEdit = replace_typed(&ctx, label) });
 		}
 		return items.array_view();
 	}

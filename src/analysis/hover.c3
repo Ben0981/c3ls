@@ -7,13 +7,13 @@ struct CallFinderContext
 	CallExpr* found_call;
 }
 
-fn ChildVisitResult find_call_callback(Node* c, Node* p, void* user_data)
+fn ChildVisitResult find_call_callback(Node* child, Node* parent, void* user_data)
 {
-	if (!c || c.kind == ERROR) return CONTINUE;
-	CallFinderContext* ctx = (CallFinderContext*)user_data;
-	if (c.kind == CALL_EXPR && c.range.contains_range(ctx.target_range))
+	if (!child || child.kind == ERROR) return CONTINUE;
+	CallFinderContext* ctx = user_data;
+	if (child.kind == CALL_EXPR && child.range.contains_range(ctx.target_range))
 	{
-		ctx.found_call = c.as(CallExpr);
+		ctx.found_call = child.as(CallExpr);
 		return RECURSE;
 	}
 	return RECURSE;
@@ -25,13 +25,13 @@ struct AccessFinderContext
 	AccessExpr* found_access;
 }
 
-fn ChildVisitResult find_enclosing_access_callback(Node* c, Node* p, void* user_data)
+fn ChildVisitResult find_enclosing_access_callback(Node* child, Node* parent, void* user_data)
 {
-	if (!c || c.kind == ERROR) return CONTINUE;
-	AccessFinderContext* ctx = (AccessFinderContext*)user_data;
-	if (c.kind == ACCESS_EXPR && c.range.contains_range(ctx.target_range))
+	if (!child || child.kind == ERROR) return CONTINUE;
+	AccessFinderContext* ctx = user_data;
+	if (child.kind == ACCESS_EXPR && child.range.contains_range(ctx.target_range))
 	{
-		ctx.found_access = c.as(AccessExpr);
+		ctx.found_access = child.as(AccessExpr);
 		return RECURSE;
 	}
 	return RECURSE;
@@ -65,9 +65,9 @@ fn String? hover(LspProject* project, Uri uri, LspPosition pos)
 	SourceFile* sf = project.workspace.get_source_file_by_path(uri.path)!;
 
 	String shown = code_hover(project, sf, loc)!;
-	sz i = sf.lexer.token_at(loc);
-	if (i < 0) return shown;
-	Keyword? kw = Keyword::lookup_field(name, sf.lexer.tokens[i].value());
+	sz tok_idx = sf.lexer.token_at(loc);
+	if (tok_idx < 0) return shown;
+	Keyword? kw = Keyword::lookup_field(name, sf.lexer.tokens[tok_idx].value());
 	if (catch kw) return shown;
 	if (!kw.docs.len) return shown;
 	if (shown.len) return string::tformat("%s\n\n%s", shown, kw.docs);
@@ -80,10 +80,11 @@ struct TypeAtContext
 	TypeExpr* found;
 }
 
-fn ChildVisitResult find_type_at_callback(Node* c, Node* p, void* user_data)
+fn ChildVisitResult find_type_at_callback(Node* child, Node* parent, void* user_data)
 {
-	if (!c || c.kind == ERROR || !c.range.contains(((TypeAtContext*)user_data).loc)) return CONTINUE;
-	if (c.kind == TYPE_EXPR) ((TypeAtContext*)user_data).found = c.as(TypeExpr);
+	TypeAtContext* ctx = user_data;
+	if (!child || child.kind == ERROR || !child.range.contains(ctx.loc)) return CONTINUE;
+	if (child.kind == TYPE_EXPR) ctx.found = child.as(TypeExpr);
 	return RECURSE;
 }
 
@@ -97,25 +98,25 @@ fn TypeExpr*? suffix_type_at(SourceFile* sf, Location loc) @local
 	Node* top = query::enclosing_top_level(sf, loc)!;
 	TypeAtContext ctx = { .loc = loc };
 	cursor::visit(top, null, {.on_enter = &find_type_at_callback }, &ctx);
-	TypeExpr* t = ctx.found;
-	if (!t) return NOT_FOUND~;
-	switch (t.type_kind)
+	TypeExpr* found = ctx.found;
+	if (!found) return NOT_FOUND~;
+	switch (found.type_kind)
 	{
 		case TYPE_POINTER:
 		case TYPE_SLICE:
-			return t;
+			return found;
 		case TYPE_ARRAY:
 		case TYPE_VECTOR:
-			return t.array.len_expr.contains(loc) || t.array.simd.contains(loc) ? NOT_FOUND~ : t;
+			return found.array.len_expr.contains(loc) || found.array.simd.contains(loc) ? NOT_FOUND~ : found;
 		default:
-			return t.optional && on_question(sf, loc) ? t : NOT_FOUND~;
+			return found.optional && on_question(sf, loc) ? found : NOT_FOUND~;
 	}
 }
 
 fn bool on_question(SourceFile* sf, Location loc) @local
 {
-	sz i = sf.lexer.token_at(loc);
-	return i >= 0 && sf.lexer.tokens[i].kind == QUESTION;
+	sz tok_idx = sf.lexer.token_at(loc);
+	return tok_idx >= 0 && sf.lexer.tokens[tok_idx].kind == QUESTION;
 }
 
 <*
@@ -127,15 +128,15 @@ fn LspRange? hover_range(LspProject* project, Uri uri, LspPosition pos)
 {
 	SourceFile* sf = project.workspace.get_source_file_by_path(uri.path)!;
 	Location loc = { .line = (int)pos.line, .column = (int)pos.character };
-	if (try t = suffix_type_at(sf, loc)) return analysis::to_lsp_range(t.range);
-	Node* n = query::node_at(sf, loc)!;
-	if (n.kind == ERROR) return NOT_FOUND~;
-	Ident*? name = references::declared_name(n);
-	if (catch name) return analysis::to_lsp_range(n.range);
+	if (try suffix = suffix_type_at(sf, loc)) return analysis::to_lsp_range(suffix.range);
+	Node* node = query::node_at(sf, loc)!;
+	if (node.kind == ERROR) return NOT_FOUND~;
+	Ident*? name = references::declared_name(node);
+	if (catch name) return analysis::to_lsp_range(node.range);
 	if (name.range.touches(loc)) return analysis::to_lsp_range(name.range);
-	sz i = sf.lexer.token_at(loc);
-	if (i < 0) return NOT_FOUND~;
-	return analysis::to_lsp_range(sf.lexer.tokens[i].range());
+	sz tok_idx = sf.lexer.token_at(loc);
+	if (tok_idx < 0) return NOT_FOUND~;
+	return analysis::to_lsp_range(sf.lexer.tokens[tok_idx].range());
 }
 
 fn String? code_hover(LspProject* project, SourceFile* sf, Location loc) @local
@@ -145,14 +146,14 @@ fn String? code_hover(LspProject* project, SourceFile* sf, Location loc) @local
 	sz index = sf.lexer.token_at(loc);
 	if (index >= 0 && tokens[index].kind == AT_IDENT)
 	{
-		sz j = index - 1;
-		while (j >= 0 && tokens[j].kind != DOCS_START && tokens[j].kind != DOCS_END) j--;
-		if (j >= 0 && tokens[j].kind == DOCS_START)
+		sz doc_idx = index - 1;
+		while (doc_idx >= 0 && tokens[doc_idx].kind != DOCS_START && tokens[doc_idx].kind != DOCS_END) doc_idx--;
+		if (doc_idx >= 0 && tokens[doc_idx].kind == DOCS_START)
 		{
 			String tag = tokens[index].value().strip_prefix("@");
 			bool optional = index + 1 < tokens.len && tokens[index + 1].kind == QUESTION && tokens[index + 1].start == tokens[index].end();
 			if (optional) tag = string::tformat("%s?", tag);
-			if (try t = DocTag::lookup_field(name, tag)) return string::tformat("```c3\n%s\n```\n\n%s", t.syntax, t.doc);
+			if (try doc_tag = DocTag::lookup_field(name, tag)) return string::tformat("```c3\n%s\n```\n\n%s", doc_tag.syntax, doc_tag.doc);
 		}
 	}
 
@@ -170,15 +171,15 @@ fn String? code_hover(LspProject* project, SourceFile* sf, Location loc) @local
 		String doc;
 		if (try target_node && target_node.kind == BUILTIN_EXPR)
 		{
-			if (try b = Builtin::lookup_field(name, text))
+			if (try builtin_fn = Builtin::lookup_field(name, text))
 			{
-				label = b.signature();
-				doc = b.doc;
+				label = builtin_fn.signature();
+				doc = builtin_fn.doc;
 			}
 		}
-		else if (try c = BuiltinConstant::lookup_field(name, text))
+		else if (try constant = BuiltinConstant::lookup_field(name, text))
 		{
-			doc = c.doc;
+			doc = constant.doc;
 		}
 		return doc.len ? string::tformat("```c3\n%s\n```\n\n%s", label, doc) : string::tformat("```c3\n%s\n```", label);
 	}
@@ -189,19 +190,19 @@ fn String? code_hover(LspProject* project, SourceFile* sf, Location loc) @local
 		if (try known = BuiltinFeature::lookup_field(name, feature)) return string::tformat("```c3\n%s\n```\n\n%s", feature, known.doc);
 	}
 
-	if (try t = suffix_type_at(sf, loc))
+	if (try suffix = suffix_type_at(sf, loc))
 	{
-		String full = cursor::spelling(t, tmem);
+		String full = cursor::spelling(suffix, tmem);
 		String type = full.strip_suffix("?");
-		if (t.optional && on_question(sf, loc)) return string::tformat("```c3\n%s\n```\n\nOptional `%s`.", full, type);
+		if (suffix.optional && on_question(sf, loc)) return string::tformat("```c3\n%s\n```\n\nOptional `%s`.", full, type);
 		String kind;
 		Node* base;
-		switch (t.type_kind)
+		switch (suffix.type_kind)
 		{
-			case TYPE_POINTER: kind = "Pointer to"; base = t.modify.base;
-			case TYPE_SLICE: kind = "Slice of"; base = t.modify.base;
-			case TYPE_ARRAY: kind = "Array of"; base = t.array.base;
-			case TYPE_VECTOR: kind = "Vector of"; base = t.array.base;
+			case TYPE_POINTER: kind = "Pointer to"; base = suffix.modify.base;
+			case TYPE_SLICE: kind = "Slice of"; base = suffix.modify.base;
+			case TYPE_ARRAY: kind = "Array of"; base = suffix.array.base;
+			case TYPE_VECTOR: kind = "Vector of"; base = suffix.array.base;
 			default: break;
 		}
 		if (base) return string::tformat("```c3\n%s\n```\n\n%s `%s`.", type, kind, cursor::spelling(base, tmem));
@@ -224,7 +225,7 @@ fn String? code_hover(LspProject* project, SourceFile* sf, Location loc) @local
 	// An access describes its member only; its left side has hover of its own.
 	AccessExpr* access = acc_finder.found_access;
 	if (access && !access.member.contains(loc)) access = null;
-	Node*? ct_node = access ? (Node*)access : (call_finder.found_call ? (Node*)call_finder.found_call : target_node);
+	Node*? ct_node = access ? access : (call_finder.found_call ? call_finder.found_call : target_node);
 	if (try ct_node && !operators.len())
 	{
 		if (ct_node.kind == ACCESS_EXPR)
@@ -310,10 +311,10 @@ fn String? code_hover(LspProject* project, SourceFile* sf, Location loc) @local
 	if (overloads.len() > 1)
 	{
 		md_buf.append("\n\nDeclared for ");
-		foreach (i, o : overloads)
+		foreach (idx, overload : overloads)
 		{
-			if (i > 0) md_buf.append(", ");
-			md_buf.appendf("`%s`", cursor::spelling(query::receiver_type_expr(o), tmem) ?? "");
+			if (idx > 0) md_buf.append(", ");
+			md_buf.appendf("`%s`", cursor::spelling(query::receiver_type_expr(overload), tmem) ?? "");
 		}
 	}
 	if (doc_comment.len > 0) md_buf.appendf("\n\n%s", doc_comment);

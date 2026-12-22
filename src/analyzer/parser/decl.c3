@@ -21,7 +21,7 @@ fn Node* parse_module_decl(ContextScope scope)
 		diagnostics::error(ctx.context, ctx.current.range(), "Expected a valid path");
 		node.flags.has_error = true;
 		synchronize(ctx, DECLARATION);
-		return (Node*)node;
+		return node;
 	}
 	node.path.set(path);
 
@@ -29,7 +29,7 @@ fn Node* parse_module_decl(ContextScope scope)
 
 	(void)expect(ctx, node, EOS);
 
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -79,18 +79,18 @@ fn Node* parse_contract_decl(ContextScope scope) => @pool()
 					params.push(parse_contract_param(scope));
 				case DEPRECATED:
 					diagnostics::log_debug("parse_contract_decl - @deprecated");
-					AttributeDecl* n = ctx.ast.alloc_node(AttributeDecl, ctx.current.range());
-					node.deprecated.set(n);
-					n.name.set(ctx.ident_string(attr));
-					n.attribute_kind = DEPRECATED;
+					AttributeDecl* deprecated_attr = ctx.ast.alloc_node(AttributeDecl, ctx.current.range());
+					node.deprecated.set(deprecated_attr);
+					deprecated_attr.name.set(ctx.ident_string(attr));
+					deprecated_attr.attribute_kind = DEPRECATED;
 					if (ctx.current.kind == EOS && ctx.peek(1).kind == STRING_LITERAL)
 					{
 						advance(ctx);
 					}
 					if (ctx.is(STRING_LITERAL))
 					{
-						n.exprs = alloc::alloc_array(ctx.allocator, Node*, 1);
-						n.exprs[0] = parse_expr(scope);
+						deprecated_attr.exprs = alloc::alloc_array(ctx.allocator, Node*, 1);
+						deprecated_attr.exprs[0] = parse_expr(scope);
 						diagnostics::log_debug("parser @deprecated string");
 					}
 				case PURE:
@@ -129,7 +129,7 @@ fn Node* parse_contract_decl(ContextScope scope) => @pool()
 	node.params = alloc::clone_slice(ctx.allocator, params.array_view());
 	node.returns = alloc::clone_slice(ctx.allocator, returns.array_view());
 
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -182,14 +182,14 @@ fn Node* parse_import_decl(ContextScope scope) => @pool()
 		}
 	}
 
-	parse_attributes_into(scope, (Node*)node, &temp_attrs);
+	parse_attributes_into(scope, node, &temp_attrs);
 
 	node.paths = alloc::clone_slice(ctx.allocator, temp_paths.array_view());
 	node.attributes = alloc::clone_slice(ctx.allocator, temp_attrs.array_view());
 
 	(void)consume(ctx, EOS);
 
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -207,15 +207,15 @@ fn Node* parse_alias_decl(ContextScope scope)
 	AliasDecl* node = ctx.ast.alloc_node(AliasDecl, start);
 	defer node.range.end = ctx.peek(-1).end();
 
-	Token t = ctx.current;
-	switch (t.kind)
+	Token tok = ctx.current;
+	switch (tok.kind)
 	{
 		case IDENT:
 		case TYPE_IDENT:
 		case CONST_IDENT:
 		case AT_IDENT:
-			node.name.set(ctx.ident(t));
-			node.name_kind = t.kind;
+			node.name.set(ctx.ident(tok));
+			node.name_kind = tok.kind;
 			advance(ctx);
 			break;
 		default:
@@ -406,7 +406,7 @@ fn Node* parse_macro_decl(ContextScope scope)
 		{
 			diagnostics::error(ctx.context, ctx.current.range(), "Extern macros cannot have a structural block body");
 			node.flags.has_error = true;
-			return (Node*)node;
+			return node;
 		}
 		node.body.set(parse_compound_stmt(scope));
 	}
@@ -416,7 +416,7 @@ fn Node* parse_macro_decl(ContextScope scope)
 		{
 			diagnostics::error(ctx.context, ctx.current.range(), "Extern macros cannot have an expression body");
 			node.flags.has_error = true;
-			return (Node*)node;
+			return node;
 		}
 
 		node.body.set(parse_short_body(scope, true));
@@ -459,7 +459,7 @@ fn Node* parse_param_decl(ContextScope scope, ParamParseFlags flags = {})
 
 	List{Node*} attributes;
 	attributes.init(tmem, 4);
-	parse_attributes_into(scope, (Node*)node, &attributes);
+	parse_attributes_into(scope, node, &attributes);
 
 	bool is_inline               = consume(ctx, INLINE);
 	bool is_ref                  = consume(ctx, AMP);
@@ -482,17 +482,17 @@ fn Node* parse_param_decl(ContextScope scope, ParamParseFlags flags = {})
 		{
 			is_ref = true;
 		}
-		parse_attributes_into(scope, (Node*)node, &attributes);
+		parse_attributes_into(scope, node, &attributes);
 	}
 
 	node.type.set(parsed_type);
 
-	Token t = ctx.current;
-	switch (t.kind)
+	Token tok = ctx.current;
+	switch (tok.kind)
 	{
 		case CT_CONST_IDENT:
 		case CT_IDENT:
-			node.name.set(ctx.ident(t));
+			node.name.set(ctx.ident(tok));
 			node.var_kind = VAR_PARAM_CT;
 			advance(ctx);
 			if (consume(ctx, ELLIPSIS))
@@ -502,7 +502,7 @@ fn Node* parse_param_decl(ContextScope scope, ParamParseFlags flags = {})
 			}
 			break;
 		case IDENT:
-			node.name.set(ctx.ident(t));
+			node.name.set(ctx.ident(tok));
 			node.var_kind = VAR_PARAM;
 			node.var_flags.is_ref = is_ref;
 			node.var_flags.is_self_by_ref = is_ref;
@@ -522,12 +522,12 @@ fn Node* parse_param_decl(ContextScope scope, ParamParseFlags flags = {})
 		case HASH_IDENT:
 		case HASH_TYPE_IDENT:
 		case HASH_CONST_IDENT:
-			node.name.set(ctx.ident(t));
+			node.name.set(ctx.ident(tok));
 			node.var_kind = VAR_PARAM_EXPR;
 			advance(ctx);
 			break;
 		case CT_TYPE_IDENT:
-			node.name.set(ctx.ident(t));
+			node.name.set(ctx.ident(tok));
 			node.var_kind = (parsed_type && parsed_type.kind != ERROR) ? VAR_PARAM : VAR_PARAM_CT_TYPE;
 			advance(ctx);
 			break;
@@ -540,7 +540,7 @@ fn Node* parse_param_decl(ContextScope scope, ParamParseFlags flags = {})
 			}
 	}
 
-	parse_attributes_into(scope, (Node*)node, &attributes);
+	parse_attributes_into(scope, node, &attributes);
 
 	if (consume(ctx, EQ))
 	{
@@ -552,7 +552,7 @@ fn Node* parse_param_decl(ContextScope scope, ParamParseFlags flags = {})
 		{
 			node.init_expr.set(parse_expr(scope));
 		}
-		parse_attributes_into(scope, (Node*)node, &attributes);
+		parse_attributes_into(scope, node, &attributes);
 	}
 
 	node.attributes = alloc::clone_slice(ctx.allocator, attributes.array_view());
@@ -619,9 +619,9 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 
 	while (true)
 	{
-		Token t = ctx.current;
+		Token tok = ctx.current;
 
-		if (t.kind != IDENT && t.kind != CONST_IDENT && t.kind != CT_IDENT && t.kind != CT_TYPE_IDENT)
+		if (tok.kind != IDENT && tok.kind != CONST_IDENT && tok.kind != CT_IDENT && tok.kind != CT_TYPE_IDENT)
 		{
 			diagnostics::error(ctx.context, ctx.current.range(), "Expected variable name");
 			// Only the keyword, as `const`: a declaration missing its type.
@@ -644,11 +644,11 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 			continue;
 		}
 
-		Ident* name = ctx.ident(t);
-		diagnostics::log_debug("var name: %s", t.value());
+		Ident* name = ctx.ident(tok);
+		diagnostics::log_debug("var name: %s", tok.value());
 		advance(ctx);
 
-		Range var_start = (head_node == null) ? start : t.range();
+		Range var_start = (head_node == null) ? start : tok.range();
 		VarDecl* var_node    = ctx.ast.alloc_node(VarDecl, var_start);
 		var_node.name.set(name);
 		if (flags.is_local)
@@ -735,7 +735,7 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 	}
 
 	if (!head_node) return ctx.ast.error({ start.start, ctx.peek(-1).end() });
-	return (Node*)head_node;
+	return head_node;
 }
 
 fn sz callable_param_count(Node* node) @local
@@ -748,10 +748,10 @@ fn sz callable_param_count(Node* node) @local
 	}
 }
 
-fn Node* make_overload(ParseContext* ctx, Token t)
+fn Node* make_overload(ParseContext* ctx, Token tok)
 {
-	OverloadExpr* expr = ctx.ast.alloc_node(OverloadExpr, t.range());
-	expr.overload_kind = core::get_overload_kind(t.kind);
+	OverloadExpr* expr = ctx.ast.alloc_node(OverloadExpr, tok.range());
+	expr.overload_kind = core::get_overload_kind(tok.kind);
 	advance(ctx);
 	return expr;
 }
@@ -768,21 +768,21 @@ fn NodeArray parse_attributes(ContextScope scope, Node* parent_node, AttributePa
 
 	while (ctx.is(AT_IDENT) || ctx.is(AT_TYPE_IDENT) || ctx.is(AT))
 	{
-		Token t = ctx.current;
+		Token tok = ctx.current;
 		advance(ctx);
 
-		AttributeDecl* attr_node = ctx.ast.alloc_node(AttributeDecl, t.range());
+		AttributeDecl* attr_node = ctx.ast.alloc_node(AttributeDecl, tok.range());
 		defer attr_node.range.end = ctx.peek(-1).end();
 		// An `@` without a name is an attribute missing it.
-		if (t.kind == AT)
+		if (tok.kind == AT)
 		{
-			diagnostics::error(ctx.context, t.range(), "Expected an attribute name after '@'.");
+			diagnostics::error(ctx.context, tok.range(), "Expected an attribute name after '@'.");
 			attr_node.flags.has_error = true;
-			nodes.push((Node*)attr_node);
+			nodes.push(attr_node);
 			continue;
 		}
-		attr_node.name.set(ctx.ident(t));
-		attr_node.attribute_kind = AttributeKind::lookup_field(str, t.value()) ?? AttributeKind.NONE;
+		attr_node.name.set(ctx.ident(tok));
+		attr_node.attribute_kind = AttributeKind::lookup_field(str, tok.value()) ?? AttributeKind.NONE;
 
 		if (parent_node)
 		{
@@ -846,7 +846,7 @@ fn NodeArray parse_attributes(ContextScope scope, Node* parent_node, AttributePa
 							expr = make_overload(ctx, ctx.current);
 							break;
 						}
-						expr = (Node*)ctx.ast.alloc_node(OverloadExpr, t.range());
+						expr = ctx.ast.alloc_node(OverloadExpr, tok.range());
 						OverloadExpr* ov_expr = expr.as(OverloadExpr);
 						advance(ctx);
 						(void)expect(ctx, expr, LBRACKET);
@@ -855,7 +855,7 @@ fn NodeArray parse_attributes(ContextScope scope, Node* parent_node, AttributePa
 						ov_expr.overload_kind = OV_ELEMENT_REF;
 						break;
 					case LBRACKET:
-						expr = (Node*)ctx.ast.alloc_node(OverloadExpr, t.range());
+						expr = ctx.ast.alloc_node(OverloadExpr, tok.range());
 						OverloadExpr* ov_expr = expr.as(OverloadExpr);
 						advance(ctx);
 						(void)expect(ctx, expr, RBRACKET);
@@ -941,11 +941,11 @@ fn Node* parse_expand_decl(ContextScope scope)
 
 	node.expr = parse_constant_expr(scope);
 
-	expect(ctx, (Node*)node, RPAREN);
+	expect(ctx, node, RPAREN);
 
 	parse_decl_tail(scope, node);
 
-	expect(ctx, (Node*)node, EOS);
+	expect(ctx, node, EOS);
 
 	return node;
 }
@@ -995,7 +995,7 @@ fn Node* parse_struct_union_decl(ContextScope scope, bool is_sub = false) => @po
 	{
 		diagnostics::error(ctx.context, ctx.missing_token_range(), "Expected '{' to start struct body");
 		node.flags.has_error = true;
-		return (Node*)node;
+		return node;
 	}
 
 	List{Node*} fields;
@@ -1057,7 +1057,7 @@ fn Node* parse_struct_union_decl(ContextScope scope, bool is_sub = false) => @po
 		if (ctx.pos == start_pos)
 		{
 			diagnostics::error(ctx.context, ctx.current.range(), "Unexpected token in struct body");
-			error_node(ctx, (Node*)node);
+			error_node(ctx, node);
 			skip_until(ctx, { EOS, RBRACE });
 			if (ctx.pos == start_pos)
 			{
@@ -1077,7 +1077,7 @@ fn Node* parse_struct_union_decl(ContextScope scope, bool is_sub = false) => @po
 	}
 
 	node.fields = alloc::clone_slice(ctx.allocator, fields.array_view());
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -1121,7 +1121,7 @@ fn Node* parse_bitstruct_decl(ContextScope scope, bool is_nested = false) => @po
 	{
 		diagnostics::error(ctx.context, ctx.missing_token_range(), "Expected '{'");
 		node.flags.has_error = true;
-		return (Node*)node;
+		return node;
 	}
 
 	List{Node*} fields;
@@ -1173,7 +1173,7 @@ fn Node* parse_bitstruct_decl(ContextScope scope, bool is_nested = false) => @po
 			consume(ctx, EOS);
 		}
 
-		fields.push((Node*)field_node);
+		fields.push(field_node);
 	}
 
 	if (!consume(ctx, RBRACE))
@@ -1184,7 +1184,7 @@ fn Node* parse_bitstruct_decl(ContextScope scope, bool is_nested = false) => @po
 
 	node.fields = alloc::clone_slice(ctx.allocator, fields.array_view());
 
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -1201,7 +1201,7 @@ fn Node* parse_fault(ContextScope scope)
 	advance(ctx);
 	parse_decl_tail(scope, fault_node);
 	fault_node.range.end = ctx.peek(-1).end();
-	return (Node*)fault_node;
+	return fault_node;
 }
 
 <*
@@ -1237,7 +1237,7 @@ fn Node* parse_faultdef_decl(ContextScope scope) => @pool()
 			if (!fault_node)
 			{
 				diagnostics::error(ctx.context, ctx.current.range(), "Expected constant identifier for fault");
-				error_node(ctx, (Node*)node);
+				error_node(ctx, node);
 				skip_until(ctx, { COMMA, RBRACE, EOS });
 				if (consume(ctx, COMMA)) continue;
 				break;
@@ -1248,7 +1248,7 @@ fn Node* parse_faultdef_decl(ContextScope scope) => @pool()
 				if (!ctx.is(RBRACE))
 				{
 					diagnostics::error(ctx.context, ctx.missing_token_range(), "Expected ',' or '}' in fault list");
-					error_node(ctx, (Node*)node);
+					error_node(ctx, node);
 					skip_until(ctx, { COMMA, RBRACE, EOS });
 					if (consume(ctx, COMMA)) continue;
 					break;
@@ -1256,7 +1256,7 @@ fn Node* parse_faultdef_decl(ContextScope scope) => @pool()
 			}
 		}
 
-		expect(ctx, (Node*)node, RBRACE);
+		expect(ctx, node, RBRACE);
 		if (ctx.is(EOS))
 		{
 			diagnostics::error(ctx.context, ctx.current.range(), "';' wasn't expected here, try removing it.");
@@ -1264,7 +1264,7 @@ fn Node* parse_faultdef_decl(ContextScope scope) => @pool()
 		}
 
 		node.faults = alloc::clone_slice(ctx.allocator, faults.array_view());
-		return (Node*)node;
+		return node;
 	}
 
 	// 2. Inline syntax: FAULT_A, FAULT_B;
@@ -1274,7 +1274,7 @@ fn Node* parse_faultdef_decl(ContextScope scope) => @pool()
 		if (!fault_node)
 		{
 			diagnostics::error(ctx.context, ctx.current.range(), "Expected constant identifier for fault");
-			error_node(ctx, (Node*)node);
+			error_node(ctx, node);
 			skip_until(ctx, { COMMA, EOS });
 			if (consume(ctx, COMMA)) continue;
 			break;
@@ -1287,12 +1287,12 @@ fn Node* parse_faultdef_decl(ContextScope scope) => @pool()
 	if (!consume(ctx, EOS))
 	{
 		diagnostics::error(ctx.context, ctx.missing_token_range(), "Expected ';' to terminate fault declaration");
-		error_node(ctx, (Node*)node);
+		error_node(ctx, node);
 	}
 
 	node.faults = alloc::clone_slice(ctx.allocator, faults.array_view());
 
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -1337,7 +1337,7 @@ fn Node* parse_interface_decl(ContextScope scope) => @pool()
 	{
 		diagnostics::error(ctx.context, ctx.missing_token_range(), "Expected '{' to start interface body");
 		node.flags.has_error = true;
-		return (Node*)node;
+		return node;
 	}
 
 	List{Node*} methods;
@@ -1375,7 +1375,7 @@ fn Node* parse_interface_decl(ContextScope scope) => @pool()
 		node.flags.has_error = true;
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -1411,7 +1411,7 @@ fn Node* parse_attrdef_decl(ContextScope scope) => @pool()
 
 	if (consume(ctx, EQ))
 	{
-		node.defined_attributes = parse_attributes(scope, (Node*)node, { .use_comma });
+		node.defined_attributes = parse_attributes(scope, node, { .use_comma });
 	}
 
 	if (!consume(ctx, EOS))
@@ -1422,7 +1422,7 @@ fn Node* parse_attrdef_decl(ContextScope scope) => @pool()
 		consume(ctx, EOS);
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -1491,7 +1491,7 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 
 				param.range.end = ctx.peek(-1).end();
 
-				assoc.push((Node*)param);
+				assoc.push(param);
 				if (!consume(ctx, COMMA)) break;
 			}
 
@@ -1510,7 +1510,7 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 	{
 		diagnostics::error(ctx.context, ctx.missing_token_range(), "Expected '{'");
 		node.flags.has_error = true;
-		return (Node*)node;
+		return node;
 	}
 
 	List{Node*} variants;
@@ -1568,7 +1568,7 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 
 	node.variants = alloc::clone_slice(ctx.allocator, variants.array_view());
 
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -1767,5 +1767,5 @@ fn Node* parse_generic_decl(ContextScope scope) => @pool()
 	}
 
 	node.params = alloc::clone_slice(ctx.allocator, params.array_view());
-	return (Node*)node;
+	return node;
 }

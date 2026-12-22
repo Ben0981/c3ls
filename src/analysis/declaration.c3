@@ -26,9 +26,9 @@ fn String signature(AnalyzerContext* ctx, Node* node, String name, bool single_l
 			DString out;
 			out.tinit();
 			out.appendf("attribute %s(", name);
-			foreach (i, expr : attr.exprs)
+			foreach (idx, expr : attr.exprs)
 			{
-				if (i > 0) out.append(", ");
+				if (idx > 0) out.append(", ");
 				out.append(node_text(ctx, expr));
 			}
 			out.append(")");
@@ -42,8 +42,7 @@ fn String signature(AnalyzerContext* ctx, Node* node, String name, bool single_l
 			if (try sf = source_file::file_of(ctx, node) && vd.var_kind == VAR_LOCAL)
 			{
 				List{Node*} stack = query::ancestors_of(sf, node);
-				sz n = stack.len();
-				ForeachStmt* fst = n >= 2 && stack[n - 2].kind == FOREACH_STMT ? stack[n - 2].as(ForeachStmt) : null;
+				ForeachStmt* fst = stack.len() >= 2 && stack[^2].kind == FOREACH_STMT ? stack[^2].as(ForeachStmt) : null;
 				if (fst && (fst.variable == node || fst.index.is(node)))
 				{
 					if (Type* type = query::foreach_binding_type(ctx, sf, fst, node)) return string::tformat("%s %s", type, vd.name.get().text ?? name);
@@ -106,7 +105,10 @@ fn Ident*? owner_enum_name(AnalyzerContext* ctx, Node* node) @local
 	{
 		if (!stmt || stmt.kind != ENUM_DECL || !stmt.range.contains_range(node.range)) continue;
 		EnumDecl* ed = stmt.as(EnumDecl);
-		foreach (v : ed.variants) if (v == node) return ed.name.get();
+		foreach (variant : ed.variants)
+		{
+			if (variant == node) return ed.name.get();
+		}
 	}
 	return NOT_FOUND~;
 }
@@ -208,14 +210,14 @@ fn sz last_header_token(Token[] tokens, sz first, Node* decl) @local
 		case ENUM_DECL:
 		case INTERFACE_DECL:
 			int depth = 0;
-			for (sz i = first; i < tokens.len && tokens[i].start.before(end); i++)
+			for (sz idx = first; idx < tokens.len && tokens[idx].start.before(end); idx++)
 			{
-				switch (tokens[i].kind)
+				switch (tokens[idx].kind)
 				{
 					case LPAREN: depth++;
 					case RPAREN: depth--;
 					case LBRACE:
-						if (depth == 0) return i - 1;
+						if (depth == 0) return idx - 1;
 					default:
 						break;
 				}
@@ -223,7 +225,7 @@ fn sz last_header_token(Token[] tokens, sz first, Node* decl) @local
 		default:
 			break;
 	}
-	sz i = first;
-	while (i + 1 < tokens.len && tokens[i + 1].start.before(end)) i++;
-	return i;
+	sz last = first;
+	while (last + 1 < tokens.len && tokens[last + 1].start.before(end)) last++;
+	return last;
 }

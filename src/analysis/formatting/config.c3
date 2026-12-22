@@ -175,7 +175,7 @@ fn String config_problem(Allocator allocator, String config_path) => @pool()
 {
 	String? text = (String)file::load(tmem, config_path);
 	if (catch err = text) return string::format(allocator, "Cannot read %s: %s", config_path, err);
-	foreach (i, raw_line : text.tsplit("\n"))
+	foreach (line_idx, raw_line : text.tsplit("\n"))
 	{
 		if (@ok(parse_config(raw_line))) continue;
 		String line = raw_line[:raw_line.index_of_char('#') ?? raw_line.len].trim();
@@ -197,15 +197,15 @@ fn String config_problem(Allocator allocator, String config_path) => @pool()
 				DString keys;
 				keys.tinit();
 				keys.append("unknown key, expected one of: ");
-				$foreach $i, $member : FormatConfig::members:
-					$if $i > 0:
+				$foreach $line_idx, $member : FormatConfig::members:
+					$if $line_idx > 0:
 						keys.append(", ");
 					$endif
 					keys.append($member.name);
 				$endforeach
-				return string::format(allocator, "Invalid %s line %d: %s (%s)", config_path, i + 1, line, keys);
+				return string::format(allocator, "Invalid %s line %d: %s (%s)", config_path, line_idx + 1, line, keys);
 		}
-		return string::format(allocator, "Invalid %s line %d: %s (expected %s)", config_path, i + 1, line, expected);
+		return string::format(allocator, "Invalid %s line %d: %s (expected %s)", config_path, line_idx + 1, line, expected);
 	}
 	return string::format(allocator, "Invalid %s", config_path);
 }

@@ -9,17 +9,17 @@ struct InlayHintCollector
 	List{InlayHint} * hints;
 }
 
-fn ChildVisitResult collect_inlay_hints_callback(Node* c, Node* p, void* user_data)
+fn ChildVisitResult collect_inlay_hints_callback(Node* child, Node* parent, void* user_data)
 {
-	if (!c || c.kind == ERROR) return CONTINUE;
-	InlayHintCollector* ctx = (InlayHintCollector*)user_data;
+	if (!child || child.kind == ERROR) return CONTINUE;
+	InlayHintCollector* ctx = user_data;
 
-	if (c.range.end.line < (int)ctx.range.start.line || c.range.start.line > (int)ctx.range.end.line)
+	if (child.range.end.line < (int)ctx.range.start.line || child.range.start.line > (int)ctx.range.end.line)
 	{
 		return CONTINUE;
 	}
 
-	switch (c.kind)
+	switch (child.kind)
 	{
 		case MODULE_DECL:
 		case IMPORT_DECL:
@@ -43,7 +43,7 @@ fn ChildVisitResult collect_inlay_hints_callback(Node* c, Node* p, void* user_da
 
 		case CALL_EXPR:
 			{
-				CallExpr* call = c.as(CallExpr);
+				CallExpr* call = child.as(CallExpr);
 				if (call.args.len == 0) break;
 
 				if (!ctx.project.workspace.ctx) break;
@@ -51,12 +51,12 @@ fn ChildVisitResult collect_inlay_hints_callback(Node* c, Node* p, void* user_da
 				NodeArray params = target.params;
 				if (params.len == 0) break;
 
-				for (sz i = 0; i < call.args.len; i++)
+				for (sz idx = 0; idx < call.args.len; idx++)
 				{
-					sz param_idx = i + target.first_param;
+					sz param_idx = idx + target.first_param;
 					if (param_idx >= params.len) break;
 
-					Node* arg = call.args[i];
+					Node* arg = call.args[idx];
 					if (!arg || arg.kind == ERROR) continue;
 
 					if (arg.kind == NAMED_ARG_EXPR || arg.kind == EVAL_NAMED_ARG_EXPR) continue;

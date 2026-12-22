@@ -44,7 +44,7 @@ fn Node* parse_fn_decl(ContextScope scope)
 	{
 		node.flags.has_error = true;
 		synchronize(ctx, DECLARATION);
-		return (Node*)node;
+		return node;
 	}
 
 	node.params = parse_parameter_list(scope.with_flags(
@@ -60,7 +60,7 @@ fn Node* parse_fn_decl(ContextScope scope)
 		default:
 			node.flags.has_error = true;
 			synchronize(ctx, DECLARATION);
-			return (Node*)node;
+			return node;
 	}
 	// C3 spec Section 5.3.2: First parameter of a method implicitly has the associated type if omitted
 	if (try assoc = node.associated_type.get() && node.params.len > 0)
@@ -103,13 +103,13 @@ fn bool parse_fn_name_and_type(ContextScope scope, FnDecl* func) @local
 
 			if (expect(ctx, func, DOT).kind == ERROR) return false;
 
-			Token t = expect(ctx, func, IDENT);
-			if (t.kind == ERROR) return false;
-			func.name.set(ctx.ident(t));
+			Token tok = expect(ctx, func, IDENT);
+			if (tok.kind == ERROR) return false;
+			func.name.set(ctx.ident(tok));
 		case false:
-			Token t = expect(ctx, func, IDENT);
-			if (t.kind == ERROR) return false;
-			func.name.set(ctx.ident(t));
+			Token tok = expect(ctx, func, IDENT);
+			if (tok.kind == ERROR) return false;
+			func.name.set(ctx.ident(tok));
 	}
 
 	return true;

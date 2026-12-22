@@ -90,10 +90,10 @@ fn String spelling(Node* node, Allocator allocator = tmem)
 						String base = spelling(type_data.generic.base, allocator);
 						DString gen; gen.tinit();
 						gen.appendf("%s{", base);
-						foreach (i, p : type_data.generic.params)
+						foreach (idx, param : type_data.generic.params)
 						{
-							if (i > 0) gen.append(", ");
-							gen.append(spelling(p, allocator));
+							if (idx > 0) gen.append(", ");
+							gen.append(spelling(param, allocator));
 						}
 						gen.append("}");
 						if (type_data.optional) gen.append("?");
@@ -114,12 +114,12 @@ fn String spelling(Node* node, Allocator allocator = tmem)
 						String ret = spelling(type_data.func.ret_type, allocator) ?: "void";
 						DString fn_str; fn_str.tinit();
 						fn_str.appendf("fn %s(", ret);
-						foreach (i, p : type_data.func.params)
+						foreach (idx, param : type_data.func.params)
 						{
-							if (i > 0) fn_str.append(", ");
-							if (p && p.kind == VAR_DECL)
+							if (idx > 0) fn_str.append(", ");
+							if (param && param.kind == VAR_DECL)
 							{
-								VarDecl* vd = p.as(VarDecl);
+								VarDecl* vd = param.as(VarDecl);
 								String pt = vd.type.spelling(allocator);
 								String pn = vd.name.text();
 								if (pt.len > 0 && pn.len > 0)
@@ -267,9 +267,9 @@ fn void append_type(DString* out, Node* node) @local
 		case TYPE_GENERIC:
 			append_type(out, te.generic.base);
 			out.append('{');
-			foreach (i, arg : te.generic.params)
+			foreach (idx, arg : te.generic.params)
 			{
-				if (i > 0) out.append(", ");
+				if (idx > 0) out.append(", ");
 				out.append(spelling(arg, tmem));
 			}
 			out.append('}');
@@ -332,7 +332,7 @@ fn ChildVisitResult find_at_callback(Node* cursor, Node* parent, void* user_data
 	// A missing expression is an error at its gap.
 	if (!cursor) return CONTINUE;
 
-	FindAtContext* ctx = (FindAtContext*)user_data;
+	FindAtContext* ctx = user_data;
 	Node* node = cursor;
 
 	if (node.range.contains_range(ctx.target))
@@ -435,7 +435,7 @@ fn Node*? find_member_in_type(Node* node, String name)
 						VarDecl* vd = field.as(VarDecl);
 						while (vd != null)
 						{
-							if (vd.name.is(name)) return (Node*)vd;
+							if (vd.name.is(name)) return vd;
 							vd = vd.next ? vd.next.as(VarDecl) : null;
 						}
 					}

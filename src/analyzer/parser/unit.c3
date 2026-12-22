@@ -226,7 +226,7 @@ fn Node* parse_contract_param(ContextScope scope)
 		node.flags.has_error = true;
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -272,7 +272,7 @@ fn NodeArray parse_arg_list(ContextScope scope) => @pool()
 			if (expr.kind == CT_EVAL_EXPR && consume(ctx, COLON))
 			{
 				Node* inner = expr;
-				expr = (Node*)ctx.ast.alloc_node(EvalNamedArgExpr, start_pos);
+				expr = ctx.ast.alloc_node(EvalNamedArgExpr, start_pos);
 				EvalNamedArgExpr* eval_named = expr.as(EvalNamedArgExpr);
 
 				eval_named.name = inner;
@@ -320,7 +320,7 @@ fn Node* parse_short_body(ContextScope scope, bool is_regular)
 			{
 				ExprStmt* ex_stmt = ctx.ast.alloc_node(ExprStmt, full_range);
 				ex_stmt.expr_stmt = expr;
-				stmt = (Node*)ex_stmt;
+				stmt = ex_stmt;
 
 				expr.as(CallExpr).is_outer_call = true;
 				is_regular = false;
@@ -329,7 +329,7 @@ fn Node* parse_short_body(ContextScope scope, bool is_regular)
 			{
 				ReturnStmt* ret = ctx.ast.alloc_node(ReturnStmt, full_range);
 				ret.expr.set(expr);
-				stmt = (Node*)ret;
+				stmt = ret;
 			}
 	}
 
@@ -346,7 +346,7 @@ fn Node* parse_short_body(ContextScope scope, bool is_regular)
 		}
 	}
 
-	return (Node*)node_comp;
+	return node_comp;
 }
 
 <*

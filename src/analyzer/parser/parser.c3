@@ -270,15 +270,15 @@ fn Token ParseContext.peek(&self, int pos) @inline
 }
 
 <*
- Ident for `t`, whose text stays in the source buffer the AST is parsed from.
- @require self.lexer.buffer.ptr <= t.value().ptr && t.value().ptr + t.value().len <= self.lexer.buffer.ptr + self.lexer.buffer.len : "Token text must be in the parsed buffer"
+ Ident for `tok`, whose text stays in the source buffer the AST is parsed from.
+ @require self.lexer.buffer.ptr <= tok.value().ptr && tok.value().ptr + tok.value().len <= self.lexer.buffer.ptr + self.lexer.buffer.len : "Token text must be in the parsed buffer"
 *>
-fn Ident* ParseContext.ident(&self, Token t) @inline
+fn Ident* ParseContext.ident(&self, Token tok) @inline
 {
 	Ident* ident = self.ast.idents.alloc();
 	*ident = {
-		.range = t.range(),
-		.text = t.value()
+		.range = tok.range(),
+		.text = tok.value()
 	};
 
 	return ident;
@@ -404,10 +404,10 @@ fn void parse(ParseContext* ctx, SourceFile* source_file) => @pool()
 			ctx.contract = null;
 		}
 	}
-	foreach (i, stmt : ctx.ast.statements)
+	foreach (idx, stmt : ctx.ast.statements)
 	{
-		if (stmt.kind == MODULE_DECL) ctx.ast.module_decls.push(i);
-		if (stmt.kind == IMPORT_DECL) ctx.ast.import_decls.push(i);
+		if (stmt.kind == MODULE_DECL) ctx.ast.module_decls.push(idx);
+		if (stmt.kind == IMPORT_DECL) ctx.ast.import_decls.push(idx);
 	}
 }
 
@@ -473,9 +473,9 @@ fn Node* parse_top_level_statement(ParseContext* ctx)
 
 	while (true)
 	{
-		Token t = ctx.current;
+		Token tok = ctx.current;
 
-		switch (t.kind)
+		switch (tok.kind)
 		{
 			case EXTERN:
 				scope.flags.is_extern = true;
@@ -568,7 +568,7 @@ fn Node* parse_top_level_statement(ParseContext* ctx)
 		case CT_ASSERT:
 			Range start = ctx.peek(0).range();
 			Node* stmt = parse_ct_assert_stmt(scope);
-			node = (Node*)ctx.ast.alloc_node(CtAssertDecl, start);
+			node = ctx.ast.alloc_node(CtAssertDecl, start);
 			node.range.end = ctx.peek(-1).end();
 			CtAssertDecl* ctassert = node.as(CtAssertDecl);
 			ctassert.stmt = stmt;

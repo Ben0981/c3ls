@@ -92,22 +92,22 @@ fn Node*? resolve_ref(RefCollectorContext* ctx, Node* node, Ident* ref) @local
 	return query::resolve_symbol_at(ctx.project.workspace.ctx, ctx.sf, ref.range.start);
 }
 
-fn ChildVisitResult collect_references_callback(Node* c, Node* p, void* user_data)
+fn ChildVisitResult collect_references_callback(Node* child, Node* parent, void* user_data)
 {
-	if (!c || c.kind == ERROR) return CONTINUE;
-	RefCollectorContext* ctx = (RefCollectorContext*)user_data;
+	if (!child || child.kind == ERROR) return CONTINUE;
+	RefCollectorContext* ctx = user_data;
 
 	Ident*? name = NOT_FOUND~;
-	if (c == ctx.decl_node)
+	if (child == ctx.decl_node)
 	{
 		if (!ctx.include_declaration) return RECURSE;
-		name = declared_name(c) ?? ref_name(c);
+		name = declared_name(child) ?? ref_name(child);
 	}
-	else if (!@ok(declared_name(c)))
+	else if (!@ok(declared_name(child)))
 	{
-		if (try ref = ref_name(c) && ref.text == ctx.symbol_name)
+		if (try ref = ref_name(child) && ref.text == ctx.symbol_name)
 		{
-			if (try decl = resolve_ref(ctx, c, ref) && decl == ctx.decl_node) name = ref;
+			if (try decl = resolve_ref(ctx, child, ref) && decl == ctx.decl_node) name = ref;
 		}
 	}
 	if (catch name) return RECURSE;
@@ -165,7 +165,7 @@ fn DocumentHighlight[]? highlights(LspProject* project, Uri uri, LspPosition pos
 	locations.tinit();
 	collect_in_file(project, sf, uri.to_raw_string(tmem), decl_node, symbol_name, true, &locations);
 	DocumentHighlight[] found = alloc::new_array(tmem, DocumentHighlight, locations.len());
-	foreach (i, location : locations) found[i].range = location.range;
+	foreach (idx, location : locations) found[idx].range = location.range;
 	return found;
 }
 

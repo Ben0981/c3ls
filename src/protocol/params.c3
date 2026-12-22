@@ -84,10 +84,10 @@ enum MessageKind : char (String name, typeid params)
 	LOG_TRACE    { "$/logTrace", void },
 }
 
-fn MessageKind message_kind_from_string(String s)
+fn MessageKind message_kind_from_string(String text)
 {
 	$foreach $val : MessageKind::values:
-		if (s == $val.name) return $val;
+		if (text == $val.name) return $val;
 	$endforeach
 	return UNKNOWN;
 }

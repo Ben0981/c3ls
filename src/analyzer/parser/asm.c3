@@ -20,9 +20,9 @@ fn Node* parse_asm_block_stmt(ContextScope scope)
 	{
 		node.is_string = true;
 		parse_expr(scope);
-		(void)expect(ctx, (Node*)node, RPAREN);
+		(void)expect(ctx, node, RPAREN);
 		parse_asm_attributes(ctx, false);
-		(void)expect(ctx, (Node*)node, EOS);
+		(void)expect(ctx, node, EOS);
 	}
 	else if (ctx.current.kind == LBRACE)
 	{
@@ -51,17 +51,17 @@ fn void parse_asm_attributes(ParseContext* ctx, bool before_block) @local
 	bool aligned;
 	while (ctx.is(AT_IDENT))
 	{
-		Token t = ctx.current;
-		switch (AttributeKind::lookup_field(str, t.value()) ?? AttributeKind.NONE)
+		Token tok = ctx.current;
+		switch (AttributeKind::lookup_field(str, tok.value()) ?? AttributeKind.NONE)
 		{
 			case PURE:
-				if (pure) diagnostics::error(ctx.context, t.range(), "'@pure' should only appear once.");
+				if (pure) diagnostics::error(ctx.context, tok.range(), "'@pure' should only appear once.");
 				pure = true;
 			case ALIGN:
-				if (aligned) diagnostics::error(ctx.context, t.range(), "'@align' should only appear once.");
+				if (aligned) diagnostics::error(ctx.context, tok.range(), "'@align' should only appear once.");
 				aligned = true;
 			default:
-				diagnostics::error(ctx.context, t.range(), "Only '@pure' and '@align' attributes are allowed.");
+				diagnostics::error(ctx.context, tok.range(), "Only '@pure' and '@align' attributes are allowed.");
 		}
 		advance(ctx);
 		if (before_block && !ctx.is(AT_IDENT) && !ctx.is(LBRACE))

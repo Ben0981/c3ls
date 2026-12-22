@@ -87,10 +87,13 @@ fn DocumentSymbol[]? get_document_symbol_tree(LspProject* project, Uri uri)
 	AnalyzerContext* context = project.workspace.ctx;
 	List{Entry} all;
 	all.tinit();
-	@each_entry(sf; Entry e) { all.push(e); };
+	@each_entry(sf; Entry entry) { all.push(entry); };
 	HashSet{String} declared;
 	declared.tinit();
-	foreach (e : all) if (!e.container.len) declared.add(e.name);
+	foreach (entry : all)
+	{
+		if (!entry.container.len) declared.add(entry.name);
+	}
 	List{DocumentSymbol} outline;
 	outline.tinit();
 	List{SymbolList} children;
@@ -102,64 +105,64 @@ fn DocumentSymbol[]? get_document_symbol_tree(LspProject* project, Uri uri)
 	List{Entry} declared_later;
 	declared_later.tinit();
 
-	foreach (e : all)
+	foreach (entry : all)
 	{
-		DocumentSymbol sym = outline_symbol(context, e.decl, e.kind(context), e.name);
-		if (!e.container.len)
+		DocumentSymbol sym = outline_symbol(context, entry.decl, entry.kind(context), entry.name);
+		if (!entry.container.len)
 		{
-			if (!index_of_decl.has_key(e.name)) index_of_decl.set(e.name, outline.len());
+			if (!index_of_decl.has_key(entry.name)) index_of_decl.set(entry.name, outline.len());
 			SymbolList members;
 			members.tinit();
 			outline.push(sym);
 			children.push(members);
 			continue;
 		}
-		if (try index = index_of_decl.get(e.container))
+		if (try index = index_of_decl.get(entry.container))
 		{
 			children[index].push(sym);
 			continue;
 		}
-		if (declared.contains(e.container))
+		if (declared.contains(entry.container))
 		{
-			declared_later.push(e);
+			declared_later.push(entry);
 			continue;
 		}
-		if (try index = index_of_group.get(e.container))
+		if (try index = index_of_group.get(entry.container))
 		{
 			outline[index].range.end = sym.range.end;
 			children[index].push(sym);
 			continue;
 		}
-		index_of_group.set(e.container, outline.len());
-		Node* receiver = query::receiver_type_expr(e.decl)!!;
+		index_of_group.set(entry.container, outline.len());
+		Node* receiver = query::receiver_type_expr(entry.decl)!!;
 		SymbolList methods;
 		methods.tinit();
 		methods.push(sym);
-		outline.push({ .name = e.container, .kind = CLASS, .range = sym.range, .selection_range = analysis::to_lsp_range(receiver.range) });
+		outline.push({ .name = entry.container, .kind = CLASS, .range = sym.range, .selection_range = analysis::to_lsp_range(receiver.range) });
 		children.push(methods);
 	}
 	// Members declared before their type precede everything under it.
-	foreach_r (e : declared_later)
+	foreach_r (entry : declared_later)
 	{
-		children[index_of_decl.get(e.container)!!].insert_at(0, outline_symbol(context, e.decl, e.kind(context), e.name));
+		children[index_of_decl.get(entry.container)!!].insert_at(0, outline_symbol(context, entry.decl, entry.kind(context), entry.name));
 	}
-	foreach (i, members : children) outline[i].children = members.array_view();
+	foreach (idx, members : children) outline[idx].children = members.array_view();
 	return outline.array_view();
 }
 
 <*
  Runs `@body` on the declarations of `sf` in order, each type followed by its fields, enum values or interface methods.
 *>
-macro void @each_entry(SourceFile* sf; @body(Entry e)) @local
+macro void @each_entry(SourceFile* sf; @body(Entry entry)) @local
 {
 	foreach (stmt : sf.ast.statements)
 	{
 		if (!stmt || stmt.kind == ERROR) continue;
 		if (stmt.kind == FAULTDEF_DECL)
 		{
-			foreach (f : stmt.as(FaultdefDecl).faults)
+			foreach (fault_node : stmt.as(FaultdefDecl).faults)
 			{
-				if (f && f.kind == FAULT_DECL) @body({ f, {}, cursor::spelling(f, tmem), "" });
+				if (fault_node && fault_node.kind == FAULT_DECL) @body({ fault_node, {}, cursor::spelling(fault_node, tmem), "" });
 			}
 			continue;
 		}
@@ -185,11 +188,11 @@ macro void @each_entry(SourceFile* sf; @body(Entry e)) @local
 			default:
 				break;
 		}
-		foreach (m : members)
+		foreach (member : members)
 		{
-			if (!m || m.kind == ERROR) continue;
-			String member_name = cursor::spelling(m, tmem);
-			if (member_name.len) @body({ m, member_kind, member_name, name });
+			if (!member || member.kind == ERROR) continue;
+			String member_name = cursor::spelling(member, tmem);
+			if (member_name.len) @body({ member, member_kind, member_name, name });
 		}
 	}
 }
@@ -202,11 +205,11 @@ fn bool full_name_contains(String container, String name, String query) @local
 	if (contains_ignoring_case(name, query)) return true;
 	if (!container.len) return false;
 	if (contains_ignoring_case(container, query)) return true;
-	foreach (i, c : query)
+	foreach (idx, character : query)
 	{
-		if (c != '.') continue;
-		String before = query[:i];
-		String after = query[i + 1..];
+		if (character != '.') continue;
+		String before = query[:idx];
+		String after = query[idx + 1..];
 		if (before.len <= container.len && after.len <= name.len
 			&& container[container.len - before.len..].compare_to_ignore_case(before) == 0
 			&& name[:after.len].compare_to_ignore_case(after) == 0) return true;
@@ -215,16 +218,16 @@ fn bool full_name_contains(String container, String name, String query) @local
 }
 
 <*
- Whether `s` contains `query_lower`, ignoring ASCII case; `String.index_of`'s search.
+ Whether `text` contains `query_lower`, ignoring ASCII case; `String.index_of`'s search.
  @require query_lower.len > 0
 *>
-fn bool contains_ignoring_case(String s, String query_lower) @local
+fn bool contains_ignoring_case(String text, String query_lower) @local
 {
-	if (s.len < query_lower.len) return false;
+	if (text.len < query_lower.len) return false;
 	char first = query_lower[0];
-	foreach (i, c : s[..^query_lower.len])
+	foreach (idx, character : text[..^query_lower.len])
 	{
-		if (c.to_lower() == first && s[i:query_lower.len].compare_to_ignore_case(query_lower) == 0) return true;
+		if (character.to_lower() == first && text[idx:query_lower.len].compare_to_ignore_case(query_lower) == 0) return true;
 	}
 	return false;
 }

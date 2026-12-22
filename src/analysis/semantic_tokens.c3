@@ -80,9 +80,9 @@ fn SemanticTokensResult? compute_semantic_tokens(LspProject* project, Uri uri, b
 	// Inside the module path of a `module` or `import` statement, before its attributes.
 	bool in_module_path;
 
-	for (sz i = 0; i < sf.lexer.tokens.len(); i++)
+	for (sz idx = 0; idx < sf.lexer.tokens.len(); idx++)
 	{
-		Token tok = sf.lexer.tokens[i];
+		Token tok = sf.lexer.tokens[idx];
 		if (tok.kind == EOF || tok.kind == ERROR) continue;
 		switch (tok.kind)
 		{
@@ -142,8 +142,8 @@ fn SemanticTokensResult? compute_semantic_tokens(LspProject* project, Uri uri, b
 
 			case BUILTIN:
 				{
-					if (i + 1 >= sf.lexer.tokens.len()) continue;
-					Token name = sf.lexer.tokens[i + 1];
+					if (idx + 1 >= sf.lexer.tokens.len()) continue;
+					Token name = sf.lexer.tokens[idx + 1];
 					if (name.start.line != tok.start.line || name.start.column != tok.start.column + 2) continue;
 					switch (name.kind)
 					{
@@ -153,7 +153,7 @@ fn SemanticTokensResult? compute_semantic_tokens(LspProject* project, Uri uri, b
 					}
 					len += (uint)name.value().len;
 					t_mods |= 1 << SemanticTokenModifier.DEFAULT_LIBRARY.ordinal;
-					i++;
+					idx++;
 					break;
 				}
 
@@ -170,8 +170,8 @@ fn SemanticTokensResult? compute_semantic_tokens(LspProject* project, Uri uri, b
 
 			case IDENT:
 				{
-					Token next_tok = (i + 1 < sf.lexer.tokens.len()) ? sf.lexer.tokens[i + 1] : tok;
-					Token prev_tok = (i > 0) ? sf.lexer.tokens[i - 1] : tok;
+					Token next_tok = (idx + 1 < sf.lexer.tokens.len()) ? sf.lexer.tokens[idx + 1] : tok;
+					Token prev_tok = (idx > 0) ? sf.lexer.tokens[idx - 1] : tok;
 
 					if (in_module_path || next_tok.kind == SCOPE)
 					{

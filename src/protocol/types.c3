@@ -123,10 +123,10 @@ fn String text_before_first_stop(String snippet) @local
 {
 	DString out;
 	out.tinit();
-	for (sz i = 0; i < snippet.len && snippet[i] != '$'; i++)
+	for (sz idx = 0; idx < snippet.len && snippet[idx] != '$'; idx++)
 	{
-		if (snippet[i] == '\\' && i + 1 < snippet.len) i++;
-		out.append_char(snippet[i]);
+		if (snippet[idx] == '\\' && idx + 1 < snippet.len) idx++;
+		out.append_char(snippet[idx]);
 	}
 	return out.str_view();
 }

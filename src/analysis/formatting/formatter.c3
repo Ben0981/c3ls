@@ -115,7 +115,7 @@ fn GroupShape[] group_shapes(Token[] tokens)
 	bool[] is_block = alloc::new_array(tmem, bool, tokens.len);
 	List{sz} open;
 	open.tinit();
-	foreach (i, tok : tokens)
+	foreach (idx, tok : tokens)
 	{
 		switch (tok.kind)
 		{
@@ -126,7 +126,7 @@ fn GroupShape[] group_shapes(Token[] tokens)
 				continue;
 			case LPAREN:
 			case LBRACE:
-				open.push(i);
+				open.push(idx);
 			case EOS:
 				if (open.len()) is_block[open.last()!!] = true;
 			case RPAREN:
@@ -143,9 +143,9 @@ fn GroupShape[] group_shapes(Token[] tokens)
 
 fn TokenKind next_code_kind(Token[] tokens, sz index)
 {
-	for (sz n = index + 1; n < tokens.len; n++)
+	for (sz next_idx = index + 1; next_idx < tokens.len; next_idx++)
 	{
-		if (tokens[n].kind != LINE_COMMENT && tokens[n].kind != BLOCK_COMMENT) return tokens[n].kind;
+		if (tokens[next_idx].kind != LINE_COMMENT && tokens[next_idx].kind != BLOCK_COMMENT) return tokens[next_idx].kind;
 	}
 	return EOF;
 }
@@ -183,13 +183,13 @@ fn bool would_merge(Token prev, Token next)
 
 fn bool comment_follows(Token tok, Token next) => (next.kind == LINE_COMMENT || next.kind == BLOCK_COMMENT) && next.start.line == tok.end().line;
 
-fn bool is_word_token(TokenKind k)
+fn bool is_word_token(TokenKind kind)
 {
-	if (k.is_keyword() || k.is_base_type() || k.is_identifier() || k.is_int_literal() || k.is_float_literal())
+	if (kind.is_keyword() || kind.is_base_type() || kind.is_identifier() || kind.is_int_literal() || kind.is_float_literal())
 	{
 		return true;
 	}
-	switch (k)
+	switch (kind)
 	{
 		case CT_FOR:
 		case CT_IF:
@@ -265,10 +265,10 @@ fn bool is_strictly_binary_operator(TokenKind kind)
 	}
 }
 
-fn bool is_type_name_token(TokenKind k)
+fn bool is_type_name_token(TokenKind kind)
 {
-	if (k.is_base_type()) return true;
-	switch (k)
+	if (kind.is_base_type()) return true;
+	switch (kind)
 	{
 		case TYPE_IDENT:
 		case CT_TYPE_IDENT:
@@ -280,10 +280,10 @@ fn bool is_type_name_token(TokenKind k)
 	}
 }
 
-fn bool is_type_ending_token(TokenKind k)
+fn bool is_type_ending_token(TokenKind kind)
 {
-	if (is_type_name_token(k)) return true;
-	switch (k)
+	if (is_type_name_token(kind)) return true;
+	switch (kind)
 	{
 		case RBRACKET:
 		case RVEC:
@@ -294,9 +294,9 @@ fn bool is_type_ending_token(TokenKind k)
 	}
 }
 
-fn bool is_control_or_statement_keyword(TokenKind k)
+fn bool is_control_or_statement_keyword(TokenKind kind)
 {
-	switch (k)
+	switch (kind)
 	{
 		case IF:
 		case WHILE:
@@ -323,9 +323,9 @@ fn bool is_control_or_statement_keyword(TokenKind k)
 	}
 }
 
-fn bool is_assignment_operator(TokenKind k)
+fn bool is_assignment_operator(TokenKind kind)
 {
-	switch (k)
+	switch (kind)
 	{
 		case EQ:
 		case PLUS_ASSIGN:
@@ -345,10 +345,10 @@ fn bool is_assignment_operator(TokenKind k)
 	}
 }
 
-fn bool is_expr_operand_end(TokenKind k)
+fn bool is_expr_operand_end(TokenKind kind)
 {
-	if (is_word_token(k)) return true;
-	switch (k)
+	if (is_word_token(kind)) return true;
+	switch (kind)
 	{
 		case RPAREN:
 		case RBRACKET:
@@ -403,9 +403,9 @@ fn void resume_at(FormatterContext* ctx, sz source_end)
 *>
 fn void append_verbatim(FormatterContext* ctx, String text)
 {
-	foreach (i, c : text)
+	foreach (idx, character : text)
 	{
-		if (c == '\n') ctx.verbatim_newlines.push(ctx.out.len() + i);
+		if (character == '\n') ctx.verbatim_newlines.push(ctx.out.len() + idx);
 	}
 	ctx.out.append(text);
 }
@@ -592,21 +592,21 @@ fn void format_doc(FormatterContext* ctx, sz first, sz last)
 
 	List{DocContract} contracts;
 	contracts.tinit();
-	sz i = contract_start;
-	while (i < last)
+	sz pos = contract_start;
+	while (pos < last)
 	{
-		sz next = i + 1;
+		sz next = pos + 1;
 		while (next < last && !is_contract_start(tokens, next)) next++;
 		sz literals = next;
-		while (literals - 1 > i && is_quoted_string(tokens[literals - 1])) literals--;
-		if (literals > i + 1 && tokens[literals - 1].kind != COLON) literals = next;
+		while (literals - 1 > pos && is_quoted_string(tokens[literals - 1])) literals--;
+		if (literals > pos + 1 && tokens[literals - 1].kind != COLON) literals = next;
 		contracts.push({
-			.text = format_tokens_range(tmem, ctx.buffer, tokens, i, next - 1, ctx.config, true, ctx.syntax, contract: true).trim(),
-			.head = literals < next ? format_tokens_range(tmem, ctx.buffer, tokens, i, literals - 1, ctx.config, true, ctx.syntax, contract: true).trim() : "",
+			.text = format_tokens_range(tmem, ctx.buffer, tokens, pos, next - 1, ctx.config, true, ctx.syntax, contract: true).trim(),
+			.head = literals < next ? format_tokens_range(tmem, ctx.buffer, tokens, pos, literals - 1, ctx.config, true, ctx.syntax, contract: true).trim() : "",
 			.literals = tokens[literals:next - literals],
-			.range = { tokens[i].start, tokens[next - 1].end() },
+			.range = { tokens[pos].start, tokens[next - 1].end() },
 		});
-		i = next;
+		pos = next;
 	}
 
 	bool single_line = tokens[first].start.line == tokens[last].end().line;
@@ -638,7 +638,7 @@ fn void format_doc(FormatterContext* ctx, sz first, sz last)
 		int max_blank = index == 0 && prose_lines.len ? 1 : (int)ctx.config.max_blank_line_between_statements;
 		int blank = min(contract.range.start.line - previous_end - 1, max_blank);
 		if (index == 0 && !prose_lines.len) blank = 0;
-		for (int b = 0; b < blank; b++) doc_line(ctx, "");
+		for (int idx = 0; idx < blank; idx++) doc_line(ctx, "");
 		format_contract(ctx, contract);
 		previous_end = contract.range.end.line;
 	}
@@ -724,11 +724,11 @@ fn TokenRole FormatterContext.role(&self) => self.syntax.role(self.token_idx);
 
 fn TokenRole FormatterContext.prev_role(&self)
 {
-	for (sz i = self.token_idx; i > 0; i--)
+	for (sz idx = self.token_idx; idx > 0; idx--)
 	{
-		TokenKind kind = self.tokens[i - 1].kind;
+		TokenKind kind = self.tokens[idx - 1].kind;
 		if (kind == LINE_COMMENT || kind == BLOCK_COMMENT) continue;
-		return self.syntax.role(i - 1);
+		return self.syntax.role(idx - 1);
 	}
 	return NONE;
 }
@@ -1015,16 +1015,16 @@ fn String format_tokens_range(
 	ctx.groups.tinit();
 	ctx.enclosing_switch_in_case_body.tinit();
 
-	for (sz i = start_idx; i <= end_idx && i < tokens.len; i++)
+	for (sz idx = start_idx; idx <= end_idx && idx < tokens.len; idx++)
 	{
-		Token tok = tokens[i];
+		Token tok = tokens[idx];
 		if (tok.kind == EOF) break;
 
-		Token next_tok = (i + 1 < tokens.len) ? tokens[i + 1] : (Token){.kind = EOF };
+		Token next_tok = (idx + 1 < tokens.len) ? tokens[idx + 1] : (Token){.kind = EOF };
 
 		ctx.curr_token = tok;
 		ctx.next_token = next_tok;
-		ctx.token_idx = i;
+		ctx.token_idx = idx;
 		if (tok.kind == MODULE && !ctx.groups.len())
 		{
 			ctx.indent_level = 0;
@@ -1037,17 +1037,17 @@ fn String format_tokens_range(
 
 			if (ctx.at_line_start) indent(&ctx);
 
-			sz end_doc_idx = i;
+			sz end_doc_idx = idx;
 			while (end_doc_idx < tokens.len && tokens[end_doc_idx].kind != DOCS_END && tokens[end_doc_idx].kind != EOF)
 			{
 				end_doc_idx++;
 			}
 
-			format_doc(&ctx, i, end_doc_idx);
+			format_doc(&ctx, idx, end_doc_idx);
 
 			ctx.consecutive_newlines = 0;
 			newline(&ctx, 1);
-			i = end_doc_idx;
+			idx = end_doc_idx;
 			shift_prev(&ctx, tokens[end_doc_idx]);
 			continue;
 		}
@@ -1067,7 +1067,7 @@ fn String format_tokens_range(
 			else if (line_diff >= 1 && !stays_inline)
 			{
 				if (line_diff >= 2 || !ctx.at_line_start) break_lines(&ctx, line_diff);
-				bool labels_case = ctx.in_case_body && line_diff >= 2 && is_case_label(next_code_kind(tokens, i));
+				bool labels_case = ctx.in_case_body && line_diff >= 2 && is_case_label(next_code_kind(tokens, idx));
 				if (labels_case) dedent(&ctx);
 				indent(&ctx);
 				if (labels_case) ctx.indent_level++;
@@ -1202,7 +1202,7 @@ fn String format_tokens_range(
 			ctx.out.append_char(' ');
 		}
 
-		TokenInfo info = ctx.syntax.info(i);
+		TokenInfo info = ctx.syntax.info(idx);
 		WrapPoint wrap = info.wrap;
 		if (wrap.group && !ctx.disabled)
 		{
@@ -1245,7 +1245,7 @@ fn String format_tokens_range(
 				ctx.indent_level++;
 				end_line_before_code(&ctx);
 			case CASE_COLON:
-				sz body_index = i + 1;
+				sz body_index = idx + 1;
 				while (body_index < tokens.len && comment_follows(tok, tokens[body_index])) body_index++;
 				Token body = body_index < tokens.len ? tokens[body_index] : (Token){ .kind = EOF };
 				if (body.kind != EOF && !is_case_label(body.kind) && body.start.line > tok.end().line)
@@ -1276,8 +1276,8 @@ fn String format_tokens_range(
 		if (tok.kind == LPAREN)
 		{
 			ctx.paren_depth++;
-			bool exploded = ctx.shape(i).exploded;
-			sz close = ctx.keep_lines ? matching_close(tokens, i) : tokens.len;
+			bool exploded = ctx.shape(idx).exploded;
+			sz close = ctx.keep_lines ? matching_close(tokens, idx) : tokens.len;
 			bool indented = exploded || (close < tokens.len && tokens[close].start.line > tok.start.line);
 			if (indented) ctx.indent_level++;
 			ctx.groups.push({ .kind = PAREN, .exploded = exploded, .indented = indented, .joins_lines = !ctx.keep_lines && !exploded });
@@ -1286,7 +1286,7 @@ fn String format_tokens_range(
 
 		if (tok.kind == LBRACE)
 		{
-			bool exploded = ctx.shape(i).exploded;
+			bool exploded = ctx.shape(idx).exploded;
 			bool keeps_lines = ctx.keep_lines && next_tok.kind != EOF;
 			Group group = { .exploded = is_init && exploded, .joins_lines = is_init && !exploded && !keeps_lines, .keeps_lines = is_init && keeps_lines };
 			switch
@@ -1355,24 +1355,24 @@ fn String format_tokens_range(
 	return wrap_lines(output_allocator, text, ctx.wrap_marks.array_view(), ctx.verbatim_newlines.array_view(), config);
 }
 
-fn List{String} split_lines_with_newline(Allocator allocator, String s) @local
+fn List{String} split_lines_with_newline(Allocator allocator, String text) @local
 {
 	List{String} lines;
 	lines.init(allocator);
-	if (s.len == 0) return lines;
+	if (text.len == 0) return lines;
 
 	sz start = 0;
-	for (sz i = 0; i < s.len; i++)
+	for (sz idx = 0; idx < text.len; idx++)
 	{
-		if (s[i] == '\n')
+		if (text[idx] == '\n')
 		{
-			lines.push(s[start .. i]);
-			start = i + 1;
+			lines.push(text[start .. idx]);
+			start = idx + 1;
 		}
 	}
-	if (start < s.len)
+	if (start < text.len)
 	{
-		lines.push(s[start..]);
+		lines.push(text[start..]);
 	}
 	return lines;
 }
@@ -1436,22 +1436,22 @@ fn TextEdit[] compute_line_edits(Allocator allocator, String original, String fo
 	// If the changed section has the same number of lines, emit fine-grained per-line edits
 	if (old_end - prefix == new_end - prefix)
 	{
-		sz i = prefix;
-		while (i < old_end)
+		sz line_idx = prefix;
+		while (line_idx < old_end)
 		{
-			if (old_lines[i] == new_lines[i])
+			if (old_lines[line_idx] == new_lines[line_idx])
 			{
-				i++;
+				line_idx++;
 				continue;
 			}
-			sz edit_start = i;
-			while (i < old_end && old_lines[i] != new_lines[i])
+			sz edit_start = line_idx;
+			while (line_idx < old_end && old_lines[line_idx] != new_lines[line_idx])
 			{
-				i++;
+				line_idx++;
 			}
 			edits.push({
-				.range = get_line_range(old_lines, edit_start, i),
-				.newText = string::join(allocator, new_lines.array_view()[edit_start:i - edit_start], "")
+				.range = get_line_range(old_lines, edit_start, line_idx),
+				.newText = string::join(allocator, new_lines.array_view()[edit_start:line_idx - edit_start], "")
 			});
 		}
 	}
@@ -1477,17 +1477,17 @@ fn String apply_text_edits(Allocator allocator, String content, TextEdit[] edits
 	sz edit_idx = 0;
 	sz num_lines = lines.len();
 
-	for (sz i = 0; i < num_lines; i++)
+	for (sz line_idx = 0; line_idx < num_lines; line_idx++)
 	{
-		if (edit_idx < edits.len && edits[edit_idx].range.start.line == i)
+		if (edit_idx < edits.len && edits[edit_idx].range.start.line == line_idx)
 		{
 			out.append(edits[edit_idx].newText);
-			i = max(i, min(edits[edit_idx].range.end.line, num_lines)) - 1;
+			line_idx = max(line_idx, min(edits[edit_idx].range.end.line, num_lines)) - 1;
 			edit_idx++;
 		}
 		else
 		{
-			out.append(lines[i]);
+			out.append(lines[line_idx]);
 		}
 	}
 
@@ -1590,10 +1590,10 @@ fn bool same_code(AnalyzerContext* ctx, Token[] tokens, String formatted) @local
 	defer lexer.free();
 	lexer::tokenize(&lexer);
 	Token[] result = lexer.tokens.array_view();
-	sz r = 0;
-	for (sz t = 0; t < tokens.len; t++)
+	sz result_idx = 0;
+	for (sz token_idx = 0; token_idx < tokens.len; token_idx++)
 	{
-		switch (tokens[t].kind)
+		switch (tokens[token_idx].kind)
 		{
 			case LINE_COMMENT:
 			case BLOCK_COMMENT:
@@ -1602,20 +1602,20 @@ fn bool same_code(AnalyzerContext* ctx, Token[] tokens, String formatted) @local
 			default:
 				break;
 		}
-		while (r < result.len && result[r].kind == DOCS_TEXT) r++;
-		if (r >= result.len || result[r].kind != tokens[t].kind) return false;
-		if (is_quoted_string(tokens[t]) && is_quoted_string(result[r]))
+		while (result_idx < result.len && result[result_idx].kind == DOCS_TEXT) result_idx++;
+		if (result_idx >= result.len || result[result_idx].kind != tokens[token_idx].kind) return false;
+		if (is_quoted_string(tokens[token_idx]) && is_quoted_string(result[result_idx]))
 		{
-			if (joined_strings(tokens, &t) != joined_strings(result, &r)) return false;
+			if (joined_strings(tokens, &token_idx) != joined_strings(result, &result_idx)) return false;
 		}
-		else if (result[r].value() != tokens[t].value())
+		else if (result[result_idx].value() != tokens[token_idx].value())
 		{
 			return false;
 		}
-		r++;
+		result_idx++;
 	}
-	while (r < result.len && result[r].kind == DOCS_TEXT) r++;
-	return r == result.len;
+	while (result_idx < result.len && result[result_idx].kind == DOCS_TEXT) result_idx++;
+	return result_idx == result.len;
 }
 
 <*
@@ -1657,9 +1657,9 @@ fn TextEdit[]? format_document(LspProject* project, Uri uri, FormattingOptions o
 *>
 fn sz first_token_on_line(Token[] tokens, int line) @local
 {
-	foreach (i, tok : tokens)
+	foreach (idx, tok : tokens)
 	{
-		if (tok.kind != EOF && tok.end().line >= line) return i;
+		if (tok.kind != EOF && tok.end().line >= line) return idx;
 	}
 	return tokens.len;
 }
@@ -1670,10 +1670,10 @@ fn sz first_token_on_line(Token[] tokens, int line) @local
 fn sz last_token_on_line(Token[] tokens, int line) @local
 {
 	sz last = -1;
-	foreach (i, tok : tokens)
+	foreach (idx, tok : tokens)
 	{
 		if (tok.kind == EOF || tok.start.line > line) break;
-		last = i;
+		last = idx;
 	}
 	return last;
 }

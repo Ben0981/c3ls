@@ -148,10 +148,10 @@ fn sz matching_close(Token[] tokens, sz open)
 	TokenKind opener = tokens[open].kind;
 	TokenKind closer = opener == LPAREN ? RPAREN : opener == LBRACKET ? RBRACKET : RBRACE;
 	int depth = 0;
-	for (sz i = open; i < tokens.len; i++)
+	for (sz idx = open; idx < tokens.len; idx++)
 	{
-		if (tokens[i].kind == opener) depth++;
-		if (tokens[i].kind == closer && !--depth) return i;
+		if (tokens[idx].kind == opener) depth++;
+		if (tokens[idx].kind == closer && !--depth) return idx;
 	}
 	return tokens.len;
 }
@@ -179,20 +179,20 @@ fn void tag_type_header(SyntaxTagger* tagger, sz first, TokenRole body) @local
 {
 	Token[] tokens = tagger.lexer.tokens.array_view();
 	int depth = 0;
-	for (sz i = first; i < tokens.len; i++)
+	for (sz idx = first; idx < tokens.len; idx++)
 	{
-		switch (tokens[i].kind)
+		switch (tokens[idx].kind)
 		{
 			case LPAREN:
-				TokenKind before = i ? tokens[i - 1].kind : ERROR;
-				if (!depth && (before == TYPE_IDENT || before.is_base_type())) tagger.syntax.at(i).role = DECL_PAREN;
+				TokenKind before = idx ? tokens[idx - 1].kind : ERROR;
+				if (!depth && (before == TYPE_IDENT || before.is_base_type())) tagger.syntax.at(idx).role = DECL_PAREN;
 				depth++;
 			case RPAREN:
 				depth--;
 			case COLON:
-				if (!depth) tagger.syntax.at(i).role = BACKING_COLON;
+				if (!depth) tagger.syntax.at(idx).role = BACKING_COLON;
 			case LBRACE:
-				if (!depth) tagger.syntax.at(i).role = body;
+				if (!depth) tagger.syntax.at(idx).role = body;
 				return;
 			case EOS:
 				return;
@@ -280,18 +280,21 @@ fn void tag_alignable(SyntaxTagger* tagger, Node* node, VarDecl* decl) @local
 fn void tag_concatenations(SyntaxTagger* tagger, sz first, sz last) @local
 {
 	Token[] tokens = tagger.lexer.tokens.array_view();
-	sz i = first;
-	while (i <= last && i < tokens.len)
+	sz idx = first;
+	while (idx <= last && idx < tokens.len)
 	{
-		sz end = i + 1;
-		while (end <= last && end < tokens.len && tokens[i].kind == STRING_LITERAL && tokens[end].kind == STRING_LITERAL) end++;
-		if (end - i > 1)
+		sz end = idx + 1;
+		while (end <= last && end < tokens.len && tokens[idx].kind == STRING_LITERAL && tokens[end].kind == STRING_LITERAL) end++;
+		if (end - idx > 1)
 		{
-			ulong group = (1ul << 63) | (ulong)i;
-			tagger.syntax.at(i).anchor = { .group = group, .group_start = i, .group_end = end - 1, .priority = LIST, .aligns_to_group = true, .is_anchor = true };
-			for (sz k = i + 1; k < end; k++) tagger.syntax.at(k).wrap = { .group = group, .group_start = i, .group_end = end - 1, .priority = LIST, .indent = 1, .aligns_to_group = true };
+			ulong group = (1ul << 63) | (ulong)idx;
+			tagger.syntax.at(idx).anchor = { .group = group, .group_start = idx, .group_end = end - 1, .priority = LIST, .aligns_to_group = true, .is_anchor = true };
+			for (sz wrapped = idx + 1; wrapped < end; wrapped++)
+			{
+				tagger.syntax.at(wrapped).wrap = { .group = group, .group_start = idx, .group_end = end - 1, .priority = LIST, .indent = 1, .aligns_to_group = true };
+			}
 		}
-		i = end;
+		idx = end;
 	}
 }
 
@@ -304,10 +307,10 @@ fn void tag_concatenations(SyntaxTagger* tagger, sz first, sz last) @local
 fn void tag_reference_amps(SyntaxTagger* tagger, Node* node) @local
 {
 	Token[] tokens = tagger.lexer.tokens.array_view();
-	for (sz i = tagger.index_at(node.range.start); i + 1 < tokens.len && tokens[i].start.before(node.range.end); i++)
+	for (sz idx = tagger.index_at(node.range.start); idx + 1 < tokens.len && tokens[idx].start.before(node.range.end); idx++)
 	{
-		if (tokens[i].kind == EQ || tokens[i].kind == AT_IDENT) return;
-		if (tokens[i].kind == AMP && tokens[i + 1].kind == IDENT) tagger.syntax.at(i).role = UNARY_OP;
+		if (tokens[idx].kind == EQ || tokens[idx].kind == AT_IDENT) return;
+		if (tokens[idx].kind == AMP && tokens[idx + 1].kind == IDENT) tagger.syntax.at(idx).role = UNARY_OP;
 	}
 }
 
@@ -354,10 +357,10 @@ fn ChildVisitResult tag_syntax(Node* node, Node* parent, void* data) @local
 			if (is_variant || decl.var_kind == VAR_LOCAL || decl.var_kind == VAR_GLOBAL) tag_alignable(tagger, node, decl);
 			if (!parent || parent.kind != STRUCT_DECL || !parent.as(StructDecl).is_bitstruct) break;
 			Token[] tokens = tagger.lexer.tokens.array_view();
-			for (sz i = tagger.index_at(node.range.start); i < tokens.len && tokens[i].start.before(node.range.end); i++)
+			for (sz idx = tagger.index_at(node.range.start); idx < tokens.len && tokens[idx].start.before(node.range.end); idx++)
 			{
-				if (tokens[i].kind != COLON) continue;
-				tagger.syntax.at(i).role = BIT_RANGE_COLON;
+				if (tokens[idx].kind != COLON) continue;
+				tagger.syntax.at(idx).role = BIT_RANGE_COLON;
 				break;
 			}
 		case CALL_EXPR:
@@ -367,13 +370,13 @@ fn ChildVisitResult tag_syntax(Node* node, Node* parent, void* data) @local
 			if (type.type_kind == TYPE_GENERIC) tag_generic_braces(tagger, tagger.index_at(type.generic.base.range.end));
 			Token[] tokens = tagger.lexer.tokens.array_view();
 			int depth = 0;
-			for (sz i = tagger.index_at(node.range.start); i < tokens.len && tokens[i].start.before(node.range.end); i++)
+			for (sz idx = tagger.index_at(node.range.start); idx < tokens.len && tokens[idx].start.before(node.range.end); idx++)
 			{
-				switch (tokens[i].kind)
+				switch (tokens[idx].kind)
 				{
 					case LPAREN: depth++;
 					case RPAREN: depth--;
-					case ASTERISK: if (!depth) tagger.syntax.at(i).role = POINTER_STAR;
+					case ASTERISK: if (!depth) tagger.syntax.at(idx).role = POINTER_STAR;
 					default: break;
 				}
 			}
@@ -445,12 +448,12 @@ fn ChildVisitResult tag_syntax(Node* node, Node* parent, void* data) @local
 		case SWITCH_STMT:
 			Token[] tokens = tagger.lexer.tokens.array_view();
 			int depth = 0;
-			for (sz i = tagger.index_at(node.range.start); i < tokens.len; i++)
+			for (sz idx = tagger.index_at(node.range.start); idx < tokens.len; idx++)
 			{
-				if (tokens[i].kind == LPAREN) depth++;
-				if (tokens[i].kind == RPAREN) depth--;
-				if (tokens[i].kind != LBRACE || depth) continue;
-				tagger.syntax.at(i).role = SWITCH_OPEN;
+				if (tokens[idx].kind == LPAREN) depth++;
+				if (tokens[idx].kind == RPAREN) depth--;
+				if (tokens[idx].kind != LBRACE || depth) continue;
+				tagger.syntax.at(idx).role = SWITCH_OPEN;
 				break;
 			}
 		case CASE_STMT:
@@ -472,7 +475,7 @@ fn ChildVisitResult tag_syntax(Node* node, Node* parent, void* data) @local
 			sz keyword = tagger.index_at(node.range.start);
 			Node*? last = loop.incr.get() ?? loop.cond.get() ?? loop.init.get();
 			sz colon = tag_ct_header_colon(tagger, tagger.index_at(last.range.end) ?? (keyword + 1));
-			for (sz i = keyword; i < colon; i++) tagger.tag(i, EOS, CT_FOR_SEMICOLON);
+			for (sz idx = keyword; idx < colon; idx++) tagger.tag(idx, EOS, CT_FOR_SEMICOLON);
 		case CT_FOREACH_STMT:
 			CtForeachStmt* loop = node.as(CtForeachStmt);
 			tagger.tag(tagger.index_at(loop.value.range.end), COLON, FOREACH_COLON);
@@ -508,10 +511,10 @@ fn TokenSyntax token_syntax(Allocator allocator, SourceFile* sf, Token[] tokens)
 	tag_concatenations(&tagger, 0, code_len - 1);
 	TokenSyntax syntax = new_syntax(allocator, 0, tokens.len);
 	sz code_index = 0;
-	foreach (i, tok : tokens)
+	foreach (idx, tok : tokens)
 	{
 		if (tok.kind == LINE_COMMENT || tok.kind == BLOCK_COMMENT) continue;
-		syntax.tokens[i] = tagger.syntax.info(code_index++);
+		syntax.tokens[idx] = tagger.syntax.info(code_index++);
 	}
 	return syntax;
 }

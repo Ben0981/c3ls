@@ -48,9 +48,9 @@ fn void free(AnalyzerContext* ctx)
 	ctx.files.free();
 	ctx.files_by_id.free();
 
-	foreach (m : ctx.modules.values(tmem))
+	foreach (mod : ctx.modules.values(tmem))
 	{
-		mod::free(ctx, m);
+		mod::free(ctx, mod);
 	}
 	ctx.modules.free();
 	ctx.file_states.free();

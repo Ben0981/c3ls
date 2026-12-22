@@ -21,8 +21,8 @@ fn bool node_to_location(LspProject* project, Uri fallback_uri, Node* node, LspL
 	{
 		if (file_sf && file_path.len > 0 && file_sf.contains_node(node))
 		{
-			Uri u = uri::from_file_path(tmem, file_path);
-			target_uri = u.to_raw_string(tmem);
+			Uri file_uri = uri::from_file_path(tmem, file_path);
+			target_uri = file_uri.to_raw_string(tmem);
 		}
 	};
 
@@ -74,10 +74,10 @@ fn LspLocation[]? goto_definition(LspProject* project, Uri uri, LspPosition pos)
 	{
 		List{LspLocation} results;
 		results.tinit();
-		foreach (o : overloads)
+		foreach (overload : overloads)
 		{
-			LspLocation l;
-			if (node_to_location(project, uri, o, &l)) results.push(l);
+			LspLocation location;
+			if (node_to_location(project, uri, overload, &location)) results.push(location);
 		}
 		return results.array_view();
 	}
@@ -92,10 +92,10 @@ fn LspLocation[]? goto_definition(LspProject* project, Uri uri, LspPosition pos)
 			results.tinit();
 			foreach (mdecl : mod.module_decls)
 			{
-				LspLocation l;
-				if (node_to_location(project, uri, (Node*)mdecl, &l))
+				LspLocation location;
+				if (node_to_location(project, uri, mdecl, &location))
 				{
-					results.push(l);
+					results.push(location);
 				}
 			}
 			if (results.len() > 0) return results.array_view();
@@ -133,14 +133,14 @@ fn LspLocation[]? goto_type_definition(LspProject* project, Uri uri, LspPosition
 	{
 		// A member stands for its access, `l.a` for `a`, and a callee for its call, typed by what it returns.
 		List{Node*} stack = query::ancestors_of(sf, node);
-		sz n = stack.len() - 1;
+		sz top = stack.len() - 1;
 		Node* expr = node;
-		if (n >= 1 && stack[n - 1].kind == ACCESS_EXPR && stack[n - 1].as(AccessExpr).member.is(node))
+		if (top >= 1 && stack[top - 1].kind == ACCESS_EXPR && stack[top - 1].as(AccessExpr).member.is(node))
 		{
-			expr = stack[n - 1];
-			n--;
+			expr = stack[top - 1];
+			top--;
 		}
-		if (n >= 1 && stack[n - 1].kind == CALL_EXPR && stack[n - 1].as(CallExpr).callee == expr) expr = stack[n - 1];
+		if (top >= 1 && stack[top - 1].kind == CALL_EXPR && stack[top - 1].as(CallExpr).callee == expr) expr = stack[top - 1];
 		type = query::type_of(context, sf, expr, loc);
 	}
 	if (!type) return NOT_FOUND~;

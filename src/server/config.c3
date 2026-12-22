@@ -10,26 +10,19 @@ const String[] CONFIG_NAMES = { "project.json5", "project.json", MANIFEST_CONFIG
 *>
 fn bool is_project_config_file(String path) => array::contains(CONFIG_NAMES, path.file_tbasename() ?? "");
 
+<*
+ A build target. Its lists are those c3c uses: the `-override` list when present (even empty),
+ else the project's, followed by the target's own entries. `features` holds only the target's
+ own, which c3c adds to the project's.
+*>
 struct TargetConfig
 {
 	String[] sources;
-	String[] sources_override @Json("sources-override");
-	String[] test_sources @Json("test-sources");
-	String[] test_sources_override @Json("test-sources-override");
-	String[] features;
-	String[] features_override @Json("features-override");
+	String[] test_sources;
 	String[] dependencies;
-	String[] dependencies_override @Json("dependencies-override");
-	String[] dependency_search_paths @Json("dependency-search-paths");
-	String[] dependency_search_paths_override @Json("dependency-search-paths-override");
+	String[] dependency_search_paths;
+	String[] features;
 }
-
-<*
- The target's sources, test sources and features: its `-override` list if set, else its own list.
-*>
-fn String[] TargetConfig.own_sources(&self) => self.sources_override.len > 0 ? self.sources_override : self.sources;
-fn String[] TargetConfig.own_test_sources(&self) => self.test_sources_override.len > 0 ? self.test_sources_override : self.test_sources;
-fn String[] TargetConfig.own_features(&self) => self.features_override.len > 0 ? self.features_override : self.features;
 
 struct ProjectConfig
 {
@@ -51,7 +44,36 @@ struct ProjectFile @local
 	String[] dependency_search_paths @Json("dependency-search-paths");
 	String[] dependencies;
 	String[] features;
-	HashMap{String, TargetConfig} targets;
+	HashMap{String, TargetFile} targets;
+}
+
+<*
+ A target as written in project.json. An `-override` key is a pointer so that an absent key and
+ an empty list differ.
+*>
+struct TargetFile @local
+{
+	String[] sources;
+	String[]* sources_override @Json("sources-override");
+	String[] test_sources @Json("test-sources");
+	String[]* test_sources_override @Json("test-sources-override");
+	String[] dependencies;
+	String[]* dependencies_override @Json("dependencies-override");
+	String[] dependency_search_paths @Json("dependency-search-paths");
+	String[]* dependency_search_paths_override @Json("dependency-search-paths-override");
+	String[] features;
+}
+
+<*
+ The list c3c builds a target from: `override` if present, else `base`, followed by `own`.
+*>
+fn String[] resolve_target_list(Allocator allocator, String[] base, String[]* override, String[] own) @local
+{
+	String[] inherited = override ? *override : base;
+	String[] list = alloc::new_array(allocator, String, inherited.len + own.len);
+	foreach (idx, entry : inherited) list[idx] = entry.copy(allocator);
+	foreach (idx, entry : own) list[inherited.len + idx] = entry.copy(allocator);
+	return list;
 }
 
 struct ManifestConfig
@@ -122,9 +144,25 @@ fn void load(LspProject* lsp_project, String root, Allocator allocator)
 			.dependency_search_paths = file.dependency_search_paths,
 			.dependencies = file.dependencies,
 			.features = file.features,
-			.targets = file.targets,
 		};
-		file = {};
+		conf.targets.init(allocator);
+		file.targets.@each_entry(; entry)
+		{
+			TargetFile* target = &entry.value;
+			conf.targets[entry.key] = {
+				.sources = resolve_target_list(allocator, conf.sources, target.sources_override, target.sources),
+				.test_sources = resolve_target_list(allocator, conf.test_sources, target.test_sources_override, target.test_sources),
+				.dependencies = resolve_target_list(allocator, conf.dependencies, target.dependencies_override, target.dependencies),
+				.dependency_search_paths = resolve_target_list(allocator, conf.dependency_search_paths, target.dependency_search_paths_override, target.dependency_search_paths),
+				.features = target.features,
+			};
+			target.features = {};
+		};
+		file.sources = {};
+		file.test_sources = {};
+		file.dependency_search_paths = {};
+		file.dependencies = {};
+		file.features = {};
 	}
 
 	conf.root_path = root_path.copy(allocator);

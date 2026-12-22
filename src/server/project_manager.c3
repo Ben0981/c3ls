@@ -123,11 +123,11 @@ fn void adopt_open_documents(ProjectManager* self, LspProject* proj, String root
 *>
 fn void add_workspace_folder(ProjectManager* self, WorkspaceFolder wf)
 {
-	Uri? u = uri::parse(tmem, wf.uri);
-	if (catch u) return;
+	Uri? folder_uri = uri::parse(tmem, wf.uri);
+	if (catch folder_uri) return;
 
 	// Keyed like the roots found on disk: without the trailing '/' of a folder uri, except a filesystem root.
-	String root_str = u.path;
+	String root_str = folder_uri.path;
 	if (root_str.len > 1 && root_str.ends_with("/") && !root_str.ends_with(":/")) root_str = root_str[:^1];
 	Path? root_p = path::tnew(root_str);
 	if (catch root_p) return;

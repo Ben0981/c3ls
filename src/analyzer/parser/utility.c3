@@ -15,9 +15,9 @@ fn bool is_base_type(TokenKind kind)
 	return kind.is_base_type();
 }
 
-fn bool is_non_type_ident(TokenKind k)
+fn bool is_non_type_ident(TokenKind kind)
 {
-	return k == IDENT || k == HASH_IDENT || k == CT_IDENT;
+	return kind == IDENT || kind == HASH_IDENT || kind == CT_IDENT;
 }
 
 fn bool is_type(ParseContext* ctx)
@@ -29,12 +29,12 @@ fn bool is_type(ParseContext* ctx)
 
 	if (kind == IDENT && ctx.peek(1).kind == SCOPE)
 	{
-		int i = 2;
-		while (ctx.peek(i).kind == IDENT && ctx.peek(i + 1).kind == SCOPE)
+		int offset = 2;
+		while (ctx.peek(offset).kind == IDENT && ctx.peek(offset + 1).kind == SCOPE)
 		{
-			i += 2;
+			offset += 2;
 		}
-		if (ctx.peek(i).kind == TYPE_IDENT) return true;
+		if (ctx.peek(offset).kind == TYPE_IDENT) return true;
 	}
 
 	return false;
@@ -44,16 +44,16 @@ fn bool is_type(ParseContext* ctx)
  Index of the token after the group opened by `open` at `ctx.peek(i)`.
  @param [&in] ctx
 *>
-fn int skip_group(ParseContext* ctx, int i, TokenKind open, TokenKind close) @local
+fn int skip_group(ParseContext* ctx, int offset, TokenKind open, TokenKind close) @local
 {
 	int depth = 0;
-	for (; !ctx.peek(i).is_eof(); i++)
+	for (; !ctx.peek(offset).is_eof(); offset++)
 	{
-		TokenKind k = ctx.peek(i).kind;
-		if (k == open) depth++;
-		if (k == close && --depth == 0) return i + 1;
+		TokenKind kind = ctx.peek(offset).kind;
+		if (kind == open) depth++;
+		if (kind == close && --depth == 0) return offset + 1;
 	}
-	return i;
+	return offset;
 }
 
 <*
@@ -82,35 +82,35 @@ fn bool starts_declaration(ParseContext* ctx)
 fn int type_end(ParseContext* ctx, int at) @local
 {
 	TokenKind kind = ctx.peek(at).kind;
-	int i = at;
+	int offset = at;
 	switch
 	{
 		case is_type_primitive(kind):
 		case kind == TYPE_IDENT:
-			i++;
+			offset++;
 		case kind == IDENT && ctx.peek(at + 1).kind == SCOPE:
-			while (ctx.peek(i).kind == IDENT && ctx.peek(i + 1).kind == SCOPE) i += 2;
-			if (ctx.peek(i).kind != TYPE_IDENT) return -1;
-			i++;
+			while (ctx.peek(offset).kind == IDENT && ctx.peek(offset + 1).kind == SCOPE) offset += 2;
+			if (ctx.peek(offset).kind != TYPE_IDENT) return -1;
+			offset++;
 		default:
 			return -1;
 	}
 	while (true)
 	{
-		switch (ctx.peek(i).kind)
+		switch (ctx.peek(offset).kind)
 		{
 			case QUESTION:
 			case ASTERISK:
-				i++;
+				offset++;
 			case LBRACKET:
-				i = skip_group(ctx, i, LBRACKET, RBRACKET);
+				offset = skip_group(ctx, offset, LBRACKET, RBRACKET);
 			case LVEC:
-				i = skip_group(ctx, i, LVEC, RVEC);
-				if (ctx.peek(i).kind == AT_IDENT) i++;
+				offset = skip_group(ctx, offset, LVEC, RVEC);
+				if (ctx.peek(offset).kind == AT_IDENT) offset++;
 			case LBRACE:
-				i = skip_group(ctx, i, LBRACE, RBRACE);
+				offset = skip_group(ctx, offset, LBRACE, RBRACE);
 			default:
-				return i;
+				return offset;
 		}
 	}
 }

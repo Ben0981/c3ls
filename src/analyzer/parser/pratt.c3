@@ -177,14 +177,14 @@ fn Node* parse_expr(ContextScope scope, Precedence min_bp = LOWEST)
 fn Node* parse_prefix_expr(ContextScope scope)
 {
 	ParseContext* ctx = scope.ctx;
-	Token t = ctx.current;
+	Token tok = ctx.current;
 
 	// A declaration or statement, as in `f(1, ⏎ int z = 1;`, ends what is open before it: the expression is missing.
 	// ⏎ is a newline of course, nice unicode :) https://www.compart.com/en/unicode/U+23CE
-	bool starts_statement_only = t.kind != LBRACE && is_token_start_of_stmt(t.kind) && !starts_expression_statement(t.kind);
+	bool starts_statement_only = tok.kind != LBRACE && is_token_start_of_stmt(tok.kind) && !starts_expression_statement(tok.kind);
 	if (starts_statement_only || starts_declaration(ctx))
 	{
-		diagnostics::error(ctx.context, t.range(), "Expected an expression");
+		diagnostics::error(ctx.context, tok.range(), "Expected an expression");
 		return ctx.ast.error(ctx.missing_token_range());
 	}
 
@@ -193,13 +193,13 @@ fn Node* parse_prefix_expr(ContextScope scope)
 		return parse_type_expr(scope, null);
 	}
 
-	switch (t.kind)
+	switch (tok.kind)
 	{
 		case FN:
 			// A named `fn` starts a declaration; a lambda has no name.
 			if (starts_fn_declaration(ctx))
 			{
-				diagnostics::error(ctx.context, t.range(), "Expected an expression");
+				diagnostics::error(ctx.context, tok.range(), "Expected an expression");
 				return ctx.ast.error(ctx.missing_token_range());
 			}
 			return parse_lambda_expr(scope);
@@ -262,7 +262,7 @@ fn Node* parse_prefix_expr(ContextScope scope)
 			if (!ctx.is(ERROR)) diagnostics::error(ctx.context, ctx.current.range(), "An expression was expected.");
 			// A token ending the enclosing construct, as in `if (c == )`, `case :` or `f(, x)`, is left to it:
 			// the expression is missing before it. Any other token is the bad expression.
-			switch (t.kind)
+			switch (tok.kind)
 			{
 				case RPAREN:
 				case RBRACKET:
@@ -276,8 +276,8 @@ fn Node* parse_prefix_expr(ContextScope scope)
 				case CT_ENDFOREACH:
 					return ctx.ast.error(ctx.missing_token_range());
 				default:
-					if (token_type_ends_case(t.kind)) return ctx.ast.error(ctx.missing_token_range());
-					Node* error = ctx.ast.error(t.range());
+					if (token_type_ends_case(tok.kind)) return ctx.ast.error(ctx.missing_token_range());
+					Node* error = ctx.ast.error(tok.range());
 					advance(ctx);
 					return error;
 			}
@@ -292,9 +292,9 @@ fn Node* parse_prefix_expr(ContextScope scope)
 fn Node* parse_infix(ContextScope scope, Node* left, Precedence rbp)
 {
 	ParseContext* ctx = scope.ctx;
-	Token t = ctx.current;
+	Token tok = ctx.current;
 
-	switch (t.kind)
+	switch (tok.kind)
 	{
 		case LPAREN:
 			return parse_call_expr(scope, left);
@@ -343,7 +343,7 @@ fn Node* parse_infix(ContextScope scope, Node* left, Precedence rbp)
 		case CT_TERNARY:
 			return parse_ternary_expr(scope, left);
 		case BIT_NOT:
-			return parse_raise_suffix_expr(scope, left, t);
+			return parse_raise_suffix_expr(scope, left, tok);
 		case DOT:
 		case SCOPE:
 			return parse_access_expr(scope, left);
@@ -357,7 +357,7 @@ fn Node* parse_infix(ContextScope scope, Node* left, Precedence rbp)
 				node.type_expr = left;
 				node.initializer_expr = init;
 
-				return (Node*)node;
+				return node;
 			}
 			return parse_generic_expr(scope, left);
 		case LBRACKET:

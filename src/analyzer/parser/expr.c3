@@ -37,7 +37,7 @@ fn Node* parse_fn_type_expr(ContextScope scope) => @pool()
 	node.func.ret_type = parse_type_expr(scope);
 	node.func.params = parse_parameter_list(scope);
 	node.func.attributes = parse_attributes(scope, node);
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -110,11 +110,11 @@ fn Node* parse_type_expr(ContextScope scope, Node* path_expr = null)
 			}
 		case is_type_primitive(ctx.current.kind):
 			{
-				Token t = ctx.current;
+				Token tok = ctx.current;
 				advance(ctx);
 
 				current_type.type_kind = TYPE_IDENTIFIER;
-				current_type.unresolved.name.set(ctx.ident(t));
+				current_type.unresolved.name.set(ctx.ident(tok));
 				current_type.unresolved.path.set(null);
 				break;
 			}
@@ -143,12 +143,12 @@ fn Node* parse_type_expr(ContextScope scope, Node* path_expr = null)
 
 	while (true)
 	{
-		Token t = ctx.current;
+		Token tok = ctx.current;
 
-		switch (t.kind)
+		switch (tok.kind)
 		{
 			case QUESTION:
-				if (flags.type_as_expression) return (Node*)current_type;
+				if (flags.type_as_expression) return current_type;
 				advance(ctx);
 				current_type.optional = true;
 				continue;
@@ -156,7 +156,7 @@ fn Node* parse_type_expr(ContextScope scope, Node* path_expr = null)
 			case ASTERISK:
 				advance(ctx);
 
-				TypeExpr* ptr_node = ctx.ast.alloc_node(TypeExpr, { start.start, t.end() });
+				TypeExpr* ptr_node = ctx.ast.alloc_node(TypeExpr, { start.start, tok.end() });
 				ptr_node.type_kind = TYPE_POINTER;
 				ptr_node.modify.base = current_type;
 
@@ -242,7 +242,7 @@ fn Node* parse_type_expr(ContextScope scope, Node* path_expr = null)
 			continue;
 
 			case LBRACE:
-				if (flags.no_generics) return (Node*)current_type;
+				if (flags.no_generics) return current_type;
 
 				TypeExpr* gen_node = ctx.ast.alloc_node(TypeExpr, { start.start, ctx.current.end() });
 				gen_node.type_kind = TYPE_GENERIC;
@@ -260,7 +260,7 @@ fn Node* parse_type_expr(ContextScope scope, Node* path_expr = null)
 		break;
 	}
 
-	return (Node*)current_type;
+	return current_type;
 }
 
 fn Node* parse_ident_expr(ContextScope scope)
@@ -275,8 +275,8 @@ fn Node* parse_ident_expr(ContextScope scope)
 	{
 		path_prefix = parse_path_expr(scope, {.as_prefix = true });
 	}
-	Token t = ctx.current;
-	switch (t.kind)
+	Token tok = ctx.current;
+	switch (tok.kind)
 	{
 		case TYPE_IDENT:
 			return parse_type_expr(scope, path_prefix);
@@ -287,18 +287,18 @@ fn Node* parse_ident_expr(ContextScope scope)
 		case CT_EMBED:
 		case HASH_IDENT:
 			{
-				Range full_range = path_prefix ? (Range){ path_prefix.range.start, t.end() } : (Range){ start.start, t.end() };
+				Range full_range = path_prefix ? (Range){ path_prefix.range.start, tok.end() } : (Range){ start.start, tok.end() };
 				IdentExpr* ident = ctx.ast.alloc_node(IdentExpr, full_range);
-				ident.ident = ctx.ident(t);
+				ident.ident = ctx.ident(tok);
 				ident.path_expr.set(path_prefix);
 
 				advance(ctx);
 				ident.range.end = ctx.peek(-1).end();
-				return (Node*)ident;
+				return ident;
 			}
 		default:
 			// A path with no name after it is the expression; what follows is not consumed.
-			diagnostics::error(ctx.context, t.range(), "Expected a type, function or constant.");
+			diagnostics::error(ctx.context, tok.range(), "Expected a type, function or constant.");
 			return path_prefix ?: ctx.ast.error(ctx.missing_token_range());
 	}
 }
@@ -337,9 +337,9 @@ fn bool decode_bytes_token(ParseContext* ctx, Token tok, DString* out) @local
 
 	DString digits;
 	digits.tinit();
-	foreach (c : tok.value()[prefix_len : tok.value().len - (prefix_len + 1)])
+	foreach (character : tok.value()[prefix_len : tok.value().len - (prefix_len + 1)])
 	{
-		if (!c.is_space()) digits.append_char(c);
+		if (!character.is_space()) digits.append_char(character);
 	}
 
 	if (is_b64)
@@ -599,14 +599,14 @@ fn Node* parse_literal_expr(ContextScope scope) => @pool()
 					bool valid = clean_char.len >= 2 + digits;
 					if (valid)
 					{
-						foreach (c : clean_char[2 : digits])
+						foreach (character : clean_char[2 : digits])
 						{
-							if (!c.is_xdigit())
+							if (!character.is_xdigit())
 							{
 								valid = false;
 								break;
 							}
-							code_point = code_point << 4 | char.from_hex(c);
+							code_point = code_point << 4 | char.from_hex(character);
 						}
 					}
 					if (!valid)
@@ -637,7 +637,7 @@ fn Node* parse_literal_expr(ContextScope scope) => @pool()
 			unreachable("Not implemented! (%s)", token.kind.description);
 	}
 
-	return (Node*)literal;
+	return literal;
 }
 
 <*
@@ -697,7 +697,7 @@ fn Node* parse_path_expr(ContextScope scope, PathExprOptions options = {}) => @p
 	}
 
 	node.path = ctx.ident_string(sb.str_view());
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_binary_expr(ContextScope scope, Node* left, Precedence prec)
@@ -716,7 +716,7 @@ fn Node* parse_binary_expr(ContextScope scope, Node* left, Precedence prec)
 	node.left = left;
 	node.right = right;
 	node.op = core::binaryop_from_token(kind);
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_unary_expr(ContextScope scope)
@@ -744,9 +744,9 @@ fn Node* parse_unary_expr(ContextScope scope)
 		UnaryExpr* outer = ctx.ast.alloc_node(UnaryExpr, { start.start, node.expr.range.end });
 		outer.expr = node;
 		outer.operator = UNARYOP_NOT;
-		return (Node*)outer;
+		return outer;
 	}
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_post_unary_expr(ContextScope scope, Node* left, Precedence bp)
@@ -767,7 +767,7 @@ fn Node* parse_post_unary_expr(ContextScope scope, Node* left, Precedence bp)
 	}
 	node.expr = left;
 	advance(ctx);
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_expr_list(ContextScope scope) => @pool()
@@ -784,7 +784,7 @@ fn Node* parse_expr_list(ContextScope scope) => @pool()
 	}
 
 	node.exprs = alloc::clone_slice(ctx.allocator, exprs.array_view());
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_contract_expr(ContextScope scope)
@@ -824,7 +824,7 @@ fn Node* parse_contract_expr(ContextScope scope)
 		node.expr_string.set(parse_expr(scope));
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_call_expr(ContextScope scope, Node* callee)
@@ -864,7 +864,7 @@ fn Node* parse_call_expr(ContextScope scope, Node* callee)
 
 	if (starts_attribute(ctx) && !scope.flags.is_contract)
 	{
-		Token t = ctx.current;
+		Token tok = ctx.current;
 		node.attributes = parse_attributes(scope, node);
 
 		foreach (attr : node.attributes)
@@ -877,7 +877,7 @@ fn Node* parse_call_expr(ContextScope scope, Node* callee)
 				case AttributeKind.NOINLINE:
 					break;
 				default:
-					diagnostics::error(ctx.context, t.range(), "Only '@pure', '@inline' and '@noinline' are valid attributes for calls");
+					diagnostics::error(ctx.context, tok.range(), "Only '@pure', '@inline' and '@noinline' are valid attributes for calls");
 					error_node(ctx, attr);
 			}
 		}
@@ -900,7 +900,7 @@ fn Node* parse_call_expr(ContextScope scope, Node* callee)
 		node.macro_body_expr.set(body_node);
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_catch_expr(ContextScope scope) => @pool()
@@ -971,7 +971,7 @@ fn Node* parse_catch_expr(ContextScope scope) => @pool()
 
 	node.exprs = alloc::clone_slice(ctx.allocator, exprs.array_view());
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_cond_expr(ContextScope scope) => @pool()
@@ -1012,7 +1012,7 @@ fn Node* parse_cond_expr(ContextScope scope) => @pool()
 	}
 
 	node.exprs = alloc::clone_slice(ctx.allocator, exprs.array_view());
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_try_expr(ContextScope scope)
@@ -1044,7 +1044,7 @@ fn Node* parse_try_expr(ContextScope scope)
 		node.init.set(parse_try_chain_expr(scope));
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_try_unwrap_chain_expr(ContextScope scope)
@@ -1057,7 +1057,7 @@ fn Node* parse_try_unwrap_chain_expr(ContextScope scope)
 	exprs.push(parse_try_expr(scope));
 	while (consume(ctx, AND)) exprs.push(ctx.is(TRY) ? parse_try_expr(scope) : parse_try_chain_expr(scope));
 	node.exprs = alloc::clone_slice(ctx.allocator, exprs.array_view());
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_ternary_expr(ContextScope scope, Node* left)
@@ -1077,7 +1077,7 @@ fn Node* parse_ternary_expr(ContextScope scope, Node* left)
 
 	node.else_expr = parse_expr(scope, TERNARY);
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_builtin_expr(ContextScope scope)
@@ -1089,36 +1089,36 @@ fn Node* parse_builtin_expr(ContextScope scope)
 
 	diagnostics::log_debug("builtin");
 
-	Token t = ctx.current;
-	switch (t.kind)
+	Token tok = ctx.current;
+	switch (tok.kind)
 	{
 		case IDENT:
 		case CONST_IDENT:
 		case TYPE_IDENT:
 			break;
 		default:
-			diagnostics::error(ctx.context, t.range(), "Expected identifier after '$$'");
+			diagnostics::error(ctx.context, tok.range(), "Expected identifier after '$$'");
 			had_error = true;
 			break;
 	}
 	advance(ctx);
-	Ident* name = ctx.ident(t);
+	Ident* name = ctx.ident(tok);
 
-	switch (t.kind)
+	switch (tok.kind)
 	{
 		case CONST_IDENT:
 			{
-				CompilerConstExpr* node = ctx.ast.alloc_node(CompilerConstExpr, { start.start, t.end() });
+				CompilerConstExpr* node = ctx.ast.alloc_node(CompilerConstExpr, { start.start, tok.end() });
 				if (had_error) error_node(ctx, node);
 				node.name = name;
-				return (Node*)node;
+				return node;
 			}
 		default:
 			{
-				BuiltinExpr* node = ctx.ast.alloc_node(BuiltinExpr, { start.start, t.end() });
+				BuiltinExpr* node = ctx.ast.alloc_node(BuiltinExpr, { start.start, tok.end() });
 				if (had_error) error_node(ctx, node);
 				node.name = name;
-				return (Node*)node;
+				return node;
 			}
 	}
 }
@@ -1133,7 +1133,7 @@ fn Node* parse_splat_expr(ContextScope scope)
 
 	node.inner = parse_expr(scope);
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_vasplat_expr(ContextScope scope)
@@ -1151,7 +1151,7 @@ fn Node* parse_vasplat_expr(ContextScope scope)
 		node.range_expr.set(parse_range_expr(scope, null, start));
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 <*
@@ -1166,7 +1166,7 @@ macro Node* @parse_keyword_call(ContextScope scope, $Type)
 	expect(ctx, node, LPAREN);
 	node.inner_expr = parse_expr(scope);
 	expect(ctx, node, RPAREN);
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_ct_eval_expr(ContextScope scope) => @parse_keyword_call(scope, CtEvalExpr);
@@ -1207,7 +1207,7 @@ fn Node* parse_lambda_expr(ContextScope scope)
 			node.body = ctx.ast.error(ctx.current.range());
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_generic_expr(ContextScope scope, Node* left) => @pool()
@@ -1231,7 +1231,7 @@ fn Node* parse_generic_expr(ContextScope scope, Node* left) => @pool()
 	while (!ctx.eof() && !consume(ctx, RBRACE));
 
 	node.exprs = alloc::clone_slice(ctx.allocator, exprs.array_view());
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_group_expr(ContextScope scope)
@@ -1262,13 +1262,13 @@ fn Node* parse_group_expr(ContextScope scope)
 		cast.inner = inner;
 		cast.operand = operand;
 		if (had_error) error_node(ctx, cast);
-		return (Node*)cast;
+		return cast;
 	}
 
 	GroupExpr* group = ctx.ast.alloc_node(GroupExpr, { start.start, ctx.peek(-1).end() });
 	if (had_error) error_node(ctx, group);
 	group.inner = inner;
-	return (Node*)group;
+	return group;
 }
 
 fn Node* parse_designator_expr(ContextScope scope)
@@ -1302,7 +1302,7 @@ fn Node* parse_designator_expr(ContextScope scope)
 					node.path.set(path);
 					node.data.field.set(field);
 
-					path = (Node*)node;
+					path = node;
 					continue;
 				}
 			case LBRACKET:
@@ -1378,7 +1378,7 @@ fn Node* parse_initializer_list_expr(ContextScope scope) => @pool()
 					des_init_node.path = des_expr;
 					des_init_node.value = val;
 
-					expr = (Node*)des_init_node;
+					expr = des_init_node;
 				case false:
 					expr = des_expr;
 			}
@@ -1403,7 +1403,7 @@ fn Node* parse_initializer_list_expr(ContextScope scope) => @pool()
 
 	node.exprs = alloc::clone_slice(ctx.allocator, exprs.array_view());
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_access_expr(ContextScope scope, Node* left)
@@ -1422,7 +1422,7 @@ fn Node* parse_access_expr(ContextScope scope, Node* left)
 		advance(ctx);
 		MaybeDerefExpr* deref_node = ctx.ast.alloc_node(MaybeDerefExpr, { start.start, ctx.current.end() });
 		deref_node.left = left;
-		return parse_range_expr(scope, (Node*)deref_node, deref_node.range);
+		return parse_range_expr(scope, deref_node, deref_node.range);
 	}
 
 	AccessExpr* node = ctx.ast.alloc_node(AccessExpr, start);
@@ -1462,7 +1462,7 @@ fn Node* parse_access_expr(ContextScope scope, Node* left)
 				IdentExpr* ident = ctx.ast.alloc_node(IdentExpr, member_token.range());
 				ident.ident = ctx.ident(member_token);
 				advance(ctx);
-				node.member.set((Node*)ident);
+				node.member.set(ident);
 				break;
 			}
 		default:
@@ -1470,14 +1470,14 @@ fn Node* parse_access_expr(ContextScope scope, Node* left)
 			{
 				node.flags.has_error = true;
 				node.member.set(null);
-				return (Node*)node;
+				return node;
 			}
 			diagnostics::error(ctx.context, member_token.range(), "Expected member identifier after '.'");
 			node.member.set(ctx.ast.error(ctx.missing_token_range()));
 			break;
 	}
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_range_expr(ContextScope scope, Node* left, Range start)
@@ -1556,7 +1556,7 @@ fn Node* parse_range_expr(ContextScope scope, Node* left, Range start)
 			range_node.range_kind = RangeKind.SINGLE_ELEMENT;
 	}
 
-	return (Node*)designator_node;
+	return designator_node;
 }
 
 fn Node* parse_raise_suffix_expr(ContextScope scope, Node* left, Token left_token)
@@ -1576,7 +1576,7 @@ fn Node* parse_raise_suffix_expr(ContextScope scope, Node* left, Token left_toke
 	defer node.range.end = ctx.peek(-1).end();
 	expect(ctx, node, BIT_NOT);
 	node.inner_expr = left;
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_ct_defined_expr(ContextScope scope) => @pool()
@@ -1603,7 +1603,7 @@ fn Node* parse_ct_defined_expr(ContextScope scope) => @pool()
 
 	node.expr_list = alloc::clone_slice(ctx.allocator, exprs.array_view());
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_ct_feature(ContextScope scope)
@@ -1625,7 +1625,7 @@ fn Node* parse_ct_feature(ContextScope scope)
 	expect(ctx, node, RPAREN);
 	node.expr_list = alloc::clone_slice(ctx.allocator, exprs.array_view());
 
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_lengthof_expr(ContextScope scope) => @parse_keyword_call(scope, LengthofExpr);
@@ -1655,7 +1655,7 @@ fn Node* parse_vaarg_expr(ContextScope scope)
 	node.start_from_end = consume(ctx, BIT_XOR);
 	node.expr.set(parse_expr(scope));
 	expect(ctx, node, RBRACKET);
-	return (Node*)node;
+	return node;
 }
 
 fn Node* parse_ct_reflect_expr(ContextScope scope) => @parse_keyword_call(scope, CtReflectExpr);
