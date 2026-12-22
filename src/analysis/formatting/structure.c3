@@ -209,12 +209,22 @@ fn void tag_type_header(SyntaxTagger* tagger, sz first, TokenRole body) @local
 fn void wrap_list(SyntaxTagger* tagger, Node* group, NodeArray items, TokenKind closer, bool fills = false) @local
 {
 	if (!items.len) return;
-	sz after = tagger.index_at(items[^1].range.end);
+	sz[] starts = alloc::new_array(tmem, sz, items.len);
+	foreach (idx, item : items) starts[idx] = tagger.index_at(item.range.start);
+	wrap_items(tagger, group, starts, tagger.index_at(items[^1].range.end), closer, fills);
+}
+
+<*
+ Lets the line break before each item starting at a token of `starts` and before
+ `closer` after them; `after` is the token following the last item.
+ @param [&in] tagger
+*>
+fn void wrap_items(SyntaxTagger* tagger, Node* group, sz[] starts, sz after, TokenKind closer, bool fills) @local
+{
 	bool forced = tagger.is(after, COMMA);
 	if (forced) after++;
-	foreach (item : items)
+	foreach (index : starts)
 	{
-		sz index = tagger.index_at(item.range.start);
 		tagger.wrap_before(index, group, LIST, 1, forced);
 		tagger.syntax.at(index).wrap.fills = fills;
 	}
@@ -408,7 +418,21 @@ fn ChildVisitResult tag_syntax(Node* node, Node* parent, void* data) @local
 		case INITIALIZER_LIST_EXPR:
 			tagger.tag(tagger.index_at(node.range.start), LBRACE, INIT_OPEN);
 			tagger.tag(tagger.index_at(node.range.end) - 1, RBRACE, INIT_CLOSE);
-			wrap_list(tagger, node, node.as(InitializerListExpr).exprs, RBRACE, fills: true);
+			InitializerListExpr* list = node.as(InitializerListExpr);
+			if (!list.is_literal_run())
+			{
+				wrap_list(tagger, node, list.exprs, RBRACE, fills: true);
+				break;
+			}
+			// Its elements are the tokens between the braces other than commas.
+			sz open = tagger.index_at(node.range.start);
+			sz[] starts = alloc::new_array(tmem, sz, list.literal_count);
+			sz count;
+			for (sz idx = open + 1; count < starts.len && idx < tagger.lexer.tokens.len(); idx++)
+			{
+				if (!tagger.is(idx, COMMA)) starts[count++] = idx;
+			}
+			wrap_items(tagger, node, starts, starts[^1] + 1, RBRACE, true);
 		case BINARY_EXPR:
 			sz op = tagger.index_at(node.as(BinaryExpr).left.range.end);
 			if (op >= tagger.lexer.tokens.len()) break;

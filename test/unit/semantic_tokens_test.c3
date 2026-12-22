@@ -72,7 +72,7 @@ fn void test_semantic_tokens_operators_and_comments()
 		if (res.data[i + 3] == SemanticTokenType.NUMBER.ordinal) found_num = true;
 	}
 	assert(found_op);
-	assert(found_num);
+	assert(!found_num);
 }
 
 fn void test_semantic_tokens_readonly_modifier_on_constants()
@@ -104,7 +104,7 @@ fn void test_semantic_tokens_readonly_modifier_on_constants()
 	assert(found_readonly_const);
 }
 
-fn void test_semantic_tokens_base_types_and_numbers()
+fn void test_semantic_tokens_base_types_without_numbers()
 {
 	LspProject proj;
 	proj.init(mem);
@@ -127,7 +127,6 @@ fn void test_semantic_tokens_base_types_and_numbers()
 	uint line = 0;
 	uint col = 0;
 	int types = 0;
-	int numbers = 0;
 	bool untyped_list_seen;
 	for (usz k = 0; k < res.data.len; k += 5)
 	{
@@ -142,11 +141,7 @@ fn void test_semantic_tokens_base_types_and_numbers()
 			assert(kind == SemanticTokenType.TYPE.ordinal, "untypedlist: %d", kind);
 			untyped_list_seen = true;
 		}
-		if (text[0].is_digit())
-		{
-			assert(kind == SemanticTokenType.NUMBER.ordinal, "%s: %d", text, kind);
-			numbers++;
-		}
+		assert(!text[0].is_digit(), "number token %s", text);
 		foreach (p : PrimitiveType::values)
 		{
 			if (text == p.name)
@@ -157,7 +152,6 @@ fn void test_semantic_tokens_base_types_and_numbers()
 		}
 	}
 	assert(untyped_list_seen);
-	assert(numbers == 8, "%d numbers", numbers);
 	assert(types == PrimitiveType::values.len + 6, "%d types", types);
 }
 

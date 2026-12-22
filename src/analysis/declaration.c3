@@ -180,8 +180,47 @@ fn String text(AnalyzerContext* ctx, Node* decl, bool single_line = false)
 	while (last > first && (tokens[last].kind == EOS || tokens[last].kind == IMPLIES)) last--;
 	if (last < first) return "";
 
-	return formatting::format_tokens_range(tmem, sf.content, tokens, first, last, formatting::SNIPPET_CONFIG, single_line, formatting::node_syntax(tmem, sf, decl, first, last), keep_lines: true).trim();
+	char* text_start = tokens[first].text;
+	char* text_end = tokens[last].text + tokens[last].len;
+	if (text_end - text_start <= TEXT_MAX_LEN)
+	{
+		TokenSyntax syntax = formatting::node_syntax(tmem, sf, decl, first, last);
+		return formatting::format_tokens_range(tmem, sf.content, tokens, first, last, formatting::SNIPPET_CONFIG, single_line, syntax, keep_lines: true).trim();
+	}
+	// Too long to show, as a big table: its first and last parts around `...`, as c3c's docs show values.
+	sz head_last = first;
+	while (head_last < last)
+	{
+		Token next = tokens[head_last + 1];
+		if (next.text + next.len - text_start > TEXT_MAX_LEN / 2) break;
+		head_last++;
+	}
+	sz tail_first = last;
+	while (tail_first > head_last + 1)
+	{
+		if (text_end - tokens[tail_first - 1].text > TEXT_MAX_LEN / 2) break;
+		tail_first--;
+	}
+	if (single_line)
+	{
+		TokenSyntax syntax = formatting::node_syntax(tmem, sf, decl, first, last);
+		String head = formatting::format_tokens_range(tmem, sf.content, tokens, first, head_last, formatting::SNIPPET_CONFIG, true, syntax).trim();
+		String tail = formatting::format_tokens_range(tmem, sf.content, tokens, tail_first, last, formatting::SNIPPET_CONFIG, true, syntax).trim();
+		return string::tformat("%s ... %s", head, tail);
+	}
+	// The tail starts at a line of its own, indentation included.
+	while (tail_first < last && tokens[tail_first].start.line == tokens[tail_first - 1].start.line) tail_first++;
+	char* tail_start = tokens[tail_first].text;
+	while (tail_start > text_start && tail_start[-1] != '\n') tail_start--;
+	String head = (String)text_start[:tokens[head_last].text + tokens[head_last].len - text_start];
+	String tail = (String)tail_start[:text_end - tail_start];
+	return string::tformat("%s\n...\n%s", head, tail);
 }
+
+<*
+ Source bytes of a declaration shown whole; a longer one shows its first and last halves of this.
+*>
+const TEXT_MAX_LEN = 512;
 
 <*
  Index of the last token before the body of `decl`, or of its last token when it has no body.

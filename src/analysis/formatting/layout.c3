@@ -38,6 +38,28 @@ fn bool fits_line(String text, sz start_col, FormatConfig config) @local
 }
 
 <*
+ Index of the first of `marks`, which are in offset order, at or after `offset`.
+*>
+fn sz first_mark_at(WrapMark[] marks, sz offset) @local
+{
+	sz low = 0;
+	sz high = marks.len;
+	while (low < high)
+	{
+		sz middle = low + (high - low) / 2;
+		if (marks[middle].offset < offset)
+		{
+			low = middle + 1;
+		}
+		else
+		{
+			high = middle;
+		}
+	}
+	return low;
+}
+
+<*
  Appends `text[from:to - from]` on a new line unless `first`, at indent
  `level` plus `pad` spaces, wrapped at the `marks` in it outside `group`.
 *>
@@ -45,9 +67,10 @@ fn void append_piece(DString* out, String text, sz from, sz to, sz level, sz pad
 {
 	List{WrapMark} inner;
 	inner.tinit();
-	foreach (mark : marks)
+	foreach (mark : marks[first_mark_at(marks, from)..])
 	{
-		if (mark.wrap.group == group || mark.offset < from || mark.offset >= to) continue;
+		if (mark.offset >= to) break;
+		if (mark.wrap.group == group) continue;
 		if (mark.offset == from && !mark.wrap.is_anchor) continue;
 		inner.push({ mark.offset - from, mark.wrap });
 	}
@@ -131,9 +154,13 @@ fn void append_wrapped(DString* out, String text, sz level, sz pad, WrapMark[] m
 		if (to > from)
 		{
 			bool joins = has_line && fills && piece_indent && line_indent && fits_line(text[line_start:to - line_start], config.indent_columns(level + line_indent) + line_pad, config);
-			foreach (mark : marks)
+			if (joins)
 			{
-				if (joins && mark.wrap.forced && mark.wrap.group != group && mark.offset >= line_start && mark.offset < to) joins = false;
+				foreach (mark : marks[first_mark_at(marks, line_start)..])
+				{
+					if (mark.offset >= to) break;
+					if (mark.wrap.forced && mark.wrap.group != group) joins = false;
+				}
 			}
 			if (joins)
 			{

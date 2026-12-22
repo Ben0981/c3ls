@@ -90,7 +90,8 @@ fn void test_literals()
 		{
 			test::eq(expr_node.kind, NodeKind.INITIALIZER_LIST_EXPR);
 			InitializerListExpr* init = expr_node.as(InitializerListExpr);
-			test::eq(init.exprs.len, var_name == "arr2" ? 1 : 0);
+			test::eq(init.exprs.len, 0);
+			assert(init.literal_count == (var_name == "arr2" ? 1 : 0));
 			continue;
 		}
 

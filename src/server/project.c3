@@ -128,12 +128,12 @@ fn void open_file(LspProject* self, TextDocumentItem document, bool from_disk = 
 	Uri? file_uri = uri::parse(self.allocator, raw_uri);
 	if (catch file_uri)
 	{
-		log::error("Malformed URI received (%s)", raw_uri);
+		log::debug("Not a file URI, or a malformed one: %s", raw_uri);
 		return;
 	}
 
 	String lookup_key = file_uri.path;
-	log::warn("Opening file: %s", lookup_key);
+	log::debug("Opening file: %s", lookup_key);
 
 	if (!from_disk) ensure_matching_sources_loaded(self, lookup_key);
 
@@ -145,7 +145,7 @@ fn void open_file(LspProject* self, TextDocumentItem document, bool from_disk = 
 		// keeps the buffer, but a didOpen replaces the disk's text with the editor's.
 		if (from_disk)
 		{
-			log::warn("File %s is already tracking in workspace", lookup_key);
+			log::debug("File %s is already tracking in workspace", lookup_key);
 			return;
 		}
 
@@ -199,7 +199,7 @@ fn void change_file(LspProject* self, DidChangeParams params)
 	Uri? file_uri = uri::parse(tmem, raw_uri);
 	if (catch file_uri)
 	{
-		log::error("Malformed URI received (%s)", raw_uri);
+		log::debug("Not a file URI, or a malformed one: %s", raw_uri);
 		return;
 	}
 
@@ -221,7 +221,7 @@ fn void change_file(LspProject* self, DidChangeParams params)
 
 	if (params.document.version <= file.version) return;
 	file.version = params.document.version;
-	log::info("Reindexing: version = %d", file.version);
+	log::debug("Reindexing: version = %d", file.version);
 
 	String text = file.text;
 	foreach (change : params.content_changes)
@@ -963,7 +963,7 @@ fn void load_source_group(LspProject* self, SourceGroup* group, bool from_disk =
 
 		if (path::is_file(entry_path))
 		{
-			log::info("Found source file in group '%s': %s", group.name, entry_path);
+			log::debug("Found source file in group '%s': %s", group.name, entry_path);
 			open_path(self, entry_path, from_disk);
 			continue;
 		}
@@ -974,7 +974,7 @@ fn void load_source_group(LspProject* self, SourceGroup* group, bool from_disk =
 		foreach (matched : paths)
 		{
 			if (!matched.has_extension("c3") && !matched.has_extension("c3i")) continue;
-			log::info("Found source file in group '%s': %s", group.name, matched);
+			log::debug("Found source file in group '%s': %s", group.name, matched);
 			open_path(self, matched, from_disk);
 		}
 	}
@@ -1127,7 +1127,7 @@ fn void process_libs(LspProject* self)
 					}
 					else
 					{
-						log::info("Cache hit for library %s. No offline modifications detected.", dep_name);
+						log::debug("Cache hit for library %s. No offline modifications detected.", dep_name);
 					}
 
 					scan_target = cache_target_dir;
@@ -1135,13 +1135,13 @@ fn void process_libs(LspProject* self)
 			}
 			else
 			{
-				log::info("Found an uncompressed library folder (.c3l folder) at: %s", lib_path);
+				log::debug("Found an uncompressed library folder (.c3l folder) at: %s", lib_path);
 			}
 
 			String[] paths = utils::find_source_files(tmem, scan_target);
 			foreach (matched : paths)
 			{
-				log::info("Found internal library source: %s", matched);
+				log::debug("Found internal library source: %s", matched);
 				open_path(self, matched);
 			}
 		}
@@ -1155,7 +1155,7 @@ fn void process_libs(LspProject* self)
 *>
 fn bool decompress_library(String source_archive, Path cache_target_dir)
 {
-	log::info("Extracting archive %s to %s", source_archive, cache_target_dir);
+	log::debug("Extracting archive %s to %s", source_archive, cache_target_dir);
 
 	ZipArchive? archive = zip::open(tmem, source_archive, "r");
 	if (catch archive)

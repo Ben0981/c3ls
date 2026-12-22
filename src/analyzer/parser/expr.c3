@@ -407,12 +407,23 @@ fn bool parse_join_bytes(ContextScope scope, LiteralExpr* literal) @local
 fn Node* parse_literal_expr(ContextScope scope) => @pool()
 {
 	ParseContext* ctx = scope.ctx;
-	Token token = ctx.current;
-	Range start   = token.range();
-
+	Range start = ctx.current.range();
 	LiteralExpr* literal = ctx.ast.alloc_node(LiteralExpr, start);
-	defer literal.range.end = ctx.peek(-1).end();
-	String token_text    = token.value();
+	if (!read_literal(scope, literal)) return ctx.ast.error(start);
+	literal.range.end = ctx.peek(-1).end();
+	return literal;
+}
+
+<*
+ Reads the literal at the current token into `literal` and moves past it,
+ reporting a malformed one. Returns whether it was well formed.
+ @param [&out] literal
+*>
+fn bool read_literal(ContextScope scope, LiteralExpr* literal) @local
+{
+	ParseContext* ctx = scope.ctx;
+	Token token = ctx.current;
+	String token_text = token.value();
 
 	diagnostics::log_debug("literal_expr: %s", token.kind.description);
 
@@ -491,7 +502,7 @@ fn Node* parse_literal_expr(ContextScope scope) => @pool()
 		{
 			diagnostics::error(ctx.context, token.range(), "Failed to parse int literal (%s)", err);
 			advance(ctx);
-			return ctx.ast.error(start);
+			return false;
 		}
 		literal.integer = value;
 		advance(ctx);
@@ -527,7 +538,7 @@ fn Node* parse_literal_expr(ContextScope scope) => @pool()
 			{
 				diagnostics::error(ctx.context, token.range(), "Failed to decode float literal (%s)", err);
 				advance(ctx);
-				return ctx.ast.error(start);
+				return false;
 			}
 			literal.real = real;
 			advance(ctx);
@@ -542,7 +553,7 @@ fn Node* parse_literal_expr(ContextScope scope) => @pool()
 			literal.literal_kind = BYTES_LITERAL;
 			if (!parse_join_bytes(scope, literal))
 			{
-				return ctx.ast.error(start);
+				return false;
 			}
 			
 		case CHAR_LITERAL:
@@ -554,7 +565,7 @@ fn Node* parse_literal_expr(ContextScope scope) => @pool()
 			{
 				diagnostics::error(ctx.context, token.range(), "Empty character literal encountered");
 				advance(ctx);
-				return ctx.ast.error(start);
+				return false;
 			}
 
 			switch (clean_char[0])
@@ -564,7 +575,7 @@ fn Node* parse_literal_expr(ContextScope scope) => @pool()
 				{
 					diagnostics::error(ctx.context, token.range(), "Malformed escape sequence in character literal");
 					advance(ctx);
-					return ctx.ast.error(start);
+					return false;
 				}
 
 				switch (clean_char[1])
@@ -586,7 +597,7 @@ fn Node* parse_literal_expr(ContextScope scope) => @pool()
 					{
 						diagnostics::error(ctx.context, token.range(), "Malformed hex escape sequence");
 						advance(ctx);
-						return ctx.ast.error(start);
+						return false;
 					}
 
 					char hi = clean_char[2];
@@ -615,20 +626,20 @@ fn Node* parse_literal_expr(ContextScope scope) => @pool()
 					{
 						diagnostics::error(ctx.context, token.range(), "Malformed unicode escape sequence");
 						advance(ctx);
-						return ctx.ast.error(start);
+						return false;
 					}
 					if (clean_char.len > 2 + digits)
 					{
 						diagnostics::error(ctx.context, token.range(), "Character literals with '\\%c' can only contain one character, please remove this one.", clean_char[1]);
 						advance(ctx);
-						return ctx.ast.error(start);
+						return false;
 					}
 					literal.integer = (uint128)code_point;
 					break;
 				default:
 					diagnostics::error(ctx.context, token.range(), "Unsupported escape sequence '\\%c'", clean_char[1]);
 					advance(ctx);
-					return ctx.ast.error(start);
+					return false;
 			}
 			default:
 				literal.integer = (uint128)clean_char[0];
@@ -638,8 +649,7 @@ fn Node* parse_literal_expr(ContextScope scope) => @pool()
 		default:
 			unreachable("Not implemented! (%s)", token.kind.description);
 	}
-
-	return literal;
+	return true;
 }
 
 <*
@@ -1336,6 +1346,42 @@ fn Node* parse_initializer_list_expr(ContextScope scope) => @pool()
 
 	if (consume(ctx, RBRACE))
 	{
+		return node;
+	}
+
+	// Number and character literals only, each followed by `,` or the `}`.
+	Token[] tokens = ctx.lexer.tokens.array_view();
+	sz scan = ctx.pos;
+	sz literals;
+	bool literal_run;
+	while (scan + 1 < tokens.len)
+	{
+		TokenTraits traits = tokens[scan].kind.traits;
+		if (!traits.is_int_literal && !traits.is_float_literal && tokens[scan].kind != CHAR_LITERAL) break;
+		literals++;
+		scan++;
+		bool comma = tokens[scan].kind == COMMA;
+		if (comma) scan++;
+		if (scan < tokens.len && tokens[scan].kind == RBRACE)
+		{
+			literal_run = true;
+			break;
+		}
+		if (!comma) break;
+	}
+	if (literal_run)
+	{
+		node.literal_count = literals;
+		LiteralExpr scratch;
+		for (sz idx = 0; idx < literals; idx++)
+		{
+			@pool()
+			{
+				if (!read_literal(scope, &scratch)) node.flags.has_error = true;
+			};
+			consume(ctx, COMMA);
+		}
+		expect(ctx, node, RBRACE);
 		return node;
 	}
 

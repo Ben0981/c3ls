@@ -49,7 +49,7 @@ fn Uri? parse(Allocator allocator, String raw_uri) => @pool()
 	String scheme = raw_uri[:scheme_bound];
 	if (scheme != "file")
 	{
-		log::error("unhandleable URI scheme: %s", scheme);
+		log::debug("unhandleable URI scheme: %s", scheme);
 		return UNSUPPORTED_SCHEME~;
 	}
 

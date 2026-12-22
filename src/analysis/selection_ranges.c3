@@ -9,10 +9,11 @@ fn SelectionRange[]? get_selection_ranges(LspProject* project, Uri uri, LspPosit
 {
 	SourceFile* sf = project.workspace.get_source_file_by_path(uri.path)!;
 	SelectionRange[] found = alloc::new_array(tmem, SelectionRange, positions.len);
-	foreach (i, pos : positions)
+	foreach (idx, pos : positions)
 	{
-		found[i].range = { pos, pos };
-		Node*? node = query::node_at(sf, analysis::to_location(pos));
+		found[idx].range = { pos, pos };
+		Location loc = analysis::to_location(pos);
+		Node*? node = query::node_at(sf, loc);
 		if (catch node) continue;
 		SelectionRange* outer;
 		Range outer_range;
@@ -22,7 +23,20 @@ fn SelectionRange[]? get_selection_ranges(LspProject* project, Uri uri, LspPosit
 			outer = alloc::new(tmem, SelectionRange, { analysis::to_lsp_range(enclosing.range), outer });
 			outer_range = enclosing.range;
 		}
-		if (outer) found[i] = *outer;
+		// A literal run keeps no node per element: the element is its token.
+		if (node.kind == INITIALIZER_LIST_EXPR && node.as(InitializerListExpr).is_literal_run())
+		{
+			sz tok_idx = sf.lexer.token_at(loc);
+			if (tok_idx >= 0)
+			{
+				Token tok = sf.lexer.tokens[tok_idx];
+				if (tok.kind != COMMA && tok.kind != LBRACE && tok.kind != RBRACE)
+				{
+					outer = alloc::new(tmem, SelectionRange, { analysis::to_lsp_range(tok.range()), outer });
+				}
+			}
+		}
+		if (outer) found[idx] = *outer;
 	}
 	return found;
 }

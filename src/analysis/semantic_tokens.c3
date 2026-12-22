@@ -225,9 +225,10 @@ fn SemanticTokensResult? compute_semantic_tokens(LspProject* project, Uri uri, b
 			default:
 				switch
 				{
+					// Numbers are left to the editor's grammar: large tables would make huge responses.
 					case tok.kind.is_int_literal():
 					case tok.kind.is_float_literal():
-						t_type = NUMBER;
+						continue;
 					case tok.kind.is_base_type():
 						t_type = TYPE;
 					case tok.kind.is_keyword():

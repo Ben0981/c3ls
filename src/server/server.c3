@@ -296,7 +296,7 @@ fn void publish_diagnostics_for_path(String file_path, LspWorkspace* ws) => @poo
 	};
 
 	String response_json = translator::encode(notif, tmem);
-	log::debug("Sending diagnostics for file: %s", response_json);
+	log::verbose("Sending diagnostics for file: %s", response_json);
 	io_handler::write(response_json);
 }
 
@@ -546,10 +546,12 @@ fn void? route(LspMessage* message) @local
 		case WS_SEM_REFRESH:
 		case WS_CODELENS_REFRESH:
 		case WS_INLAY_REFRESH:
-		case CANCEL:
 		case PROGRESS:
 		case LOG_TRACE:
 			log::verbose("Unhandled LSP method: %s", message.method);
+		case CANCEL:
+			// A request is cancelled only while it waits in the same batch; one read later was already answered.
+			break;
 	}
 }
 
