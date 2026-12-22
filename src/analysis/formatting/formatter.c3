@@ -907,14 +907,7 @@ fn bool should_space_between(FormatterContext* ctx, TokenKind prev, TokenKind cu
 	if (curr_dual && curr_role != UNARY_OP) return true;
 	if (prev_dual && curr != LBRACKET) return true;
 	if (curr_role == DECL_PAREN) return true;
-	if (curr == LBRACE)
-	{
-		if (prev == RPAREN && (is_type_ending_token(ctx.prev_prev_token.kind) || ctx.prev_prev_token.kind == RBRACE))
-		{
-			return false;
-		}
-		return curr_role != GENERIC_OPEN;
-	}
+	if (curr == LBRACE) return curr_role != GENERIC_OPEN;
 
 	if (curr == RBRACE) return curr_role != GENERIC_CLOSE && prev != LBRACE;
 	if (prev == LBRACE && prev_role != GENERIC_OPEN) return true;
@@ -1159,7 +1152,10 @@ fn String format_tokens_range(
 		ctx.prev_token.kind != LINE_COMMENT && ctx.prev_token.kind != BLOCK_COMMENT && ctx.prev_token.kind != DOCS_END)
 		{
 			int line_diff = lines_since_prev(&ctx, tok);
-			bool opens_statement = ctx.prev_token.kind == EOS || (ctx.prev_token.kind == RBRACE && ctx.prev_role() != INIT_CLOSE) || ctx.prev_token.kind == LBRACE;
+			// Generic argument braces are part of a type, never a statement edge.
+			bool opens_statement = ctx.prev_token.kind == EOS
+				|| (ctx.prev_token.kind == RBRACE && ctx.prev_role() != INIT_CLOSE && ctx.prev_role() != GENERIC_CLOSE)
+				|| (ctx.prev_token.kind == LBRACE && ctx.prev_role() != GENERIC_OPEN);
 			bool joins_brace = tok.kind == ELSE && ctx.prev_token.kind == RBRACE;
 			bool at_boundary = ctx.keep_lines || opens_statement || tok.kind == RBRACE || ctx.at_line_start || ctx.group().keeps_lines;
 			if (!at_boundary || (tok.kind == LBRACE && !opens_statement && !ctx.group().keeps_lines) || joins_brace || ctx.group().joins_lines || closes_joined)
@@ -1229,7 +1225,9 @@ fn String format_tokens_range(
 		if (tok.kind == RBRACE && (closed == BLOCK || closed == EMPTY_BLOCK || closed == ENUM_BLOCK || closed == SWITCH_BLOCK))
 		{
 			bool else_on_newline = ctx.config.else_on_newline && ctx.config.brace_style != K_AND_R;
-			if ((next_tok.kind != ELSE || else_on_newline) && next_tok.kind != WHILE && next_tok.kind != EOS && next_tok.kind != EOF && !comment_follows(tok, next_tok))
+			// A lambda body ends inside its call: `)` and `,` follow on the same line.
+			bool continues_expr = next_tok.kind == RPAREN || next_tok.kind == COMMA;
+			if ((next_tok.kind != ELSE || else_on_newline) && next_tok.kind != WHILE && next_tok.kind != EOS && next_tok.kind != EOF && !continues_expr && !comment_follows(tok, next_tok))
 			{
 				newline(&ctx, 1);
 			}
@@ -1293,6 +1291,7 @@ fn String format_tokens_range(
 			{
 				case is_generic:
 					group.kind = GENERIC;
+					group.joins_lines = true;
 				case next_tok.kind == RBRACE:
 					group.kind = is_init ? INLINE_INIT : EMPTY_BLOCK;
 				case is_init:

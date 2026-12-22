@@ -16,9 +16,9 @@ fn void init()
 
 	if (server::log_path.len == 0) return;
 
-	if (try log_file = file::open(server::log_path, "w"))
+	if (try opened = file::open(server::log_path, "w"))
 	{
-		log_file = log_file;
+		log_file = opened;
 		has_log_file = true;
 		log::info("Logging to file: %s", server::log_path);
 	}

@@ -140,6 +140,8 @@ fn Node* parse_type_expr(ContextScope scope, Node* path_expr = null)
 			break;
 		}
 	}
+	// The base type ends at its name: suffixes such as `{int}` wrap it in new nodes.
+	current_type.range.end = ctx.peek(-1).end();
 
 	while (true)
 	{
