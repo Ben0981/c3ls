@@ -232,6 +232,8 @@ enum VarDeclKind : char
 	VAR_PARAM_CT,
 	VAR_PARAM_EXPR,
 	VAR_PARAM_CT_TYPE,
+	VAR_GENERIC_TYPE,
+	VAR_GENERIC_CONST,
 }
 
 enum UnaryOpKind : char

@@ -170,9 +170,9 @@ fn void alias_declarations_parse()
 	test::eq(stack_node.alias_kind, AliasDeclKind.TYPE_ALIAS);
 	GenericDecl* generic = stack_node.generics.get()!!.as(GenericDecl);
 	test::eq(generic.params.len, 1);
-	TypeExpr* first_type = generic.params[0].as(TypeExpr);
-	test::eq(first_type.type_kind, TypeExprKind.TYPE_IDENTIFIER);
-	test::eq(first_type.unresolved.name.text(), "Ty");
+	VarDecl* first_param = generic.params[0].as(VarDecl);
+	test::eq(first_param.var_kind, VarDeclKind.VAR_GENERIC_TYPE);
+	test::eq(first_param.name.text(), "Ty");
 	test::eq(stack_node.target.get()!!.as(TypeExpr).type_kind, TypeExprKind.TYPE_GENERIC);
 
 	Node* module_node       = mod.nodes[3];
@@ -286,8 +286,7 @@ fn void typedef_declarations_parse()
 	test::eq(option.name.text(), "Option");
 	GenericDecl* option_generics = option.generics.get()!!.as(GenericDecl);
 	test::eq(option_generics.params.len, 1);
-	TypeExpr* option_generic_param = option_generics.params[0].as(TypeExpr);
-	test::eq(option_generic_param.unresolved.name.text(), "Type");
+	test::eq(option_generics.params[0].as(VarDecl).name.text(), "Type");
 	TypeExpr* option_base = option.base_type.get()!!.as(TypeExpr);
 	test::eq(option_base.type_kind, TypeExprKind.TYPE_POINTER);
 	TypeExpr* option_inner = option_base.modify.base.as(TypeExpr);
@@ -317,7 +316,7 @@ fn void generic_typedef_with_interfaces_parse()
 		test::eq(td.interfaces[0].as(TypeExpr).unresolved.name.text(), "Printable");
 		GenericDecl* generics = td.generics.get()!!.as(GenericDecl);
 		test::eq(generics.params.len, 1);
-		test::eq(generics.params[0].as(TypeExpr).unresolved.name.text(), "Type");
+		test::eq(generics.params[0].as(VarDecl).name.text(), "Type");
 		test::eq(td.base_type.get()!!.kind, NodeKind.TYPE_EXPR);
 	}
 }
@@ -799,7 +798,7 @@ fn void generic_interface_decl()
 	test::eq(getter.name.text(), "Getter");
 	GenericDecl* generics = getter.generics.get()!!.as(GenericDecl);
 	test::eq(generics.params.len, 1);
-	test::eq(generics.params[0].as(TypeExpr).unresolved.name.text(), "Type");
+	test::eq(generics.params[0].as(VarDecl).name.text(), "Type");
 	test::eq(getter.methods.len, 1);
 }
 

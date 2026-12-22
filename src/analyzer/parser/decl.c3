@@ -1,8 +1,5 @@
 module analyzer::parser;
-import analyzer::core;
-import analyzer::lexer;
-import std::collections::list;
-import std::io;
+import analyzer::core, analyzer::lexer, std::collections::list, std::io;
 <*
  module_decl ::= module path_expr ';' attributes?
  @require scope.ctx.current.kind == MODULE
@@ -561,7 +558,8 @@ fn Node* parse_param_decl(ContextScope scope, ParamParseFlags flags = {})
 	node.attributes = alloc::clone_slice(ctx.allocator, attributes.array_view());
 
 	return node;
-}<*
+}
+<*
  var_decl ::= ('var' | type_expr) decl_element (',' decl_element)* ';'
 *>
 fn Node* parse_var_decl(ContextScope scope, Node* type = null)
@@ -804,7 +802,8 @@ fn NodeArray parse_attributes(ContextScope scope, Node* parent_node, AttributePa
 
 		if (consume(ctx, LPAREN))
 		{
-			List{Node*} exprs; exprs.init(tmem, 4);
+			List{Node*} exprs;
+			exprs.init(tmem, 4);
 			while (!ctx.is(RPAREN) && !ctx.eof())
 			{
 				Node* expr;
@@ -834,14 +833,13 @@ fn NodeArray parse_attributes(ContextScope scope, Node* parent_node, AttributePa
 					case MOD_ASSIGN:
 					case RSHIFT_ASSIGN:
 					case LSHIFT_ASSIGN:
-						if (!next_is_rparen) nextcase
-					default;
-					expr = make_overload(ctx, ctx.current);
-					OverloadExpr* ov_expr = expr.as(OverloadExpr);
-					// `-` on a method with no operand besides `self` is unary minus.
-					if (ov_expr.overload_kind == OV_MINUS && parent_node && callable_param_count(parent_node) == 1) ov_expr.overload_kind = OV_UNARY_MINUS;
-					diagnostics::log_debug("parse_attributes - found op overload: %s", ov_expr.kind.description);
-					break;
+						if (!next_is_rparen) nextcase default;
+						expr = make_overload(ctx, ctx.current);
+						OverloadExpr* ov_expr = expr.as(OverloadExpr);
+						// `-` on a method with no operand besides `self` is unary minus.
+						if (ov_expr.overload_kind == OV_MINUS && parent_node && callable_param_count(parent_node) == 1) ov_expr.overload_kind = OV_UNARY_MINUS;
+						diagnostics::log_debug("parse_attributes - found op overload: %s", ov_expr.kind.description);
+						break;
 					case AMP:
 						if (next_is_rparen)
 						{
@@ -868,13 +866,21 @@ fn NodeArray parse_attributes(ContextScope scope, Node* parent_node, AttributePa
 					case LESS_EQ:
 					case GREATER:
 					case GREATER_EQ:
-						diagnostics::error(ctx.context, ctx.current.range(), "use '<' and '==', other comparison operations will be derived from those");
+						diagnostics::error(
+							ctx.context,
+							ctx.current.range(),
+							"use '<' and '==', other comparison operations will be derived from those"
+						);
 						attr_node.flags.has_error = true;
 						expr = ctx.ast.error(ctx.current.range());
 						advance(ctx);
 					case PLUSPLUS:
 					case MINUSMINUS:
-						diagnostics::error(ctx.context, ctx.current.range(), "Increment and decrement operators '++' and '--' cannot be directly overloaded, use '+=' and '-=' instead");
+						diagnostics::error(
+							ctx.context,
+							ctx.current.range(),
+							"Increment and decrement operators '++' and '--' cannot be directly overloaded, use '+=' and '-=' instead"
+						);
 						attr_node.flags.has_error = true;
 						expr = ctx.ast.error(ctx.current.range());
 						advance(ctx);
@@ -884,7 +890,8 @@ fn NodeArray parse_attributes(ContextScope scope, Node* parent_node, AttributePa
 						expr = ctx.ast.error(ctx.current.range());
 						advance(ctx);
 					case IDENT:
-						bool is_operator = attr_node.attribute_kind == OPERATOR || attr_node.attribute_kind == OPERATOR_R || attr_node.attribute_kind == OPERATOR_S;
+						bool is_operator = attr_node.attribute_kind == OPERATOR || attr_node.attribute_kind == OPERATOR_R
+							|| attr_node.attribute_kind == OPERATOR_S;
 						if (!is_operator || !next_is_rparen || ctx.current.value() != "len") nextcase default;
 						expr = make_overload(ctx, ctx.current);
 						expr.as(OverloadExpr).overload_kind = OV_LEN;
@@ -1101,20 +1108,12 @@ fn Node* parse_bitstruct_decl(ContextScope scope, bool is_nested = false) => @po
 
 	if (ctx.is(LPAREN))
 	{
-		node.interfaces = parse_interface_type_list(scope.with_only_flags(
-		{
-			.no_generics
-		}
-		));
+		node.interfaces = parse_interface_type_list(scope.with_only_flags({ .no_generics }));
 	}
 
 	if (consume(ctx, COLON))
 	{
-		node.type.set(parse_type_expr(scope.with_only_flags(
-		{
-			.no_generics
-		}
-		), null));
+		node.type.set(parse_type_expr(scope.with_only_flags({ .no_generics }), null));
 	}
 	parse_decl_tail(scope, node);
 
@@ -1326,11 +1325,7 @@ fn Node* parse_interface_decl(ContextScope scope) => @pool()
 	{
 		while (true)
 		{
-			list.push(parse_type_expr(scope.with_only_flags(
-			{
-				.no_generics
-			}
-			), null));
+			list.push(parse_type_expr(scope.with_only_flags({ .no_generics }), null));
 			if (!consume(ctx, COMMA)) break;
 		}
 	}
@@ -1363,11 +1358,7 @@ fn Node* parse_interface_decl(ContextScope scope) => @pool()
 			contract = parse_contract_decl(scope);
 		}
 		if (!ctx.is(FN)) continue;
-		Node* func_node = parse_fn_decl(scope.with_only_flags(
-		{
-			.is_interface
-		}
-		));
+		Node* func_node = parse_fn_decl(scope.with_only_flags({ .is_interface }));
 		if (func_node && func_node.kind != ERROR)
 		{
 			FnDecl* func = func_node.as(FnDecl);
@@ -1476,11 +1467,7 @@ fn Node* parse_enum_constdef_decl(ContextScope scope) => @pool()
 
 		if (!ctx.is(LPAREN))
 		{
-			node.backing_type.set(parse_type_expr(scope.with_only_flags(
-			{
-				.no_generics
-			}
-			), null));
+			node.backing_type.set(parse_type_expr(scope.with_only_flags({ .no_generics }), null));
 		}
 
 		if (consume(ctx, LPAREN))
@@ -1643,7 +1630,8 @@ fn bool can_be_generic(DeclHeader* decl) @local
 }
 
 <*
- generic_decl ::= '<' (type_expr | ident_expr)* '>'
+ generic_decl ::= '<' generic_param (',' generic_param)* '>'
+ generic_param ::= CONST_IDENT | type_expr | type_expr CONST_IDENT
  @return "null if no generics are present"
  @require scope.ctx.current.kind == LESS
 *>
@@ -1654,8 +1642,9 @@ fn Node* parse_generic_decl(ContextScope scope) => @pool()
 	advance(ctx);
 	if (ctx.is(GREATER))
 	{
-		diagnostics::error(ctx.context, ctx.current.range(), "At least one parameter is required");
-		return ctx.ast.error(ctx.current.range());
+		diagnostics::error(ctx.context, ctx.current.range(), "The generic parameter list cannot be empty, it needs at least one element.");
+		advance(ctx);
+		return ctx.ast.error(start);
 	}
 
 	GenericDecl* node = ctx.ast.alloc_node(GenericDecl, start);
@@ -1665,18 +1654,80 @@ fn Node* parse_generic_decl(ContextScope scope) => @pool()
 	params.tinit();
 	while (!ctx.eof())
 	{
-		if (!ctx.is(TYPE_IDENT) && !ctx.is(CONST_IDENT) && !ctx.is(IDENT))
+		switch
 		{
-			diagnostics::error(ctx.context, ctx.current.range(), "Expected type or constant identifier in generic list");
-			node.flags.has_error = true;
-
-			skip_until(ctx, { COMMA, GREATER });
-
-			if (consume(ctx, COMMA)) continue;
-			break;
+			case ctx.is(CONST_IDENT):
+				Token tok = ctx.current;
+				advance(ctx);
+				VarDecl* param = ctx.ast.alloc_node(VarDecl, tok.range());
+				param.var_kind = VAR_GENERIC_CONST;
+				param.var_flags.is_const = true;
+				param.name.set(ctx.ident(tok));
+				params.push(param);
+			case ctx.is(COMMA):
+				diagnostics::error(ctx.context, ctx.current.range(), "Unexpected ','");
+				node.flags.has_error = true;
+			case is_type(ctx) || ctx.is(FN):
+				TokenKind first_kind = ctx.current.kind;
+				Node* type_node = parse_type_expr(scope);
+				if (!type_node || type_node.kind == ERROR)
+				{
+					node.flags.has_error = true;
+					skip_until(ctx, { COMMA, GREATER });
+				}
+				else
+				{
+					TypeExpr* te = type_node.as(TypeExpr);
+					bool is_bare_type_param = first_kind == TYPE_IDENT
+						&& te.type_kind == TYPE_IDENTIFIER
+						&& !@ok(te.unresolved.path.get())
+						&& !te.optional
+						&& (ctx.is(COMMA) || ctx.is(GREATER));
+					if (is_bare_type_param)
+					{
+						VarDecl* param = ctx.ast.alloc_node(VarDecl, te.range);
+						param.var_kind = VAR_GENERIC_TYPE;
+						param.name.set(te.unresolved.name.get()!!);
+						params.push(param);
+					}
+					else
+					{
+						node.is_typed = true;
+						VarDecl* param = ctx.ast.alloc_node(VarDecl, te.range);
+						param.var_kind = VAR_GENERIC_CONST;
+						param.var_flags.is_const = true;
+						param.type.set(type_node);
+						switch (ctx.current.kind)
+						{
+							case CONST_IDENT:
+								Token name_tok = ctx.current;
+								advance(ctx);
+								param.name.set(ctx.ident(name_tok));
+								param.range.end = name_tok.end();
+							case COMMA:
+								diagnostics::error(ctx.context, ctx.current.range(), "Unexpected ','");
+								param.flags.has_error = true;
+								node.flags.has_error = true;
+							case CT_IDENT:
+							case CT_TYPE_IDENT:
+								diagnostics::error(ctx.context, ctx.current.range(), "The generic parameter cannot be a $-prefixed name.");
+								param.flags.has_error = true;
+								node.flags.has_error = true;
+								skip_until(ctx, { COMMA, GREATER });
+							default:
+								diagnostics::error(ctx.context, ctx.current.range(), "A constant identifier was expected after the type.");
+								param.flags.has_error = true;
+								node.flags.has_error = true;
+								skip_until(ctx, { COMMA, GREATER });
+						}
+						params.push(param);
+					}
+				}
+			default:
+				diagnostics::error(ctx.context, ctx.current.range(), "Expected type or constant identifier in generic list");
+				node.flags.has_error = true;
+				skip_until(ctx, { COMMA, GREATER });
 		}
-
-		params.push(parse_expr(scope, HIGHEST));
 
 		if (!consume(ctx, COMMA))
 		{
@@ -1694,6 +1745,25 @@ fn Node* parse_generic_decl(ContextScope scope) => @pool()
 	{
 		diagnostics::error(ctx.context, ctx.missing_token_range(), "Expected '>' to close generic list");
 		node.flags.has_error = true;
+	}
+
+	foreach (param : params)
+	{
+		Node*? type_node = param.as(VarDecl).type.get();
+		if (catch type_node) continue;
+		if (type_node.kind != TYPE_EXPR) continue;
+		TypeExpr* te = type_node.as(TypeExpr);
+		if (te.type_kind != TYPE_IDENTIFIER || @ok(te.unresolved.path.get())) continue;
+		Ident*? type_name = te.unresolved.name.get();
+		if (catch type_name) continue;
+		foreach (other : params)
+		{
+			Ident*? other_name = other.as(VarDecl).name.get();
+			if (catch other_name) continue;
+			if (other_name.text != type_name.text) continue;
+			diagnostics::error(ctx.context, te.range, "The type of a generic parameter cannot be another generic parameter.");
+			break;
+		}
 	}
 
 	node.params = alloc::clone_slice(ctx.allocator, params.array_view());

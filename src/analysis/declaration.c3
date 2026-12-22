@@ -35,6 +35,7 @@ fn String signature(AnalyzerContext* ctx, Node* node, String name, bool single_l
 			return out.str_view();
 		case VAR_DECL:
 			VarDecl* vd = node.as(VarDecl);
+			if (vd.var_kind == VAR_GENERIC_TYPE) return string::tformat("type %s", name);
 			if (vd.var_flags.is_self) return string::tformat("%s %s", type_text(ctx, vd.type), name);
 			// `b` in `int a, b;` shares the type written before `a`.
 			if (try type = vd.type.get() && !node.range.contains(type.range.start)) return string::tformat("%s %s", node_text(ctx, type), text(ctx, node, single_line) ?: name);

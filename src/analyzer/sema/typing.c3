@@ -51,7 +51,7 @@ fn Type*[] generic_param_types(AnalyzerContext* context, Node* decl)
 	params.tinit();
 	foreach (p : generics.params)
 	{
-		if (p && p.kind != ERROR) params.push(context.lookup.generic_param(owner, generic_param_name(p)));
+		params.push(context.lookup.generic_param(owner, generic_param_name(p)));
 	}
 	return params.array_view();
 }

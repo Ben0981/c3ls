@@ -72,8 +72,7 @@ fn void run_variable_pass(SemaContext* ctx) => @pool()
 						foreach (i, p_node : gd.params)
 						{
 							if (i > 0) gen_suffix = string::format(ctx.allocator, "%s,", gen_suffix);
-							String pname = cursor::spelling(p_node, tmem);
-							if (pname.len == 0) pname = cursor::raw_type_identifier(p_node) ?? "";
+							String pname = query::generic_param_name(p_node);
 							gen_suffix = string::format(ctx.allocator, "%s%s", gen_suffix, pname);
 						}
 						gen_suffix = string::format(ctx.allocator, "%s>", gen_suffix);
@@ -140,6 +139,8 @@ fn ChildVisitResult sema_on_enter(Node* node, Node* parent, void* user_data) @lo
 
 	switch (node.kind)
 	{
+		case GENERIC_DECL:
+			return CONTINUE;
 		case MACRO_DECL:
 		case FN_DECL:
 			push_scope(ctx, node);

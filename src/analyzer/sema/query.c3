@@ -93,6 +93,8 @@ fn ChildVisitResult collect_scope_bindings(Node* c, Node* p, void* user_data) @l
 	}
 	switch (c.kind)
 	{
+		case GENERIC_DECL:
+			return CONTINUE;
 		case VAR_DECL:
 			if (search.loc.line < 0 || !in_own_initializer(c.as(VarDecl), search.loc)) search.out.push({ c, p });
 		case TRY_EXPR:
@@ -1251,6 +1253,7 @@ fn Type* type_of_symbol(AnalyzerContext* context, SourceFile* sf, Node* sym, Loc
 		case VAR_DECL:
 			VarDecl* vd = sym.as(VarDecl);
 			if (try type = vd.type.get()) return resolve_in_place(context, type);
+			if (vd.var_kind == VAR_GENERIC_CONST) return inherited_generic_param_type(context, sf, sym) ?? null;
 			if (try init_expr = vd.init_expr.get())
 			{
 				@resolving(sym) { return type_of(context, source_file::file_of(context, sym) ?? sf, init_expr, init_expr.range.start); };
@@ -1422,6 +1425,10 @@ fn Type* type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location 
 			}
 			Type* local_type;
 			if (sf && @ok(find_local_decl_in_file(sf, id_name, &local_type, context, effective_loc))) return local_type;
+			foreach (param : generic_params_at(context, sf, effective_loc))
+			{
+				if (generic_param_name(param) == id_name) return type_of_symbol(context, sf, param, effective_loc);
+			}
 			if (try sym = find_symbol_in_context(context, sf, id_name, effective_loc)) return type_of_symbol(context, sf, sym, effective_loc);
 			return null;
 		case ACCESS_EXPR:
@@ -2242,14 +2249,66 @@ fn GenericDecl*? generics_of(Node* node)
 fn bool is_generic_decl(AnalyzerContext* context, Node* node) => @ok(generic_params(context, node));
 
 <*
+ The section that declares the types of the generic parameters of module section `section`:
+ the first section enabled in `sf` with typed parameters of the same names, by file path and
+ then position, as c3c treats sections with the same parameter names as one generic.
+*>
+fn Node*? typed_generic_section(AnalyzerContext* context, SourceFile* sf, Node* section)
+{
+	GenericDecl* gd = generics_of(section)!;
+	Module* mod = context.modules.get(module_decl_name(section))!;
+	Node* first;
+	SourceFile* first_sf;
+	foreach (md : mod.module_decls)
+	{
+		if (!feat_enabled(context, sf, md)) continue;
+		if (try other = generics_of(md) && other.is_typed && other.params.len == gd.params.len
+			&& try md_sf = source_file::file_of(context, md))
+		{
+			bool same_names = true;
+			foreach (idx, param : gd.params)
+			{
+				if (generic_param_name(param) != generic_param_name(other.params[idx]))
+				{
+					same_names = false;
+					break;
+				}
+			}
+			if (!same_names) continue;
+			if (first)
+			{
+				bool earlier = md_sf == first_sf
+					? md.range.start.before(first.range.start)
+					: md_sf.path.compare_to(first_sf.path) < 0;
+				if (!earlier) continue;
+			}
+			first = md;
+			first_sf = md_sf;
+		}
+	}
+	return first ?: NOT_FOUND~;
+}
+
+<*
+ Type of an untyped generic constant, declared by the section that types its parameters.
+*>
+fn Type*? inherited_generic_param_type(AnalyzerContext* context, SourceFile* sf, Node* param) @local
+{
+	SourceFile* param_sf = source_file::file_of(context, param) ?? sf;
+	if (!param_sf) return NOT_FOUND~;
+	Node* section = section_node_at(param_sf, param.range.start)!;
+	GenericDecl* gd = generics_of(section)!;
+	// A parameter of a declaration's own generics is typed only where it is declared.
+	sz index = array::index_of(gd.params, param)!;
+	Node* typed = typed_generic_section(context, param_sf, section)!;
+	Node* type = generics_of(typed)!!.params[index].as(VarDecl).type.get()!;
+	return resolve_in_place(context, type);
+}
+
+<*
  Name a generic parameter is referenced by.
 *>
-fn String generic_param_name(Node* param)
-{
-	String name = cursor::spelling(param, tmem);
-	if (name.len == 0) name = cursor::raw_type_identifier(param) ?? "";
-	return name;
-}
+fn String generic_param_name(Node* param) => param.as(VarDecl).name.get().text ?? "";
 
 <*
  Generic parameters in scope at `loc`: those of the enclosing declaration,
@@ -2276,10 +2335,7 @@ fn List{Node*} generic_params_at(AnalyzerContext* context, SourceFile* sf, Locat
 	{
 		GenericDecl*? gd = generics_of(owner);
 		if (catch gd) continue;
-		foreach (p : gd.params)
-		{
-			if (p && p.kind != ERROR) params.push(p);
-		}
+		params.push_all(gd.params);
 	}
 	return params;
 }
@@ -3021,7 +3077,7 @@ fn Node*? find_generic_param(GenericDecl* gd, String name)
 {
 	foreach (param : gd.params)
 	{
-		if (param && param.kind != ERROR && generic_param_name(param) == name) return param;
+		if (generic_param_name(param) == name) return param;
 	}
 	return NOT_FOUND~;
 }
@@ -3259,14 +3315,7 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 		{
 			foreach (md : mod.module_decls)
 			{
-				if (try gd = generics_of((Node*)md))
-				{
-					foreach (param : gd.params)
-					{
-						if (!param || param.kind == ERROR) continue;
-						if (generic_param_name(param) == symbol_name) return param;
-					}
-				}
+				if (try gd = generics_of(md) && try param = find_generic_param(gd, symbol_name)) return param;
 			}
 
 			foreach (node : mod.nodes)
@@ -3274,14 +3323,7 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 				if (!node || node.kind == ERROR) continue;
 				if (!is_symbol_accessible_at(context, sf, loc, node, mod_name)) continue;
 
-				if (try gd = generics_of(node))
-				{
-					foreach (param : gd.params)
-					{
-						if (!param || param.kind == ERROR) continue;
-						if (generic_param_name(param) == symbol_name) return param;
-					}
-				}
+				if (try gd = generics_of(node) && try param = find_generic_param(gd, symbol_name)) return param;
 			}
 		}
 	};

@@ -233,6 +233,7 @@ struct GenericDecl
 {
 	inline Node node;
 	NodeArray params;
+	bool is_typed;
 }
 
 struct BodyParamDecl
