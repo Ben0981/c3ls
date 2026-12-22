@@ -35,7 +35,7 @@ fn void designators_in_generic_function_arguments() @test
 fn void generic_function_callee_resolves() @test
 {
 	String h = hover_at(11, 15);
-	assert(h.contains("fn Type first(Type[] items)"), "hover: %s", h);
+	assert(h.contains("fn Entry first(Entry[] items)"), "hover: %s", h);
 }
 
 fn void generic_function_call_has_the_instance_type() @test

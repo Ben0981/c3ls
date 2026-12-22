@@ -89,7 +89,7 @@ fn Type* substitute(AnalyzerContext* context, Type* type, GenericBinding binding
 	}
 }
 
-fn Type*[] substitute_all(AnalyzerContext* context, Type*[] types, GenericBinding binding) @local
+fn Type*[] substitute_all(AnalyzerContext* context, Type*[] types, GenericBinding binding)
 {
 	Type*[] out = alloc::new_array(tmem, Type*, types.len);
 	foreach (idx, type : types) out[idx] = substitute(context, type, binding);

@@ -155,3 +155,16 @@ fn void a_root_function_is_highlighted_as_one() @test
 	}
 	test::eq(functions, 2);
 }
+
+fn void a_generic_global_takes_its_arguments() @test
+{
+	String source = "module foo;\nstruct Foo <Type> { Type x; }\nType a, b <.Foo>;\n\nmodule bar <Type>;\nType g;\n\nmodule app;\nimport foo, bar;\nstruct Point { int px; int py; }\n\nfn void main()\n{\n\tfoo::a{Point}.px = 1;\n\tfoo::b{Point}.py = 1;\n\tbar::g{Point}.px = 1;\n}\n";
+	LspProject* proj = open(source);
+	defer close(proj);
+	foreach (access : (String[]){ "a{Point}.", "b{Point}.", "g{Point}." })
+	{
+		test::eq(labels(proj, position_of(source, access, 0, (int)access.len)), "px py");
+	}
+	String member_hover = hover::hover(proj, uri::from_file_path(tmem, PATH), position_of(source, "b{Point}.py", 0, 9))!!;
+	assert(member_hover.contains("int py"), "%s", member_hover);
+}

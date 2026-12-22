@@ -1276,11 +1276,11 @@ fn Type* type_of_symbol(AnalyzerContext* context, SourceFile* sf, Node* sym, Loc
 		case ALIAS_DECL:
 			AliasDecl* ad = sym.as(AliasDecl);
 			if (ad.alias_kind != IDENT_ALIAS) return type_of_decl(context, sym, sf, loc);
-			// `alias tmem = current_temp;` has the type of what it names.
-			Node* target = aliased_declaration(context, sym);
-			if (target != sym)
+			// `alias tmem = current_temp;` has the type of what it names, with the arguments it writes.
+			Node* target = ad.target.get() ?? null;
+			if (target)
 			{
-				@resolving(sym) { return type_of_symbol(context, source_file::file_of(context, target) ?? sf, target); };
+				@resolving(sym) { return type_of(context, source_file::file_of(context, sym) ?? sf, target, target.range.start); };
 			}
 		default:
 			break;
@@ -1291,21 +1291,14 @@ fn Type* type_of_symbol(AnalyzerContext* context, SourceFile* sf, Node* sym, Loc
 <*
  The declaration an alias of a function or variable names, through aliases of
  aliases; `node` itself for anything else. An alias whose target can't be
- resolved, or that is part of a cycle, is returned as is.
+ resolved is returned as is, and a cycle of aliases ends after `MAX_ALIAS_DEPTH` of them.
  @param [&in] node
 *>
 fn Node* aliased_declaration(AnalyzerContext* context, Node* node)
 {
-	if (node.kind != ALIAS_DECL || node.as(AliasDecl).alias_kind != IDENT_ALIAS) return node;
-	Node*? alias_target = node.as(AliasDecl).target.get();
-	SourceFile*? alias_sf = source_file::file_of(context, node);
-	if (catch alias_target, alias_sf) return node;
-	Ident* ident = alias_target.kind == IDENT_EXPR ? alias_target.as(IdentExpr).ident : null;
-	if (try target = resolve_name(context, alias_sf, alias_target, null, ident ? ident.range.start : alias_target.range.start) && target != node)
-	{
-		@resolving(node) { return aliased_declaration(context, target); };
-	}
-	return node;
+	CallTarget target = { .decl = node };
+	target.follow_aliases(context);
+	return target.decl;
 }
 
 <*
@@ -1419,6 +1412,13 @@ fn Type* type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location 
 				case PERIOD:
 					return collection;
 			}
+		case GENERIC_IDENT_EXPR:
+			GenericIdentExpr* generic = expr.as(GenericIdentExpr);
+			if (generic.left.kind != IDENT_EXPR) return null;
+			Node* decl = resolve_name(context, sf, generic.left, null, generic.left.as(IdentExpr).ident.range.start) ?? null;
+			if (!decl) return null;
+			Type* declared = canonical(context, type_of_symbol(context, sf, decl, effective_loc));
+			return substitute(context, declared, explicit_binding(context, sf, decl, generic));
 		case MAYBE_DEREF_EXPR:
 			Type* pointer = type_of(context, sf, expr.as(MaybeDerefExpr).left, effective_loc);
 			return pointer && pointer.kind == TYPE_POINTER ? pointer.inner : pointer;
@@ -1467,7 +1467,13 @@ fn Type* type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location 
 				}
 			}
 			CallTarget target = call_target(context, sf, call);
-			if (!target.decl) return null;
+			// A variable is called through the function type of its value.
+			if (!target.decl || target.decl.kind == VAR_DECL)
+			{
+				Type* callee = canonical(context, type_of(context, sf, call.callee, effective_loc));
+				if (callee && callee.kind == TYPE_POINTER) callee = canonical(context, callee.inner);
+				return callee && callee.kind == TYPE_FUNCTION ? callee.inner : null;
+			}
 			Node*? ret = return_type(target.decl);
 			if (catch ret) return macro_result_type(context, sf, call);
 			return substitute(context, bind_type_arguments(context, resolve_in_place(context, ret), target, call), target.binding);
@@ -1681,12 +1687,43 @@ fn CallTarget target_of(AnalyzerContext* context, SourceFile* sf, Node* name, Ac
 	Ident* ident = name.kind == IDENT_EXPR ? name.as(IdentExpr).ident : null;
 	Node*? named = resolve_name(context, sf, name, access, ident ? ident.range.start : name.range.start);
 	if (catch named) return {};
-	Node* decl = aliased_declaration(context, named);
+	CallTarget target = { .decl = named, .name = ident, .binding = call_binding(context, sf, named, access, generic) };
+	target.follow_aliases(context);
+	Node* decl = target.decl;
 	bool callable = decl.kind == FN_DECL || decl.kind == MACRO_DECL || (decl.kind == VAR_DECL && @ok(function_type(context, sf, decl.as(VarDecl).type.get())));
 	if (!callable) return {};
-	CallTarget target = { .decl = decl, .name = ident, .params = callable_params(context, sf, decl), .binding = call_binding(context, sf, decl, access, generic) };
-	if (access && target.params.len && @ok(receiver_type_expr(decl)) && access.left.kind != TYPE_EXPR) target.first_param = 1;
+	target.params = callable_params(context, sf, decl);
+	if (access && target.params && @ok(receiver_type_expr(decl)) && access.left.kind != TYPE_EXPR) target.first_param = 1;
 	return target;
+}
+
+<*
+ Follows the aliases of functions and variables to what they name. The arguments an alias writes, as
+ `{Point}` in `alias gp = get{Point};`, bind its target's parameters, after the alias's own parameters
+ are bound by the binding so far.
+*>
+fn void CallTarget.follow_aliases(&self, AnalyzerContext* context)
+{
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH; depth++)
+	{
+		Node* current = self.decl;
+		if (current.kind != ALIAS_DECL || current.as(AliasDecl).alias_kind != IDENT_ALIAS) return;
+		Node* target = current.as(AliasDecl).target.get() ?? null;
+		SourceFile* alias_sf = source_file::file_of(context, current) ?? null;
+		if (!target || !alias_sf) return;
+		GenericIdentExpr* written = target.kind == GENERIC_IDENT_EXPR ? target.as(GenericIdentExpr) : null;
+		Node* name = written ? written.left : target;
+		Location at = name.kind == IDENT_EXPR ? name.as(IdentExpr).ident.range.start : name.range.start;
+		Node* next = resolve_name(context, alias_sf, name, null, at) ?? null;
+		if (!next || next == current) return;
+		if (written)
+		{
+			GenericBinding inner = explicit_binding(context, alias_sf, next, written);
+			inner.args = substitute_all(context, inner.args, self.binding);
+			self.binding = inner;
+		}
+		self.decl = next;
+	}
 }
 
 <*
@@ -1736,6 +1773,15 @@ fn GenericBinding call_binding(AnalyzerContext* context, SourceFile* sf, Node* d
 		return receiver ? member_binding(context, sf, receiver, decl) : {};
 	}
 	if (!generic) return {};
+	return explicit_binding(context, sf, decl, generic);
+}
+
+<*
+ The generic parameters of `decl` bound to the arguments `generic` names it with, as `{int}` in `get{int}`.
+ @param [&in] generic
+*>
+fn GenericBinding explicit_binding(AnalyzerContext* context, SourceFile* sf, Node* decl, GenericIdentExpr* generic) @local
+{
 	Type*[] args = alloc::new_array(tmem, Type*, generic.exprs.len);
 	foreach (idx, arg : generic.exprs) args[idx] = resolve_argument(context, sf, arg, arg ? arg.range.start : generic.range.start);
 	return { generic_param_types(context, decl), args };
@@ -2931,7 +2977,12 @@ fn GenericBinding member_binding_at(AnalyzerContext* context, SourceFile* sf, Lo
 	Node*? node = node_at(sf, loc);
 	if (catch node) return {};
 	List{Node*} stack = ancestors_of(sf, node);
-	if (stack.len() < 2 || stack[^2].kind != ACCESS_EXPR) return {};
+	if (stack.len() < 2) return {};
+	if (stack[^2].kind == GENERIC_IDENT_EXPR && stack[^2].as(GenericIdentExpr).left == node)
+	{
+		return explicit_binding(context, sf, member, stack[^2].as(GenericIdentExpr));
+	}
+	if (stack[^2].kind != ACCESS_EXPR) return {};
 	AccessExpr* access = stack[^2].as(AccessExpr);
 	if (!access.member.is(node) || access.left.kind == TYPE_EXPR) return {};
 	Type* receiver = type_of(context, sf, access.left, loc);
