@@ -65,3 +65,23 @@ fn void a_shared_generic_group_is_one_reference() @test
 	LspLocation[] uses = references::find_references(&proj, uri::from_file_path(tmem, PATH), { 1, 8 }, { .includeDeclaration = true })!!;
 	test::eq(uses.len, 2);
 }
+
+fn void every_variable_is_a_declaration_of_its_module() @test
+{
+	String source = "module foo;\nint y, x;\nmodule app;\nimport foo;\nfn void main()\n{\n\tfoo::x = 1;\n\tfoo::y = 1;\n}\n";
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file(PATH, source);
+	Uri doc = uri::from_file_path(tmem, PATH);
+	LspLocation[] found = definition::goto_definition(&proj, doc, { 6, 6 })!!;
+	test::eq(found.len, 1);
+	test::eq(found[0].range.start.line, 1);
+	test::eq(found[0].range.start.character, 7);
+	String hover_text = hover::hover(&proj, doc, { 6, 6 })!!;
+	assert(hover_text.contains("int x"), "%s", hover_text);
+	DString offered;
+	offered.tinit();
+	foreach (item : completion::resolve(&proj, doc, { 6, 6 }, { .triggerKind = INVOKED })!!) offered.appendf("%s ", item.label);
+	assert(offered.str_view().contains("x"), "foo:: offers %s", offered.str_view());
+}

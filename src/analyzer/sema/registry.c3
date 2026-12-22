@@ -62,7 +62,10 @@ fn void register(AnalyzerContext* context, SourceFile* sf) => @pool()
 
 fn void register_and_dispatch(AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node)
 {
-	mod::add_node(mod, node);
+	for (Node* each = node; each; each = each.kind == VAR_DECL ? each.as(VarDecl).next : null)
+	{
+		mod::add_node(mod, each);
+	}
 
 	switch (node.kind)
 	{
