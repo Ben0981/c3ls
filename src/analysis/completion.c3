@@ -1736,124 +1736,6 @@ macro void @add_prop(items, String label, CompletionItemKind kind, String detail
 }
 
 <*
- Appends to `out` the properties of the type `type` names, as `Type::` completes them at `loc` in `sf`:
- those c3c accepts on it that the reflection docs give a meaning. A typedef adds what is a value of its
- underlying type, such as `max` or `len`; an alias is its target. A type not known before it is
- instantiated, through `$Typeof`, `$Typefrom`, a generic parameter or a `$Type` parameter, has every property.
-*>
-fn void add_type_properties(AnalyzerContext* context, SourceFile* sf, Location loc, Node* type, List{TypeProperty}* out, int depth = 0) @local
-{
-	// `METHODS` comes last: `void` has all but it.
-	const TypeProperty[*] COMMON = { ALIGNMENT, KIND, NAME, QNAME, SIZE, TYPEID, HAS_EQUALS, IS_ORDERED, METHODS };
-	const TypeProperty[*] INHERITED = { MAX, MIN, NAN, INF, LEN, MEMBERS, IS_SUBSTRUCT, VALUES, NAMES };
-	// An alias or typedef chain this long is a cycle.
-	if (depth > 32 || type.kind != TYPE_EXPR) return;
-	TypeExpr* te = type.as(TypeExpr);
-	switch (te.type_kind)
-	{
-		case TYPE_TYPEOF:
-		case TYPE_TYPEFROM:
-			out.push_all(TypeProperty::values[..]);
-		case TYPE_POINTER:
-		case TYPE_SLICE:
-			out.push_all(COMMON[..]);
-			out.push_all((TypeProperty[]){ CNAME, INNER });
-		case TYPE_ARRAY:
-		case TYPE_VECTOR:
-			out.push_all(COMMON[..]);
-			out.push_all((TypeProperty[]){ CNAME, INNER, LEN });
-		case TYPE_FUNCTION:
-			out.push_all(COMMON[..]);
-			out.push_all((TypeProperty[]){ PARAMS, RETURNS, PARAM_STRUCT });
-		case TYPE_GENERIC:
-			add_type_properties(context, sf, loc, te.generic.base, out, depth + 1);
-			out.push_all((TypeProperty[]){ GENERIC_ARGS, GENERIC_QNAME, IS_GENERIC });
-		case TYPE_IDENTIFIER:
-			Ident* name = te.unresolved.name.get() ?? null;
-			if (!name) return;
-			foreach (param : query::generic_params_at(context, sf, loc))
-			{
-				if (query::generic_param_name(param) == name.text)
-				{
-					out.push_all(TypeProperty::values[..]);
-					return;
-				}
-			}
-			if (try primitive = PrimitiveType::lookup_field(name, name.text))
-			{
-				switch
-				{
-					case primitive == VOID:
-						out.push_all(COMMON[:^1]);
-					case primitive == UNTYPEDLIST:
-						out.push_all((TypeProperty[]){ KIND, NAME, QNAME, CNAME, TYPEID, METHODS, HAS_EQUALS, IS_ORDERED });
-					case primitive.is_int():
-						out.push_all(COMMON[..]);
-						out.push_all((TypeProperty[]){ MAX, MIN });
-					case primitive.is_float():
-						out.push_all(COMMON[..]);
-						out.push_all((TypeProperty[]){ MAX, MIN, NAN, INF });
-					default:
-						out.push_all(COMMON[..]);
-				}
-				return;
-			}
-			// A `$Type` parameter of a macro stands for any type.
-			if (name.text.starts_with("$"))
-			{
-				out.push_all(TypeProperty::values[..]);
-				return;
-			}
-			Node* decl = query::decl_of(context, query::resolve(context, sf, type, loc), sf, loc) ?? null;
-			if (!decl) return;
-			switch (decl.kind)
-			{
-				case STRUCT_DECL:
-					StructDecl* sd = decl.as(StructDecl);
-					out.push_all(COMMON[..]);
-					out.push_all((TypeProperty[]){ CNAME, MEMBERS, GET_TAG, HAS_TAG });
-					if (sd.is_bitstruct) out.push_all((TypeProperty[]){ INNER, PARENT });
-					if (!sd.is_bitstruct && !sd.is_union) out.push_all((TypeProperty[]){ IS_SUBSTRUCT, PARENT });
-				case ENUM_DECL:
-					EnumDecl* ed = decl.as(EnumDecl);
-					out.push_all(COMMON[..]);
-					out.push_all((TypeProperty[]){ CNAME, INNER, GET_TAG, HAS_TAG, VALUES, LEN, NAMES, FROM_ORDINAL });
-					if (ed.is_constdef)
-					{
-						out.push_all((TypeProperty[]){ PARENT, MAX, MIN });
-					}
-					else
-					{
-						out.push(MEMBERS);
-						// The lookup names an associated value, which a plain enum has none of.
-						if (ed.assoc_params.len) out.push(LOOKUP_FIELD);
-					}
-				case INTERFACE_DECL:
-					out.push_all(COMMON[..]);
-				case TYPEDEF_DECL:
-					out.push_all(COMMON[..]);
-					out.push_all((TypeProperty[]){ CNAME, INNER, GET_TAG, HAS_TAG, PARENT });
-					Node* base = decl.as(TypedefDecl).base_type.get() ?? null;
-					SourceFile* base_file = source_file::file_of(context, decl) ?? null;
-					if (!base || !base_file) return;
-					List{TypeProperty} underlying;
-					underlying.tinit();
-					add_type_properties(context, base_file, base.range.start, base, &underlying, depth + 1);
-					foreach (prop : underlying)
-					{
-						if (array::contains(INHERITED[..], prop)) out.push(prop);
-					}
-				case ALIAS_DECL:
-					Node* target = decl.as(AliasDecl).target.get() ?? null;
-					SourceFile* target_file = source_file::file_of(context, decl) ?? null;
-					if (target && target_file) add_type_properties(context, target_file, target.range.start, target, out, depth + 1);
-				default:
-					break;
-			}
-	}
-}
-
-<*
  Left side of the access whose operator, `::` or `.`, ends right before the typed word, as the parser read it.
 *>
 fn Node*? access_base(Context* ctx, sz operator) @local
@@ -1877,101 +1759,24 @@ fn Node*? access_base(Context* ctx, sz operator) @local
 }
 
 <*
- Offers the properties of the type `type` names; the ones taking arguments as methods.
- A typeid value of the type, `of_typeid`, has them all but `typeid`.
+ Offers the properties of the compile-time `value`, as `query::ct_properties` lists them, and the methods
+ of a `typeid`. Returns false for any other value, whose completion follows its type.
+ @param [&in] ctx
 *>
-fn void provide_type_properties(Context* ctx, List{CompletionItem}* items, Node* type, bool of_typeid = false) @local
+fn bool provide_ct_properties(Context* ctx, List{CompletionItem}* items, CtValue value) @local
 {
-	List{TypeProperty} props;
+	List{CtProperty} props;
 	props.tinit();
-	add_type_properties(ctx.ws.ctx, ctx.sf, ctx.loc, type, &props);
-	HashSet{String} seen;
-	seen.tinit();
-	foreach (prop : props)
+	AccessKind access = ctx.access == STATIC ? AccessKind.STATIC : AccessKind.INSTANCE;
+	if (!query::ct_properties(ctx.ws.ctx, ctx.sf, value, access, &props)) return false;
+	foreach (prop : props) @add_prop(items, prop.name, prop.takes_arguments ? METHOD : PROPERTY, prop.type_desc, prop.doc);
+	if (value.kind == TYPEID)
 	{
-		if (of_typeid && prop == TYPEID) continue;
-		if (seen.add(prop.name)) @add_prop(items, prop.name, prop.type_desc.starts_with("fn") ? METHOD : PROPERTY, prop.type_desc, prop.doc);
+		HashSet{String} seen_methods;
+		seen_methods.tinit();
+		provide_methods_for_type(ctx, items, ctx.ws.ctx.lookup.builtin(TYPEID), &seen_methods);
 	}
-}
-
-<*
- Offers the fields of `$reflect(reflected)` that c3c accepts for what `reflected` is: a variable,
- a member through its type or a value, a function, a macro or any other expression. A type has none;
- an expression parameter, whose argument is not known, has every one.
-*>
-fn void provide_reflected_properties(Context* ctx, List{CompletionItem}* items, Node* reflected) @local
-{
-	const ReflectProperty[*] VALUE = { ALIGNMENT, SIZE, HAS_EQUALS, IS_ORDERED, TYPE };
-	const ReflectProperty[*] SYMBOL = { NAME, QNAME, HAS_TAG, GET_TAG };
-	List{ReflectProperty} props;
-	props.tinit();
-	if (reflected.kind == TYPE_EXPR) return;
-	props.push_all(VALUE[..]);
-	Location last = { reflected.range.end.line, reflected.range.end.column - 1 };
-	Node*? decl = reflected.kind == IDENT_EXPR || reflected.kind == ACCESS_EXPR ? query::resolve_symbol_at(ctx.ws.ctx, ctx.sf, last) : NOT_FOUND~;
-	if (try decl)
-	{
-		bool through_type = reflected.kind == ACCESS_EXPR && reflected.as(AccessExpr).left.kind == TYPE_EXPR;
-		switch (decl.kind)
-		{
-			case VAR_DECL:
-				VarDecl* vd = decl.as(VarDecl);
-				String name = vd.name.get().text ?? "";
-				SourceFile* decl_file = source_file::file_of(ctx.ws.ctx, decl) ?? ctx.sf;
-				bool enum_value = (query::enclosing_top_level(decl_file, decl.range.start).kind ?? NodeKind.ERROR) == ENUM_DECL;
-				switch
-				{
-					case vd.var_kind == VAR_PARAM_EXPR:
-						props.push_all(ReflectProperty::values[..]);
-					case enum_value || name.starts_with("$"):
-						break;
-					case vd.var_kind == VAR_FIELD && through_type:
-						props.push_all((ReflectProperty[]){ NAME, MEMBERS, HAS_TAG, GET_TAG, OFFSET });
-					case vd.var_kind == VAR_BITFIELD && through_type:
-						props.push_all((ReflectProperty[]){ NAME, MEMBERS, HAS_TAG, GET_TAG, BITOFFSET, BITSIZE });
-					case vd.var_kind == VAR_FIELD:
-						props.push(OFFSET);
-					case vd.var_kind == VAR_BITFIELD:
-						break;
-					case vd.var_kind == VAR_GLOBAL:
-						props.push_all(SYMBOL[..]);
-						props.push(CNAME);
-					default:
-						props.push_all(SYMBOL[..]);
-				}
-			case FN_DECL:
-				if (reflected.kind == ACCESS_EXPR && !through_type)
-				{
-					// A method through a value reflects as a member: it has an offset but no alignment.
-					props.remove_first_item(ALIGNMENT);
-					props.push(OFFSET);
-					break;
-				}
-				props.clear();
-				props.push_all((ReflectProperty[]){ NAME, QNAME, CNAME, SIZE, HAS_EQUALS, IS_ORDERED, HAS_TAG, GET_TAG, PARAM_STRUCT, TYPE });
-			case MACRO_DECL:
-				props.clear();
-				props.push_all((ReflectProperty[]){ NAME, QNAME, HAS_TAG, GET_TAG, TYPE });
-			default:
-				break;
-		}
-	}
-	HashSet{String} seen;
-	seen.tinit();
-	foreach (prop : props)
-	{
-		if (!seen.add(prop.name)) continue;
-		items.push({
-			.label = prop.name,
-			.kind = prop == GET_TAG || prop == HAS_TAG ? METHOD : PROPERTY,
-			.detail = prop.type_desc,
-			.documentation = { .value = prop.doc, .kind = MARKDOWN },
-			.insertText = prop.name,
-			.filterText = prop.name,
-			.sortText = string::tformat("0001_%s", prop.name),
-			.data = "property"
-		});
-	}
+	return true;
 }
 
 <*
@@ -1993,7 +1798,7 @@ fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 				// The parser reads the base of `Type::` as a type, whose kind gives the properties.
 				if (ctx.base && ctx.base.kind == TYPE_EXPR)
 				{
-					provide_type_properties(ctx, items, ctx.base);
+					if (try value = query::ct_value(ctx.ws.ctx, ctx.sf, ctx.base)) provide_ct_properties(ctx, items, value);
 					return true;
 				}
 				if (base_id.len)
@@ -2049,50 +1854,10 @@ fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 
 		case INSTANCE:
 			{
-				Location loc = { .line = (int)ctx.position.line, .column = (int)ctx.position.character };
-				if (Node* base = ctx.base)
+				// A compile-time value has the properties of what it is; any other value those of its type.
+				if (ctx.base)
 				{
-					if (base.kind == CT_REFLECT_EXPR)
-					{
-						provide_reflected_properties(ctx, items, base.as(CtReflectExpr).inner_expr);
-						return true;
-					}
-					// A typeid known at compile time, `X::typeid` or a `$t` holding one, reflects the type `X` itself.
-					Node* typeid_expr = base;
-					bool compile_time = base.kind == IDENT_EXPR && base_id.starts_with("$");
-					if (compile_time)
-					{
-						Location name_end = { base.range.end.line, base.range.end.column - 1 };
-						if (try decl = query::resolve_symbol_at(ctx.ws.ctx, ctx.sf, name_end) && decl.kind == VAR_DECL)
-						{
-							typeid_expr = decl.as(VarDecl).init_expr.get() ?? base;
-						}
-					}
-					if (typeid_expr.kind == ACCESS_EXPR)
-					{
-						AccessExpr* access = typeid_expr.as(AccessExpr);
-						Node* member = access.member.get() ?? null;
-						if (access.access_kind == STATIC && access.left.kind == TYPE_EXPR && member && member.kind == IDENT_EXPR && member.as(IdentExpr).ident.text == "typeid")
-						{
-							provide_type_properties(ctx, items, access.left, of_typeid: true);
-							HashSet{String} seen_methods;
-							seen_methods.tinit();
-							provide_methods_for_type(ctx, items, ctx.ws.ctx.lookup.builtin(TYPEID), &seen_methods);
-							return true;
-						}
-					}
-					Type* held = compile_time ? query::type_of(ctx.ws.ctx, ctx.sf, base, base.range.start) : null;
-					if (held && held.kind == TYPE_TYPEID)
-					{
-						foreach (prop : TypeProperty::values)
-						{
-							if (prop != TYPEID) @add_prop(items, prop.name, prop.type_desc.starts_with("fn") ? METHOD : PROPERTY, prop.type_desc, prop.doc);
-						}
-						HashSet{String} seen_methods;
-						seen_methods.tinit();
-						provide_methods_for_type(ctx, items, held, &seen_methods);
-						return true;
-					}
+					if (try value = query::ct_value(ctx.ws.ctx, ctx.sf, ctx.base) && provide_ct_properties(ctx, items, value)) return true;
 				}
 				AnalyzerContext* actx = ctx.ws.ctx;
 				Node* base_expr = ctx.base;

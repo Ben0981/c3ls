@@ -228,55 +228,52 @@ fn String? code_hover(LspProject* project, SourceFile* sf, Location loc) @local
 	Node*? ct_node = access ? access : (call_finder.found_call ? call_finder.found_call : target_node);
 	if (try ct_node && !operators.len())
 	{
+		AnalyzerContext* actx = project.workspace.ctx;
 		if (ct_node.kind == ACCESS_EXPR)
 		{
 			AccessExpr* acc = ct_node.as(AccessExpr);
 			String mem_name = acc.member.spelling();
-			if (acc.access_kind == STATIC)
+			// A property of a compile-time value: what it gives, its value when known, and its doc.
+			List{CtProperty} props;
+			props.tinit();
+			if (try left = query::ct_value(actx, sf, acc.left) && query::ct_properties(actx, sf, left, acc.access_kind, &props))
 			{
-				if (try tp = TypeProperty::lookup_field(name, mem_name))
+				foreach (prop : props)
 				{
-					String left_name = cursor::spelling(acc.left, tmem);
-					String ct_eval = macro_expand::evaluate_compile_time(project.workspace.ctx, sf, ct_node);
-					return property_hover(string::tformat("%s::%s : %s", left_name, tp.name, tp.type_desc), ct_eval, tp.doc);
+					if (prop.name != mem_name) continue;
+					Type* type;
+					String evaluated;
+					if (try value = query::ct_value(actx, sf, ct_node))
+					{
+						type = value.runtime_type(actx);
+						evaluated = string::tformat("%s", value);
+					}
+					String left_text = macro_expand::get_node_source_text(sf, acc.left);
+					String signature = string::tformat("%s%s%s : %s", left_text, acc.access_kind == STATIC ? "::" : ".", prop.name, type ? string::tformat("%s", type) : prop.type_desc);
+					return property_hover(signature, evaluated, prop.doc);
 				}
 			}
-			else
+			if (acc.access_kind == INSTANCE)
 			{
-				if (acc.member.contains(loc))
+				if (try property = ValueProperty::lookup_field(name, mem_name))
 				{
-					if (try property = ValueProperty::lookup_field(name, mem_name))
-					{
-						Type* recv_type = query::type_of(project.workspace.ctx, sf, acc.left, loc);
-						if (Type* type = query::value_property_type(project.workspace.ctx, sf, recv_type, property)) return string::tformat("```c3\n%s %s\n```\n\n%s", type, property.name, property.doc);
-					}
-					if (query::is_swizzle(mem_name))
-					{
-						if (Type* type = query::member_type(project.workspace.ctx, sf, query::type_of(project.workspace.ctx, sf, acc.left, loc), mem_name, loc)) return string::tformat("```c3\n%s %s\n```", type, mem_name);
-					}
+					Type* recv_type = query::type_of(actx, sf, acc.left, loc);
+					if (Type* type = query::value_property_type(actx, sf, recv_type, property)) return string::tformat("```c3\n%s %s\n```\n\n%s", type, property.name, property.doc);
 				}
-
-				String left_str = cursor::spelling(acc.left, tmem);
-				bool is_reflect = ((acc.left.kind == CT_REFLECT_EXPR || left_str.starts_with("$reflect")));
-				if (is_reflect)
+				if (query::is_swizzle(mem_name))
 				{
-					if (try rp = ReflectProperty::lookup_field(name, mem_name))
-					{
-						String ct_eval = macro_expand::evaluate_compile_time(project.workspace.ctx, sf, ct_node);
-						return property_hover(string::tformat("%s.%s : %s", left_str, rp.name, rp.type_desc), ct_eval, rp.doc);
-					}
+					if (Type* type = query::member_type(actx, sf, query::type_of(actx, sf, acc.left, loc), mem_name, loc)) return string::tformat("```c3\n%s %s\n```", type, mem_name);
 				}
 			}
 		}
-
-		String ct_eval = macro_expand::evaluate_compile_time(project.workspace.ctx, sf, ct_node);
-		if (ct_eval.len > 0)
+		// `$stringify` gives its argument's text; `$Typeof` the type of its expression.
+		String shown;
+		if (ct_node.kind == CT_STRINGIFY_EXPR) shown = string::tformat("\"%s\"", macro_expand::get_node_source_text(sf, ct_node.as(CtStringifyExpr).inner_expr));
+		if (ct_node.kind == TYPE_EXPR && ct_node.as(TypeExpr).type_kind == TYPE_TYPEOF)
 		{
-			DString ct_buf;
-			ct_buf.tinit();
-			ct_buf.appendf("```c3\n// Compile-Time Evaluation:\n%s\n```", ct_eval);
-			return ct_buf.str_view();
+			if (try value = query::ct_value(actx, sf, ct_node)) shown = string::tformat("%s", value);
 		}
+		if (shown.len) return string::tformat("```c3\n// Compile-Time Evaluation:\n%s\n```", shown);
 	}
 
 	List{Node*} overloads;

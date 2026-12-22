@@ -81,11 +81,11 @@ fn void run() {
 
 	LspPosition off_pos = {.line = 6,.character = 35 };
 	String h_off = hover::hover(&proj, doc_uri, off_pos)!!;
-	assert(h_off.contains("0 (bits)"));
+	assert(h_off.contains("Compile-Time Evaluation:\n0\n"), "%s", h_off);
 
 	LspPosition len_pos = {.line = 7,.character = 35 };
 	String h_len = hover::hover(&proj, doc_uri, len_pos)!!;
-	assert(h_len.contains("4 (bits)"));
+	assert(h_len.contains("Compile-Time Evaluation:\n4\n"), "%s", h_len);
 }
 
 fn void test_typeof_static_completion()
@@ -111,18 +111,22 @@ fn void run() {
 
 	bool found_align = false;
 	bool found_has_equals = false;
+	bool found_members = false;
 	bool found_generic_args = false;
 
 	foreach (item : items)
 	{
 		if (item.label == "alignment") found_align = true;
 		if (item.label == "has_equals") found_has_equals = true;
+		if (item.label == "members") found_members = true;
 		if (item.label == "generic_args") found_generic_args = true;
 	}
 
+	// `$Typeof(ent)` is the struct `Entity`, which is no generic.
 	assert(found_align);
 	assert(found_has_equals);
-	assert(found_generic_args);
+	assert(found_members);
+	assert(!found_generic_args);
 }
 
 fn void test_generic_static_completion_and_private_guard()

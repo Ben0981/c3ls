@@ -74,7 +74,7 @@ fn void check() {
 	LspPosition pos = {.line = 4,.character = 4 };
 	String h = hover::hover(&proj, doc_uri, pos)!!;
 	assert(h.contains("Compile-Time Evaluation"));
-	assert(h.contains("typeid (Point)"));
+	assert(h.contains("Compile-Time Evaluation:\nPoint\n"), "%s", h);
 }
 
 <*

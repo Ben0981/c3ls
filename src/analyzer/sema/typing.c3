@@ -106,37 +106,6 @@ fn Type*[] substitute_all(AnalyzerContext* context, Type*[] types, GenericBindin
 }
 
 <*
- Generic parameter declarations whose parameters are in scope at `loc`: the enclosing declaration's,
- those of the type a method is declared on, and the module section's, with who declares each.
-*>
-struct ScopedGenerics @local
-{
-	GenericDecl* generics;
-	Node* owner;
-}
-
-fn FixedList{ScopedGenerics, 3} generics_in_scope(AnalyzerContext* context, SourceFile* sf, Location loc) @local
-{
-	FixedList{ScopedGenerics, 3} out;
-	if (!sf) return out;
-	if (try decl = enclosing_top_level(sf, loc))
-	{
-		if (try own = generics_of(decl)) out.push({ own, decl });
-		if (try receiver = receiver_type_expr(decl) && try name = cursor::raw_type_identifier(receiver))
-		{
-			if (try type = find_type_node_in_context(context, sf, name, loc) && try own = generics_of(type)) out.push({ own, type });
-		}
-	}
-	sz section = section_at(sf, loc);
-	if (section >= 0)
-	{
-		Node* md = sf.ast.statements[sf.ast.module_decls[section]];
-		if (try own = generics_of(md)) out.push({ own, md });
-	}
-	return out;
-}
-
-<*
  The generic parameter `name` in scope at `loc`, or null.
 *>
 fn Type* generic_param_at(AnalyzerContext* context, SourceFile* sf, Location loc, String name) @local
@@ -237,22 +206,29 @@ fn Type* resolve_shape(AnalyzerContext* context, SourceFile* sf, TypeExpr* te, L
 		case TYPE_TYPEOF:
 			return type_of(context, sf, te.expr, loc);
 		case TYPE_TYPEFROM:
-			if (try value = ct_value(context, sf, te.expr) && value.kind == TYPE) return value.type;
-			return null;
+			return ct_value(context, sf, te.expr).named_type() ?? null;
 		case TYPE_FUNCTION:
-			Type* ret = resolve(context, sf, te.func.ret_type, loc) ?: lookup.builtin(VOID);
-			List{Type*} params;
-			params.tinit();
-			bool variadic;
-			foreach (param : te.func.params)
-			{
-				if (!param || param.kind != VAR_DECL) continue;
-				Type* param_type = resolve(context, sf, param.as(VarDecl).type.get() ?? null, loc);
-				if (!param_type) return null;
-				params.push(param_type);
-			}
-			return lookup.function(ret, params.array_view(), variadic);
+			return function_type_of(context, sf, te.func.ret_type, te.func.params, loc);
 	}
+}
+
+<*
+ The function type returning `ret_type` and taking `params`, as written at `loc` of `sf`; null when a
+ parameter's type is unknown.
+*>
+fn Type* function_type_of(AnalyzerContext* context, SourceFile* sf, Node* ret_type, NodeArray params, Location loc)
+{
+	Type* ret = resolve(context, sf, ret_type, loc) ?: context.lookup.builtin(VOID);
+	List{Type*} param_types;
+	param_types.tinit();
+	foreach (param : params)
+	{
+		if (!param || param.kind != VAR_DECL) continue;
+		Type* param_type = resolve(context, sf, param.as(VarDecl).type.get() ?? null, loc);
+		if (!param_type) return null;
+		param_types.push(param_type);
+	}
+	return context.lookup.function(ret, param_types.array_view(), false);
 }
 
 <*
@@ -328,8 +304,7 @@ fn FixedList{Type*, 2} alias_target_types(AnalyzerContext* context, Type* type)
 fn Type* alias_target(AnalyzerContext* context, Node* target) @local
 {
 	if (target.kind == TYPE_EXPR) return resolve_in_place(context, target);
-	if (try value = ct_value(context, source_file::file_of(context, target) ?? null, target) && value.kind == TYPE) return value.type;
-	return null;
+	return ct_value(context, source_file::file_of(context, target) ?? null, target).named_type() ?? null;
 }
 
 <*

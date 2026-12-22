@@ -212,7 +212,7 @@ fn void check_type() {
 	String h = hover::hover(&proj, doc_uri, pos)!!;
 
 	assert(h.contains("Compile-Time Evaluation"));
-	assert(h.contains("typeid (Point)"));
+	assert(h.contains("Compile-Time Evaluation:\nPoint\n"), "%s", h);
 }
 
 fn void test_compile_time_reflection_properties()
@@ -236,15 +236,15 @@ fn void main() {
 	// 1. Hover on `int::size` (line 3, col 18)
 	LspPosition int_sz_pos = {.line = 3,.character = 18 };
 	String h1 = hover::hover(&proj, doc_uri, int_sz_pos)!!;
-	assert(h1.contains("4 (bytes)"));
+	assert(h1.contains("Compile-Time Evaluation:\n4\n"), "%s", h1);
 	// 2. Hover on `double::alignment` (line 4, col 26)
 	LspPosition dbl_align_pos = {.line = 4,.character = 26 };
 	String h2 = hover::hover(&proj, doc_uri, dbl_align_pos)!!;
-	assert(h2.contains("8 (bytes)"));
+	assert(h2.contains("Compile-Time Evaluation:\n8\n"), "%s", h2);
 	// 3. Hover on `Status::len` (line 5, col 27)
 	LspPosition status_len_pos = {.line = 5,.character = 27 };
 	String h3 = hover::hover(&proj, doc_uri, status_len_pos)!!;
-	assert(h3.contains("3 (variants)"));
+	assert(h3.contains("Compile-Time Evaluation:\n3\n"), "%s", h3);
 }
 
 fn void macro_expansion_is_formatted_like_the_document()

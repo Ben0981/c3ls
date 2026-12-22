@@ -1,14 +1,10 @@
 module lsp::core::logger;
-
-import lsp::server;
-
-import std::io;
-import std::time;
-import std::collections::list;
+import lsp::server, std::io, std::time, std::collections::list, std::os::backtrace;
 
 File log_file;
 bool has_log_file = false;
 LogPriority priority_level;
+bool writing_crash;
 
 fn void init()
 {
@@ -20,12 +16,63 @@ fn void init()
 	{
 		log_file = opened;
 		has_log_file = true;
+		builtin::panic = &log_panic;
 		log::info("Logging to file: %s", server::log_path);
 	}
 	else
 	{
 		log::error("Failed to open log file: %s", server::log_path);
 	}
+}
+
+<*
+ Writes a crash to the log file, then lets the default handler report it on stderr.
+*>
+fn void log_panic(String summary, String file, String function, int line, String fmt, any[] args)
+{
+	@stack_mem(512; Allocator smem)
+	{
+		DString message;
+		message.init(smem);
+		if (fmt.len)
+		{
+			message.appendf(fmt, ...args);
+		}
+		else
+		{
+			message.append(summary);
+		}
+		write_crash(message.str_view(), file, function, line);
+	};
+	builtin::default_panic(summary, file, function, line, fmt, args);
+}
+
+<*
+ Writes the crash `message` at `file`:`line` and the current backtrace to the log file.
+ A crash while writing one only reaches stderr.
+*>
+fn void write_crash(String message, String file, String function, int line)
+{
+	if (!has_log_file || writing_crash) return;
+	writing_crash = true;
+	defer writing_crash = false;
+	(void)io::fprintfn(&log_file, "CRASH: %s (%s:%d in %s)", message, file, line, function);
+	@stack_mem(8192; Allocator smem)
+	{
+		void*[256] buffer;
+		BacktraceList? frames = backtrace::symbolize_backtrace(smem, backtrace::capture_current(&buffer));
+		if (try frames)
+		{
+			sz skipped = builtin::panic_print_backtrace_count(frames, 0);
+			foreach (idx, &frame : frames)
+			{
+				// Its own frames; Windows names them without their module.
+				if (idx < skipped || frame.function.ends_with("write_crash") || frame.function.ends_with("log_panic")) continue;
+				(void)io::fprintfn(&log_file, "  in %s", *frame);
+			}
+		}
+	};
+	(void)log_file.flush();
 }
 
 fn void flush()

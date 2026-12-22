@@ -1,6 +1,6 @@
 module lsp::primitive_table_test;
 
-import analyzer, lsp::analysis::macro_expand, std::collections::list;
+import analyzer, std::collections::list;
 
 struct AccessFinder
 {
@@ -27,7 +27,7 @@ macro String eval_for(Target target, String expr)
 	AccessFinder finder = { .text = expr };
 	foreach (stmt : sf.ast.statements) if (stmt) cursor::visit(stmt, null, { .on_enter = &find_access }, &finder);
 	assert(finder.found, "no access %s", expr);
-	return macro_expand::evaluate_compile_time(context, sf, finder.found);
+	return string::tformat("%s", query::ct_value(context, sf, finder.found)!!);
 }
 
 const Target X64 = { .os = LINUX, .arch = X86_64 };
@@ -35,8 +35,8 @@ const Target X32 = { .os = LINUX, .arch = X86 };
 
 fn void pointer_sized_types_follow_the_target() @test
 {
-	test::eq(eval_for(X64, "sz::size"), "8 (bytes)");
-	test::eq(eval_for(X32, "sz::size"), "4 (bytes)");
+	test::eq(eval_for(X64, "sz::size"), "8");
+	test::eq(eval_for(X32, "sz::size"), "4");
 	test::eq(eval_for(X64, "usz::max"), "18446744073709551615");
 	test::eq(eval_for(X32, "usz::max"), "4294967295");
 	test::eq(eval_for(X32, "iptr::min"), "-2147483648");
@@ -44,7 +44,7 @@ fn void pointer_sized_types_follow_the_target() @test
 
 fn void default_target_has_pointer_size() @test
 {
-	test::eq(eval_for({}, "uptr::size"), string::tformat("%d (bytes)", arch::ptr_size(os::current(), arch::current())));
+	test::eq(eval_for({}, "uptr::size"), string::tformat("%d", arch::ptr_size(os::current(), arch::current())));
 }
 
 fn void limits_of_128_bit_integers() @test
@@ -56,10 +56,10 @@ fn void limits_of_128_bit_integers() @test
 
 fn void every_primitive_type_has_a_size() @test
 {
-	test::eq(eval_for(X64, "float16::size"), "2 (bytes)");
-	test::eq(eval_for(X64, "bfloat::size"), "2 (bytes)");
-	test::eq(eval_for(X64, "any::size"), "16 (bytes)");
-	test::eq(eval_for(X32, "typeid::size"), "4 (bytes)");
+	test::eq(eval_for(X64, "float16::size"), "2");
+	test::eq(eval_for(X64, "bfloat::size"), "2");
+	test::eq(eval_for(X64, "any::size"), "16");
+	test::eq(eval_for(X32, "typeid::size"), "4");
 }
 
 fn void pointer_sizes_match_c3c_for_every_target() @test

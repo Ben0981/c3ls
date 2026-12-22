@@ -188,40 +188,69 @@ fn bool keyword_has_type_colon(String name)
 	return false;
 }
 
-<* Type Property Metadata *>
-enum TypeProperty : int (String name, String type_desc, String doc)
+<*
+ A kind of type a type property applies to. A vector is an `ARRAY`, a builtin other than `void`,
+ numbers and `untypedlist` is a `BUILTIN`, and `String` is a `TYPEDEF`. `GENERIC_INSTANCE` adds to
+ the kind of a generic type's instance.
+*>
+enum TypeTarget
 {
-	ALIGNMENT     { "alignment",     "sz",                  "The standard alignment of the type in bytes." },
-	KIND          { "kind",          "TypeKind",            "The category / TypeKind of the type (e.g. POINTER, STRUCT, SIGNED_INT)." },
-	NAME          { "name",          "String",              "The short unqualified name of the type as a string." },
-	QNAME         { "qname",         "String",              "The fully qualified path name of the type as a string." },
-	CNAME         { "cname",         "String",              "The external C linkage name of the type as a string." },
-	SIZE          { "size",          "sz",                  "The storage size of the type in bytes." },
-	TYPEID        { "typeid",        "typeid",              "The unique runtime / compile-time type identifier." },
-	METHODS       { "methods",       "any[]",               "Array of method names implemented for this type." },
-	HAS_EQUALS    { "has_equals",    "bool",                "True if the type implements '==' and '!='." },
-	IS_ORDERED    { "is_ordered",    "bool",                "True if the type implements comparisons (<, <=, etc.)." },
-	INNER         { "inner",         "typeid",              "Returns a typeid to an inner / pointee / base type." },
-	GENERIC_ARGS  { "generic_args",  "typeid[]",            "List of typeids representing the generic arguments used to instantiate this generic type." },
-	GENERIC_QNAME { "generic_qname", "String",              "Qualified name of the generic template." },
-	IS_GENERIC    { "is_generic",    "fn bool(any)",        "Returns true if the type was instantiated from the given generic template." },
-	MAX           { "max",           "any",                 "The maximum value for the numeric type." },
-	MIN           { "min",           "any",                 "The minimum value for the numeric type." },
-	NAN           { "nan",           "any",                 "Representation of floating point NaN." },
-	INF           { "inf",           "any",                 "Representation of floating point Infinity." },
-	MEMBERS       { "members",       "any[]",               "Compile-time list of members in the struct, union, or enum." },
-	GET_TAG       { "get_tag",       "fn any(String)",      "Retrieve the value of a compile-time @tag on the type." },
-	HAS_TAG       { "has_tag",       "fn bool(String)",     "Check if a compile-time @tag exists on the type." },
-	IS_SUBSTRUCT  { "is_substruct",  "bool",                "True if the struct has an inline member." },
-	PARENT        { "parent",        "typeid",              "The typeid of the inline member if present." },
-	VALUES        { "values",        "any[]",               "List containing all variants of the enum or constset." },
-	LEN           { "len",           "sz",                  "Number of elements in the enum, constset, array, or vector." },
-	NAMES         { "names",         "String[]",            "Array of the names of all enum variants." },
-	FROM_ORDINAL  { "from_ordinal",  "fn type(sz)",         "Converts an integer ordinal to the corresponding enum variant." },
-	LOOKUP_FIELD  { "lookup_field",  "fn any(String, any)", "Lookup an enum variant by associated field value." },
-	PARAMS        { "params",        "any[]",               "Function pointer parameter types." },
-	RETURNS       { "returns",       "typeid",              "Function pointer return type." },
-	PARAM_STRUCT  { "param_struct",  "typeid",              "Struct type mirroring the parameter list." },
+	VOID,
+	INT,
+	FLOAT,
+	BUILTIN,
+	UNTYPED_LIST,
+	POINTER,
+	SLICE,
+	ARRAY,
+	FUNCTION,
+	STRUCT,
+	UNION,
+	BITSTRUCT,
+	ENUM,
+	CONSTDEF,
+	INTERFACE,
+	TYPEDEF,
+	GENERIC_INSTANCE,
+}
+
+<* Type Property Metadata *>
+enum TypeProperty : int (String name, String type_desc, String doc, TypeTarget[] targets)
+{
+	ALIGNMENT     { "alignment",     "sz",                  "The standard alignment of the type in bytes.", { VOID, INT, FLOAT, BUILTIN, POINTER, SLICE, ARRAY, FUNCTION, STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, INTERFACE, TYPEDEF } },
+	KIND          { "kind",          "TypeKind",            "The category / TypeKind of the type (e.g. POINTER, STRUCT, SIGNED_INT).", { VOID, INT, FLOAT, BUILTIN, UNTYPED_LIST, POINTER, SLICE, ARRAY, FUNCTION, STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, INTERFACE, TYPEDEF } },
+	NAME          { "name",          "String",              "The short unqualified name of the type as a string.", { VOID, INT, FLOAT, BUILTIN, UNTYPED_LIST, POINTER, SLICE, ARRAY, FUNCTION, STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, INTERFACE, TYPEDEF } },
+	QNAME         { "qname",         "String",              "The fully qualified path name of the type as a string.", { VOID, INT, FLOAT, BUILTIN, UNTYPED_LIST, POINTER, SLICE, ARRAY, FUNCTION, STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, INTERFACE, TYPEDEF } },
+	CNAME         { "cname",         "String",              "The external C linkage name of the type as a string.", { UNTYPED_LIST, POINTER, SLICE, ARRAY, STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, TYPEDEF } },
+	SIZE          { "size",          "sz",                  "The storage size of the type in bytes.", { VOID, INT, FLOAT, BUILTIN, POINTER, SLICE, ARRAY, FUNCTION, STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, INTERFACE, TYPEDEF } },
+	TYPEID        { "typeid",        "typeid",              "The unique runtime / compile-time type identifier.", { VOID, INT, FLOAT, BUILTIN, UNTYPED_LIST, POINTER, SLICE, ARRAY, FUNCTION, STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, INTERFACE, TYPEDEF } },
+	METHODS       { "methods",       "any[]",               "Array of method names implemented for this type.", { INT, FLOAT, BUILTIN, UNTYPED_LIST, POINTER, SLICE, ARRAY, FUNCTION, STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, INTERFACE, TYPEDEF } },
+	HAS_EQUALS    { "has_equals",    "bool",                "True if the type implements '==' and '!='.", { VOID, INT, FLOAT, BUILTIN, UNTYPED_LIST, POINTER, SLICE, ARRAY, FUNCTION, STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, INTERFACE, TYPEDEF } },
+	IS_ORDERED    { "is_ordered",    "bool",                "True if the type implements comparisons (<, <=, etc.).", { VOID, INT, FLOAT, BUILTIN, UNTYPED_LIST, POINTER, SLICE, ARRAY, FUNCTION, STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, INTERFACE, TYPEDEF } },
+	INNER         { "inner",         "typeid",              "Returns a typeid to an inner / pointee / base type.", { POINTER, SLICE, ARRAY, BITSTRUCT, ENUM, CONSTDEF, TYPEDEF } },
+	GENERIC_ARGS  { "generic_args",  "typeid[]",            "List of typeids representing the generic arguments used to instantiate this generic type.", { GENERIC_INSTANCE } },
+	GENERIC_QNAME { "generic_qname", "String",              "Qualified name of the generic template.", { GENERIC_INSTANCE } },
+	IS_GENERIC    { "is_generic",    "fn bool(any)",        "Returns true if the type was instantiated from the given generic template.", { GENERIC_INSTANCE } },
+	MAX           { "max",           "any",                 "The maximum value for the numeric type.", { INT, FLOAT, CONSTDEF } },
+	MIN           { "min",           "any",                 "The minimum value for the numeric type.", { INT, FLOAT, CONSTDEF } },
+	NAN           { "nan",           "any",                 "Representation of floating point NaN.", { FLOAT } },
+	INF           { "inf",           "any",                 "Representation of floating point Infinity.", { FLOAT } },
+	MEMBERS       { "members",       "any[]",               "Compile-time list of members in the struct, union, or enum.", { STRUCT, UNION, BITSTRUCT, ENUM } },
+	GET_TAG       { "get_tag",       "fn any(String)",      "Retrieve the value of a compile-time @tag on the type.", { STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, TYPEDEF } },
+	HAS_TAG       { "has_tag",       "fn bool(String)",     "Check if a compile-time @tag exists on the type.", { STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, TYPEDEF } },
+	IS_SUBSTRUCT  { "is_substruct",  "bool",                "True if the struct has an inline member.", { STRUCT } },
+	PARENT        { "parent",        "typeid",              "The typeid of the inline member if present.", { STRUCT, BITSTRUCT, CONSTDEF, TYPEDEF } },
+	VALUES        { "values",        "any[]",               "List containing all variants of the enum or constset.", { ENUM, CONSTDEF } },
+	LEN           { "len",           "sz",                  "Number of elements in the enum, constset, array, or vector.", { ARRAY, ENUM, CONSTDEF } },
+	NAMES         { "names",         "String[]",            "Array of the names of all enum variants.", { ENUM, CONSTDEF } },
+	FROM_ORDINAL  { "from_ordinal",  "fn type(sz)",         "Converts an integer ordinal to the corresponding enum variant.", { ENUM, CONSTDEF } },
+	LOOKUP_FIELD  { "lookup_field",  "fn any(String, any)", "Lookup an enum variant by associated field value.", { ENUM } },
+	PARAMS        { "params",        "any[]",               "Function pointer parameter types.", { FUNCTION } },
+	RETURNS       { "returns",       "typeid",              "Function pointer return type.", { FUNCTION } },
+	PARAM_STRUCT  { "param_struct",  "typeid",              "Struct type mirroring the parameter list.", { FUNCTION } },
+	TAGS          { "tags",          "String[]",            "The names of the `@tag` attributes on the type.", { STRUCT, UNION, BITSTRUCT, ENUM, CONSTDEF, TYPEDEF } },
+	IS_ANONYMOUS  { "is_anonymous",  "bool",                "Whether the struct, union or bitstruct is an unnamed one declared inside another.", { STRUCT, UNION, BITSTRUCT } },
+	IS_NESTED     { "is_nested",     "bool",                "Whether the struct, union or bitstruct is declared inside another.", { STRUCT, UNION, BITSTRUCT } },
 }
 
 <* Properties the language gives values of some types, such as `len` of a slice. *>
@@ -402,6 +431,8 @@ enum BuiltinConstant : int (String name, String doc)
 	C_LONG_LONG_SIZE        { "C_LONG_LONG_SIZE",        "Size in bits of the C `long long` type on the target, as an `int`." },
 	C_CHAR_IS_SIGNED        { "C_CHAR_IS_SIGNED",        "Whether the C `char` type is signed on the target, as a `bool`." },
 	REGISTER_SIZE           { "REGISTER_SIZE",           "Size in bits of an integer register on the target, as an `int`." },
+	POINTER_SIZE            { "POINTER_SIZE",            "Size in bits of a pointer on the target, as an `int`." },
+	VECTOR_SIZE             { "VECTOR_SIZE",             "Size in bits of the target's SIMD vector registers, as an `int`; 0 when it has none." },
 	MAX_VECTOR_SIZE         { "MAX_VECTOR_SIZE",         "Largest vector size in bits the build allows, as an `int`." },
 	JMP_BUF_SIZE            { "JMP_BUF_SIZE",            "Number of `uptr` elements in a C `jmp_buf` on the target, as an `int`. Sizes `libc::JmpBuf`." },
 	ARCH_TYPE               { "ARCH_TYPE",               "The target architecture as an ordinal of `env::ArchType`, as an `int`. `env::ARCH_TYPE` holds the enum value." },
@@ -435,24 +466,51 @@ enum DocTag : int (String name, String syntax, String doc)
 	PURE       { "pure",       "@pure",                                                             "Declares that the function does not change global variables, so it may not call a function known to be impure. The compiler might not detect a wrong `@pure`." },
 }
 
-<* Reflection Property Metadata *>
-enum ReflectProperty : int (String name, String type_desc, String doc)
+<*
+ What a `$reflect` property applies to. A member or bitfield is reached through a value, as `p.x`,
+ or through its type, as `Point.x`; a method through a value reflects as a member. A parameter, typed
+ or not, is an entry of a `params` list.
+*>
+enum ReflectTarget
 {
-	ALIGNMENT    { "alignment",    "sz",             "The standard alignment of the expression in bytes." },
-	BITOFFSET    { "bitoffset",    "sz",             "The bit offset of a bitstruct member within its backing type." },
-	BITSIZE      { "bitsize",      "sz",             "The size in bits of a bitstruct member." },
-	CNAME        { "cname",        "String",         "The external linker name of the symbol." },
-	GET_TAG      { "get_tag",      "fn any(String)", "Retrieve the value of a compile-time tag on the expression." },
-	HAS_TAG      { "has_tag",      "fn bool(String)","Check if a compile-time tag exists on the expression." },
-	NAME         { "name",         "String",         "The unqualified local name of the symbol." },
-	OFFSET       { "offset",       "sz",             "The byte offset of a member in a struct." },
-	PARAM_STRUCT { "param_struct", "typeid",         "The parameter struct type for a function." },
-	QNAME        { "qname",        "String",         "The fully qualified path name of the symbol." },
-	SIZE         { "size",         "sz",             "The size of the expression in bytes." },
-	TYPE         { "type",         "typeid",         "The runtime typeid of the reflected expression." },
-	HAS_EQUALS   { "has_equals",   "bool",           "Whether `==` and `!=` work on the type of the reflected expression." },
-	IS_ORDERED   { "is_ordered",   "bool",           "Whether all comparisons work on the type of the reflected expression." },
-	MEMBERS      { "members",      "untyped list",   "Compile-time list of the members of the reflected member's type, as `Type::members`; empty for a type without members." },
+	EXPRESSION,
+	LOCAL,
+	GLOBAL,
+	MEMBER_OF_VALUE,
+	BITFIELD_OF_VALUE,
+	MEMBER_OF_TYPE,
+	BITFIELD_OF_TYPE,
+	FUNCTION,
+	METHOD_OF_VALUE,
+	MACRO,
+	PARAM,
+	UNTYPED_PARAM,
+}
+
+<* Reflection Property Metadata *>
+enum ReflectProperty : int (String name, String type_desc, String doc, ReflectTarget[] targets)
+{
+	ALIGNMENT     { "alignment",     "sz",              "The standard alignment of the expression in bytes.", { EXPRESSION, LOCAL, GLOBAL, MEMBER_OF_VALUE, BITFIELD_OF_VALUE, MEMBER_OF_TYPE, BITFIELD_OF_TYPE, PARAM } },
+	BITOFFSET     { "bitoffset",     "sz",              "The bit offset of a bitstruct member within its backing type.", { BITFIELD_OF_TYPE } },
+	BITSIZE       { "bitsize",       "sz",              "The size in bits of a bitstruct member.", { BITFIELD_OF_TYPE } },
+	CNAME         { "cname",         "String",          "The external linker name of the symbol.", { GLOBAL, FUNCTION } },
+	GET_TAG       { "get_tag",       "fn any(String)",  "Retrieve the value of a compile-time tag on the expression.", { LOCAL, GLOBAL, MEMBER_OF_TYPE, BITFIELD_OF_TYPE, FUNCTION, MACRO, PARAM, UNTYPED_PARAM } },
+	HAS_TAG       { "has_tag",       "fn bool(String)", "Check if a compile-time tag exists on the expression.", { LOCAL, GLOBAL, MEMBER_OF_TYPE, BITFIELD_OF_TYPE, FUNCTION, MACRO, PARAM, UNTYPED_PARAM } },
+	NAME          { "name",          "String",          "The unqualified local name of the symbol.", { LOCAL, GLOBAL, MEMBER_OF_TYPE, BITFIELD_OF_TYPE, FUNCTION, MACRO, PARAM, UNTYPED_PARAM } },
+	OFFSET        { "offset",        "sz",              "The byte offset of a member in a struct.", { MEMBER_OF_VALUE, MEMBER_OF_TYPE, METHOD_OF_VALUE } },
+	PARAM_STRUCT  { "param_struct",  "typeid",          "The parameter struct type for a function.", { FUNCTION } },
+	QNAME         { "qname",         "String",          "The fully qualified path name of the symbol.", { LOCAL, GLOBAL, FUNCTION, MACRO } },
+	SIZE          { "size",          "sz",              "The size of the expression in bytes.", { EXPRESSION, LOCAL, GLOBAL, MEMBER_OF_VALUE, BITFIELD_OF_VALUE, MEMBER_OF_TYPE, BITFIELD_OF_TYPE, FUNCTION, METHOD_OF_VALUE, PARAM } },
+	TYPE          { "type",          "typeid",          "The runtime typeid of the reflected expression.", { EXPRESSION, LOCAL, GLOBAL, MEMBER_OF_VALUE, BITFIELD_OF_VALUE, MEMBER_OF_TYPE, BITFIELD_OF_TYPE, FUNCTION, METHOD_OF_VALUE, MACRO, PARAM } },
+	HAS_EQUALS    { "has_equals",    "bool",            "Whether `==` and `!=` work on the type of the reflected expression.", { EXPRESSION, LOCAL, GLOBAL, MEMBER_OF_VALUE, BITFIELD_OF_VALUE, MEMBER_OF_TYPE, BITFIELD_OF_TYPE, FUNCTION, METHOD_OF_VALUE, PARAM } },
+	IS_ORDERED    { "is_ordered",    "bool",            "Whether all comparisons work on the type of the reflected expression.", { EXPRESSION, LOCAL, GLOBAL, MEMBER_OF_VALUE, BITFIELD_OF_VALUE, MEMBER_OF_TYPE, BITFIELD_OF_TYPE, FUNCTION, METHOD_OF_VALUE, PARAM } },
+	MEMBERS       { "members",       "untyped list",    "Compile-time list of the members of the reflected member's type, as `Type::members`; empty for a type without members.", { MEMBER_OF_TYPE, BITFIELD_OF_TYPE } },
+	RETURNS       { "returns",       "typeid",          "The return type of the reflected function or macro.", { FUNCTION, MACRO } },
+	PARAMS        { "params",        "untyped list",    "Compile-time list of the parameters of the reflected function or macro.", { FUNCTION, MACRO } },
+	TAGS          { "tags",          "String[]",        "The names of the `@tag` attributes on the reflected symbol or member.", { LOCAL, GLOBAL, MEMBER_OF_TYPE, BITFIELD_OF_TYPE, FUNCTION, MACRO, PARAM, UNTYPED_PARAM } },
+	IS_ANONYMOUS  { "is_anonymous",  "bool",            "Whether the member is an unnamed struct, union or bitstruct inside its type.", { MEMBER_OF_TYPE, BITFIELD_OF_TYPE } },
+	IS_NESTED     { "is_nested",     "bool",            "Whether the member is a struct, union or bitstruct declared inside its type.", { MEMBER_OF_TYPE, BITFIELD_OF_TYPE } },
+	DEFAULT_VALUE { "default_value", "any",             "The default value of the parameter; check it with `$defined` first, as one without a default has none.", { PARAM, UNTYPED_PARAM } },
 }
 
 bitstruct AttributeTargetMask : ushort

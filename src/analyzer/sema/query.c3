@@ -1257,6 +1257,10 @@ fn Type* type_of_symbol(AnalyzerContext* context, SourceFile* sf, Node* sym, Loc
 	if (!sym) return null;
 	switch (sym.kind)
 	{
+		case FN_DECL:
+			FnDecl* fd = sym.as(FnDecl);
+			SourceFile* fn_file = source_file::file_of(context, sym) ?? sf;
+			return function_type_of(context, fn_file, fd.ret_type, fd.params, sym.range.start);
 		case VAR_DECL:
 			VarDecl* vd = sym.as(VarDecl);
 			if (try type = vd.type.get()) return resolve_in_place(context, type);
@@ -1440,50 +1444,11 @@ fn Type* type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location 
 			return null;
 		case ACCESS_EXPR:
 			AccessExpr* acc = expr.as(AccessExpr);
-			// `T::kind` is a TypeKind whatever `T` is, even a compile-time `$Type`.
-			if (acc.access_kind == STATIC && @ok(acc.member.get()))
+			// A property of a type or of a reflected symbol folds at compile time; `len` also of a list.
+			String member = acc.member.spelling();
+			if (@ok(TypeProperty::lookup_field(name, member)) || @ok(ReflectProperty::lookup_field(name, member)) || member == ValueProperty.LEN.name)
 			{
-				if (try prop = TypeProperty::lookup_field(name, acc.member.spelling()))
-				{
-					switch (prop)
-					{
-						case VALUES:
-							Type* type = type_of(context, sf, acc.left, effective_loc);
-							return type ? lookup.slice_of(type) : null;
-						case MAX:
-						case MIN:
-						case NAN:
-						case INF:
-							return type_of(context, sf, acc.left, effective_loc);
-						case ALIGNMENT:
-						case SIZE:
-						case LEN:
-							return lookup.builtin(SZ);
-						case HAS_EQUALS:
-						case IS_ORDERED:
-						case IS_SUBSTRUCT:
-							return lookup.builtin(BOOL);
-						case TYPEID:
-						case INNER:
-						case PARENT:
-						case RETURNS:
-						case PARAM_STRUCT:
-							return lookup.builtin(TYPEID);
-						case GENERIC_ARGS:
-							return lookup.slice_of(lookup.builtin(TYPEID));
-						case NAME:
-						case QNAME:
-						case CNAME:
-						case GENERIC_QNAME:
-							return lookup.string;
-						case NAMES:
-							return lookup.slice_of(lookup.string);
-						case KIND:
-							return named_type(context, sf, effective_loc, "TypeKind");
-						default:
-							break;
-					}
-				}
+				if (try value = ct_value(context, sf, expr)) return value.runtime_type(context);
 			}
 			Type* parent_type = type_of(context, sf, acc.left, effective_loc);
 			if (!parent_type) return null;
@@ -1515,7 +1480,7 @@ fn Type* type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location 
 <*
  The type named `name` at `loc` of `sf`, as `String` for a string literal; without a declaration when none is visible.
 *>
-fn Type* named_type(AnalyzerContext* context, SourceFile* sf, Location loc, String name) @local
+fn Type* named_type(AnalyzerContext* context, SourceFile* sf, Location loc, String name)
 {
 	if (try decl = find_type_node_in_context(context, sf, name, loc)) return type_of_decl(context, decl, sf, loc);
 	return context.lookup.named(name, name);
@@ -2315,6 +2280,37 @@ fn Type*? inherited_generic_param_type(AnalyzerContext* context, SourceFile* sf,
 fn String generic_param_name(Node* param) => param.as(VarDecl).name.get().text ?? "";
 
 <*
+ Generic parameter declarations whose parameters are in scope at `loc`: the enclosing declaration's,
+ those of the type a method is declared on, and the module section's, with who declares each.
+*>
+struct ScopedGenerics @local
+{
+	GenericDecl* generics;
+	Node* owner;
+}
+
+fn FixedList{ScopedGenerics, 3} generics_in_scope(AnalyzerContext* context, SourceFile* sf, Location loc)
+{
+	FixedList{ScopedGenerics, 3} out;
+	if (!sf) return out;
+	if (try decl = enclosing_top_level(sf, loc))
+	{
+		if (try own = generics_of(decl)) out.push({ own, decl });
+		if (try receiver = receiver_type_expr(decl) && try name = cursor::raw_type_identifier(receiver))
+		{
+			if (try type = find_type_node_in_context(context, sf, name, loc) && try own = generics_of(type)) out.push({ own, type });
+		}
+	}
+	sz section = section_at(sf, loc);
+	if (section >= 0)
+	{
+		Node* md = sf.ast.statements[sf.ast.module_decls[section]];
+		if (try own = generics_of(md)) out.push({ own, md });
+	}
+	return out;
+}
+
+<*
  Generic parameters in scope at `loc`: those of the enclosing declaration,
  of the type a method is declared on, and of the module section.
 *>
@@ -2322,25 +2318,7 @@ fn List{Node*} generic_params_at(AnalyzerContext* context, SourceFile* sf, Locat
 {
 	List{Node*} params;
 	params.tinit();
-	if (!sf) return params;
-	// The declaration, the type a method is declared on, and the module section.
-	FixedList{Node*, 3} owners;
-	if (try decl = enclosing_top_level(sf, loc))
-	{
-		owners.push(decl);
-		if (try receiver = receiver_type_expr(decl))
-		{
-			if (try type = find_type_node_in_context(context, sf, cursor::raw_type_identifier(receiver) ?? "")) owners.push(type);
-		}
-	}
-	sz section = section_at(sf, loc);
-	if (section >= 0) owners.push(sf.ast.statements[sf.ast.module_decls[section]]);
-	foreach (owner : owners)
-	{
-		GenericDecl*? gd = generics_of(owner);
-		if (catch gd) continue;
-		params.push_all(gd.params);
-	}
+	foreach (scoped : generics_in_scope(context, sf, loc)) params.push_all(scoped.generics.params);
 	return params;
 }
 
