@@ -95,6 +95,8 @@ struct ParseContext
 	Token current;
 	int pos;
 	Visibility current_section_visibility;
+	<* Generic parameters of the current module section, or its `<.name>`; null when it has neither. *>
+	Node* section_generics;
 }
 
 struct DeclInfo

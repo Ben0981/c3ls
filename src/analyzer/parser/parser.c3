@@ -376,6 +376,7 @@ fn void parse(ParseContext* ctx, SourceFile* source_file) => @pool()
 	ctx.ast = &source_file.ast;
 	ctx.context.current_source_file = source_file;
 	ctx.current_section_visibility = Visibility.PUBLIC;
+	ctx.section_generics = null;
 
 	if (ctx.lexer.tokens.last()!!.kind != EOF) return;
 
@@ -398,6 +399,7 @@ fn void parse(ParseContext* ctx, SourceFile* source_file) => @pool()
 			// through the declaration, whose range covers it.
 			if (attach_contract(ctx, node, ctx.contract))
 			{
+				check_extension_contract(ctx, node, ctx.contract.as(ContractDecl));
 				ctx.ast.statements.remove_last_item(ctx.contract);
 				node.range.start = ctx.contract.range.start;
 			}
@@ -448,9 +450,10 @@ fn void apply_section_visibility_default(ParseContext* ctx, Node* node)
 		}
 	}
 
-	if (!has_explicit_vis)
+	if (has_explicit_vis) return;
+	for (Node* each = node; each; each = each.kind == VAR_DECL ? each.as(VarDecl).next : null)
 	{
-		node.visibility = ctx.current_section_visibility;
+		each.visibility = ctx.current_section_visibility;
 	}
 }
 
@@ -526,6 +529,7 @@ fn Node* parse_top_level_statement(ParseContext* ctx)
 			if (node && node.kind == MODULE_DECL)
 			{
 				update_section_visibility(ctx, node.as(ModuleDecl));
+				ctx.section_generics = node.header().generics.get() ?? null;
 			}
 		case IMPORT:
 			node = parse_import_decl(scope);

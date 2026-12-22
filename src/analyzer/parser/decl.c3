@@ -719,7 +719,19 @@ fn Node* parse_var_decl(ContextScope scope, Node* type = null)
 		tail_node.range.end = ctx.peek(-1).end();
 
 		if (flags.is_expr) break;
+		bool has_tail = @ok(var_node.generics.get()) || var_node.attributes;
+		if (has_tail && var_node.var_kind == VAR_GLOBAL && ctx.is(COMMA)) diagnostics::error(ctx.context, ctx.current.range(), "Expected ';'");
 		if (!consume(ctx, COMMA)) break;
+	}
+
+	if (tail_node && tail_node.var_kind == VAR_GLOBAL)
+	{
+		for (VarDecl* each = head_node; each != tail_node; each = each.next.as(VarDecl))
+		{
+			each.generics = tail_node.generics;
+			each.attributes = tail_node.attributes;
+			each.visibility = tail_node.visibility;
+		}
 	}
 
 	if (!flags.skip_eos)
@@ -1604,13 +1616,87 @@ fn void parse_decl_tail(ContextScope scope, DeclHeader* decl)
 	ParseContext* ctx = scope.ctx;
 	if (ctx.is(LESS))
 	{
-		decl.generics.set(parse_generic_decl(scope));
+		Node* generics = parse_generic_decl(scope);
+		decl.generics.set(generics);
+		bool is_extension = generics.kind == GENERIC_EXTEND_DECL;
 		if (!can_be_generic(decl))
 		{
-			diagnostics::error(ctx.context, decl.name.get().range ?? decl.range, "This declaration cannot be generic.");
+			Range position = is_extension ? generics.range : decl.name.get().range ?? decl.range;
+			diagnostics::error(ctx.context, position, "This declaration cannot be generic.");
+		}
+		else if (is_extension && decl.kind != MODULE_DECL && ctx.section_generics)
+		{
+			String name = generics.as(GenericExtendDecl).name.text;
+			if (ctx.section_generics.kind == GENERIC_DECL)
+			{
+				diagnostics::error(ctx.context, generics.range, string::tformat("'<.%s>' cannot be used inside a generic module.", name));
+			}
+			else if (ctx.section_generics.kind == GENERIC_EXTEND_DECL)
+			{
+				String section_name = ctx.section_generics.as(GenericExtendDecl).name.text;
+				diagnostics::error(ctx.context, generics.range, string::tformat("'<.%s>' cannot be used inside a module that already uses <.%s>.", name, section_name));
+			}
 		}
 	}
 	decl.attributes = parse_attributes(scope, decl);
+}
+
+<*
+ Reports a `@require` in the contract of a declaration that extends a generic group: the constraints
+ belong to the group's first declaration. A function or macro keeps its own `@require`.
+ @param [&in] node
+ @param [&in] contract
+*>
+fn void check_extension_contract(ParseContext* ctx, Node* node, ContractDecl* contract)
+{
+	if (!contract.requires || !node.kind.has_decl_header()) return;
+	DeclHeader* decl = node.header();
+	Node* generics = decl.generics.get() ?? null;
+	if (node.kind == MODULE_DECL)
+	{
+		if (!generics || generics.kind != GENERIC_EXTEND_DECL) return;
+		diagnostics::error(ctx.context, generics.range, "Generic constraints must be placed on the first declaration of the generic group, not on a later extension.");
+		return;
+	}
+	if (node.kind == FN_DECL || node.kind == MACRO_DECL || !can_be_generic(decl)) return;
+	Node* group = generics ?: ctx.section_generics;
+	if (!group || group.kind != GENERIC_EXTEND_DECL) return;
+	// The error points at the `@require` tag, the token before its condition.
+	Range position = contract.requires[0].range;
+	Token[] tokens = ctx.lexer.tokens.array_view();
+	foreach_r (idx, token : tokens[:ctx.pos])
+	{
+		if (idx > 0 && token.start == position.start)
+		{
+			position = tokens[idx - 1].range();
+			break;
+		}
+	}
+	diagnostics::error(ctx.context, position, "Generic constraints must be placed on the first declaration of the generic group, not on an extension.");
+}
+
+<*
+ Moves past the `>` closing a broken generic list, when one comes before what the declaration continues
+ with: its body, `=` or `;`.
+*>
+fn void skip_past_list_close(ParseContext* ctx) @local
+{
+	for (int ahead = 0;; ahead++)
+	{
+		switch (ctx.peek(ahead).kind)
+		{
+			case GREATER:
+				for (int skipped = 0; skipped <= ahead; skipped++) advance(ctx);
+				return;
+			case LBRACE:
+			case EQ:
+			case EOS:
+			case EOF:
+				return;
+			default:
+				break;
+		}
+	}
 }
 
 <*
@@ -1630,8 +1716,9 @@ fn bool can_be_generic(DeclHeader* decl) @local
 }
 
 <*
- generic_decl ::= '<' generic_param (',' generic_param)* '>'
+ generic_decl ::= '<' generic_param (',' generic_param)* '>' | '<' '.' generic_root '>'
  generic_param ::= CONST_IDENT | type_expr | type_expr CONST_IDENT
+ generic_root ::= TYPE_IDENT | IDENT | CONST_IDENT | AT_IDENT
  @return "null if no generics are present"
  @require scope.ctx.current.kind == LESS
 *>
@@ -1645,6 +1732,32 @@ fn Node* parse_generic_decl(ContextScope scope) => @pool()
 		diagnostics::error(ctx.context, ctx.current.range(), "The generic parameter list cannot be empty, it needs at least one element.");
 		advance(ctx);
 		return ctx.ast.error(start);
+	}
+	if (consume(ctx, DOT))
+	{
+		switch (ctx.current.kind)
+		{
+			case TYPE_IDENT:
+			case IDENT:
+			case CONST_IDENT:
+			case AT_IDENT:
+				break;
+			default:
+				diagnostics::error(ctx.context, ctx.current.range(), "A generic extension must be followed by an identifier, e.g. '<.Foo>' or '<.my_global>'.");
+				skip_past_list_close(ctx);
+				return ctx.ast.error(start);
+		}
+		GenericExtendDecl* extension = ctx.ast.alloc_node(GenericExtendDecl, start);
+		extension.name = ctx.ident(ctx.current);
+		advance(ctx);
+		if (!consume(ctx, GREATER))
+		{
+			diagnostics::error(ctx.context, ctx.current.range(), "Expected the end '>' here");
+			extension.flags.has_error = true;
+			skip_past_list_close(ctx);
+		}
+		extension.range.end = ctx.peek(-1).end();
+		return extension;
 	}
 
 	GenericDecl* node = ctx.ast.alloc_node(GenericDecl, start);

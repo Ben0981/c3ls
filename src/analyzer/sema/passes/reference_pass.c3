@@ -47,8 +47,6 @@ fn ChildVisitResult check_reference(Node* node, Node* parent, void* user_data) @
 	AnalyzerContext* context = check.scope.context;
 	switch (node.kind)
 	{
-		case MODULE_DECL:
-			check_generic_section_types(context, node.as(ModuleDecl));
 		case TYPE_EXPR:
 			check_type_reference(check, node.as(TypeExpr));
 		case FEATDEF_DECL:
@@ -62,22 +60,6 @@ fn ChildVisitResult check_reference(Node* node, Node* parent, void* user_data) @
 			break;
 	}
 	return RECURSE;
-}
-
-fn void check_generic_section_types(AnalyzerContext* context, ModuleDecl* md) @local
-{
-	GenericDecl*? gd = query::generics_of(md);
-	if (catch gd) return;
-	if (!gd.is_typed) return;
-	SourceFile* sf = context.current_source_file;
-	if (!query::feat_enabled(context, sf, md)) return;
-	Node* typed = query::typed_generic_section(context, sf, md) ?? md;
-	if (typed == md) return;
-	diagnostics::error(context, gd.range, "The generic parameter types may only be declared in one place.");
-	if ((source_file::file_of(context, typed) ?? null) == sf)
-	{
-		diagnostics::diagnose(context, query::generics_of(typed)!!.range, NOTE, "They were already declared here.");
-	}
 }
 
 fn void check_type_reference(ReferenceCheck* check, TypeExpr* te) @local

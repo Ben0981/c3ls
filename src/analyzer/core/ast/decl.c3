@@ -236,6 +236,15 @@ struct GenericDecl
 	bool is_typed;
 }
 
+<*
+ `<.name>`: joins the generic group of the declaration `name`, whose parameters it takes.
+*>
+struct GenericExtendDecl
+{
+	inline Node node;
+	Ident* name;
+}
+
 struct BodyParamDecl
 {
 	inline Node node;

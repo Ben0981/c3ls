@@ -95,8 +95,11 @@ fn void? visit_decls(Node* node, Walk* walk) @private
 	if (try contract = contract(node)) walk.node(contract)!;
 	if (node.kind.has_decl_header())
 	{
-		walk.opt(node.header().generics)!;
-		walk.all(node.header().attributes)!;
+		// `a` in `int a, b @private;` shares the generics and attributes of `b`.
+		Node* generics = node.header().generics.get() ?? null;
+		NodeArray attributes = node.header().attributes;
+		if (generics && node.range.contains_range(generics.range)) walk.node(generics)!;
+		if (attributes && node.range.contains_range(attributes[0].range)) walk.all(attributes)!;
 	}
 	switch (node.kind)
 	{

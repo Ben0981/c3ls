@@ -78,8 +78,6 @@ fn void reports_generic_param_syntax_and_conflict_errors() @test
 		"module foo <$Type>; struct Bar { int x; }",
 		"module foo <Type X, Type>; struct Bar { int x; }",
 		"module foo <Type, Type X>; struct Bar { int x; }",
-		"module foo <int X>; struct A { int x; }\nmodule foo <int X>; struct B { int x; }",
-		"module foo <A>; macro get() => A;\nmodule foo <int A>; struct Abc { int x; }\nmodule foo <char A>; struct Def { int x; }",
 	};
 	String[] expected = {
 		"The generic parameter list cannot be empty",
@@ -90,8 +88,6 @@ fn void reports_generic_param_syntax_and_conflict_errors() @test
 		"A constant identifier was expected after the type.",
 		"The type of a generic parameter cannot be another generic parameter.",
 		"The type of a generic parameter cannot be another generic parameter.",
-		"The generic parameter types may only be declared in one place.",
-		"The generic parameter types may only be declared in one place.",
 	};
 	foreach (i, src : bad_sources)
 	{
@@ -159,31 +155,48 @@ macro bool is_disabled()
 	assert(hl.len == 3, "highlights: %d", hl.len);
 }
 
-fn void inherits_param_type_across_sections_and_files() @test
+fn void sections_with_the_same_parameters_are_separate_groups() @test
 {
-	String a = `module foo <COLOR>;
-macro get() => COLOR;
-`;
-	String b = `module colors;
-enum Color { RED, GREEN }
-`;
-	String c = `module foo <Color COLOR>;
-import colors;
-struct Holder { int x; }
-`;
+	String[] sources = {
+		"module foo <int X>; struct Aa { int x; }\nmodule foo <int X>; struct Bb { int x; }",
+		"module foo <A>; macro get() => A;\nmodule foo <int A>; struct Abc { int x; }\nmodule foo <char A>; struct Def { int x; }",
+	};
+	foreach (src : sources)
+	{
+		LspProject proj;
+		proj.init(mem);
+		defer proj.free();
+		proj.workspace.process_file("/virtual/sections.c3", src);
+		assert(error_count(&proj.workspace, "/virtual/sections.c3") == 0, "unexpected diagnostics in %s", src);
+	}
+}
+
+<*
+ The type of the `COLOR` read by `get` in `a`, with `colors` and `holder` in other files.
+*>
+fn Type* color_type(String a)
+{
+	String colors = "module colors;\nenum Color { RED, GREEN }\n";
+	String holder = "module foo <Color COLOR>;\nimport colors;\nstruct Holder { int x; }\n";
 	LspProject proj;
 	proj.init(mem);
 	defer proj.free();
 	proj.workspace.process_file("/virtual/a.c3", a);
-	proj.workspace.process_file("/virtual/b.c3", b);
-	proj.workspace.process_file("/virtual/c.c3", c);
-
-	Uri ua = uri::from_file_path(tmem, "/virtual/a.c3");
-	SourceFile* sfa = proj.workspace.get_source_file_by_path(ua.path)!!;
+	proj.workspace.process_file("/virtual/colors.c3", colors);
+	proj.workspace.process_file("/virtual/holder.c3", holder);
+	SourceFile* sf = proj.workspace.get_source_file_by_path(uri::from_file_path(tmem, "/virtual/a.c3").path)!!;
 	LspPosition pos = pos_at(a, "COLOR;");
-	Node* ident = query::node_at(sfa, { (int)pos.line, (int)pos.character })!!;
-	Type* t = query::type_of(proj.workspace.ctx, sfa, ident, { (int)pos.line, (int)pos.character });
-	assert(t && t.name == "Color", "expected Color, got %s", t ? t.name : "<null>");
+	Location loc = { (int)pos.line, (int)pos.character };
+	return query::type_of(proj.workspace.ctx, sf, query::node_at(sf, loc)!!, loc);
+}
+
+fn void a_parameter_is_typed_only_by_its_group() @test
+{
+	// Another section with the same parameter names is another group.
+	Type* untyped = color_type("module foo <COLOR>;\nmacro get() => COLOR;\n");
+	assert(!untyped, "unexpected type %s", untyped.name);
+	Type* joined = color_type("module foo <.Holder>;\nmacro get() => COLOR;\n");
+	assert(joined && joined.name == "Color", "expected Color, got %s", joined ? joined.name : "<null>");
 }
 
 fn void generic_param_not_duplicated_in_completion_or_locals() @test

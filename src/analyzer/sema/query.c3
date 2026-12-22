@@ -756,12 +756,12 @@ fn Module*? resolve_module_for_prefix(AnalyzerContext* context, SourceFile* sf, 
 *>
 fn bool in_generic_module(AnalyzerContext* context, Node* type, String module_name) @local
 {
-	if (@ok(generics_of(type))) return true;
+	if (@ok(group_of(context, type))) return true;
 	Module* mod = context.modules.get(module_name) ?? null;
 	if (!mod) return false;
 	foreach (md : mod.module_decls)
 	{
-		if (md && @ok(generics_of(md))) return true;
+		if (md && @ok(group_of(context, md))) return true;
 	}
 	return false;
 }
@@ -1264,7 +1264,6 @@ fn Type* type_of_symbol(AnalyzerContext* context, SourceFile* sf, Node* sym, Loc
 		case VAR_DECL:
 			VarDecl* vd = sym.as(VarDecl);
 			if (try type = vd.type.get()) return resolve_in_place(context, type);
-			if (vd.var_kind == VAR_GENERIC_CONST) return inherited_generic_param_type(context, sf, sym) ?? null;
 			if (try init_expr = vd.init_expr.get())
 			{
 				@resolving(sym) { return type_of(context, source_file::file_of(context, sym) ?? sf, init_expr, init_expr.range.start); };
@@ -2218,60 +2217,58 @@ fn GenericDecl*? generics_of(Node* node)
 fn bool is_generic_decl(AnalyzerContext* context, Node* node) => @ok(generic_params(context, node));
 
 <*
- The section that declares the types of the generic parameters of module section `section`:
- the first section enabled in `sf` with typed parameters of the same names, by file path and
- then position, as c3c treats sections with the same parameter names as one generic.
+ The generic group the declaration or module section `node` starts, or joins by `<.name>`: the parameter
+ list, with the declaration or section declaring it.
+ @return? NOT_FOUND
 *>
-fn Node*? typed_generic_section(AnalyzerContext* context, SourceFile* sf, Node* section)
+fn ScopedGenerics? group_of(AnalyzerContext* context, Node* node)
 {
-	GenericDecl* gd = generics_of(section)!;
-	Module* mod = context.modules.get(module_decl_name(section))!;
-	Node* first;
-	SourceFile* first_sf;
-	foreach (md : mod.module_decls)
-	{
-		if (!feat_enabled(context, sf, md)) continue;
-		if (try other = generics_of(md) && other.is_typed && other.params.len == gd.params.len
-			&& try md_sf = source_file::file_of(context, md))
-		{
-			bool same_names = true;
-			foreach (idx, param : gd.params)
-			{
-				if (generic_param_name(param) != generic_param_name(other.params[idx]))
-				{
-					same_names = false;
-					break;
-				}
-			}
-			if (!same_names) continue;
-			if (first)
-			{
-				bool earlier = md_sf == first_sf
-					? md.range.start.before(first.range.start)
-					: md_sf.path.compare_to(first_sf.path) < 0;
-				if (!earlier) continue;
-			}
-			first = md;
-			first_sf = md_sf;
-		}
-	}
-	return first ?: NOT_FOUND~;
+	if (!node || !node.kind.has_decl_header()) return NOT_FOUND~;
+	if (try own = generics_of(node)) return { own, node };
+	Node* written = (node.header().generics.get() ?? NOT_FOUND~)!;
+	if (written.kind != GENERIC_EXTEND_DECL) return NOT_FOUND~;
+	Node* root = generic_root(context, node, written.as(GenericExtendDecl))!;
+	if (try own = generics_of(root)) return { own, root };
+	Node* section = section_node_at(source_file::file_of(context, root)!, root.range.start)!;
+	return { generics_of(section)!, section };
 }
 
 <*
- Type of an untyped generic constant, declared by the section that types its parameters.
+ The declaration `extension`, the `<.name>` of the declaration or module section `owner`, names: the
+ first of its module that `is_generic_root` accepts. A name starting two groups is ambiguous.
+ @param [&in] owner
+ @param [&in] extension
+ @return? NOT_FOUND
 *>
-fn Type*? inherited_generic_param_type(AnalyzerContext* context, SourceFile* sf, Node* param) @local
+fn Node*? generic_root(AnalyzerContext* context, Node* owner, GenericExtendDecl* extension)
 {
-	SourceFile* param_sf = source_file::file_of(context, param) ?? sf;
-	if (!param_sf) return NOT_FOUND~;
-	Node* section = section_node_at(param_sf, param.range.start)!;
-	GenericDecl* gd = generics_of(section)!;
-	// A parameter of a declaration's own generics is typed only where it is declared.
-	sz index = array::index_of(gd.params, param)!;
-	Node* typed = typed_generic_section(context, param_sf, section)!;
-	Node* type = generics_of(typed)!!.params[index].as(VarDecl).type.get()!;
-	return resolve_in_place(context, type);
+	SourceFile* sf = source_file::file_of(context, owner)!;
+	String module_name = owner.kind == MODULE_DECL ? module_decl_name(owner) : module_of(context, owner);
+	Module* mod = context.modules.get(module_name)!;
+	Node* owner_section = owner.kind == MODULE_DECL ? owner : section_node_at(sf, owner.range.start) ?? null;
+	foreach (node : mod.nodes)
+	{
+		if ((cursor::decl_name(node).text ?? "") == extension.name.text && is_generic_root(context, sf, owner_section, node)) return node;
+	}
+	return NOT_FOUND~;
+}
+
+<*
+ Whether `<.name>` written in `sf`, in the module section `from_section`, can join the group `node`
+ starts: one by parameters of its own, or by none written and its section's, and no method. A `@local`
+ one counts only from its own section, and one whose `@feat` fails not at all.
+*>
+fn bool is_generic_root(AnalyzerContext* context, SourceFile* sf, Node* from_section, Node* node)
+{
+	if (!node || !node.kind.has_decl_header() || node.kind == MODULE_DECL || @ok(receiver_type_expr(node))) return false;
+	SourceFile* node_sf = source_file::file_of(context, node) ?? null;
+	if (!node_sf) return false;
+	Node* section = section_node_at(node_sf, node.range.start) ?? null;
+	bool has_own = @ok(generics_of(node));
+	bool has_written = @ok(node.header().generics.get());
+	if (!has_own && (has_written || !@ok(generics_of(section)))) return false;
+	if (node.visibility == LOCAL && section != from_section) return false;
+	return feat_enabled(context, sf, node);
 }
 
 <*
@@ -2280,32 +2277,41 @@ fn Type*? inherited_generic_param_type(AnalyzerContext* context, SourceFile* sf,
 fn String generic_param_name(Node* param) => param.as(VarDecl).name.get().text ?? "";
 
 <*
- Generic parameter declarations whose parameters are in scope at `loc`: the enclosing declaration's,
- those of the type a method is declared on, and the module section's, with who declares each.
+ A generic parameter list, with the declaration or module section declaring it.
 *>
-struct ScopedGenerics @local
+struct ScopedGenerics
 {
 	GenericDecl* generics;
 	Node* owner;
 }
 
+<*
+ Who the generic parameters are declared by, as their types are interned: a module section by its module,
+ a declaration by its qualified name.
+*>
+fn String ScopedGenerics.owner_name(&self, AnalyzerContext* context) => self.owner.kind == MODULE_DECL ? module_decl_name(self.owner) : qualified_name(context, self.owner);
+
+<*
+ Generic parameter lists in scope at `loc`: the enclosing declaration's, those of the type a method is
+ declared on, and the module section's.
+*>
 fn FixedList{ScopedGenerics, 3} generics_in_scope(AnalyzerContext* context, SourceFile* sf, Location loc)
 {
 	FixedList{ScopedGenerics, 3} out;
 	if (!sf) return out;
 	if (try decl = enclosing_top_level(sf, loc))
 	{
-		if (try own = generics_of(decl)) out.push({ own, decl });
+		if (try own = group_of(context, decl)) out.push(own);
 		if (try receiver = receiver_type_expr(decl) && try name = cursor::raw_type_identifier(receiver))
 		{
-			if (try type = find_type_node_in_context(context, sf, name, loc) && try own = generics_of(type)) out.push({ own, type });
+			if (try type = find_type_node_in_context(context, sf, name, loc) && try own = group_of(context, type)) out.push(own);
 		}
 	}
 	sz section = section_at(sf, loc);
 	if (section >= 0)
 	{
 		Node* md = sf.ast.statements[sf.ast.module_decls[section]];
-		if (try own = generics_of(md)) out.push({ own, md });
+		if (try own = group_of(context, md)) out.push(own);
 	}
 	return out;
 }
@@ -2933,15 +2939,15 @@ fn GenericBinding member_binding_at(AnalyzerContext* context, SourceFile* sf, Lo
 }
 
 <*
- Generic parameters of the top-level `decl`: its own, else its module section's.
+ Generic parameters of the top-level `decl`: its own or those its `<.name>` joins, else its module section's.
 *>
-fn GenericDecl*? generic_params(AnalyzerContext* context, Node* decl) @private
+fn ScopedGenerics? generic_params(AnalyzerContext* context, Node* decl) @private
 {
-	if (try own = generics_of(decl)) return own;
+	if (@ok(decl.header().generics.get())) return group_of(context, decl);
 	SourceFile* sf = source_file::file_of(context, decl)!;
 	sz section = section_at(sf, decl.range.start);
 	if (section < 0) return NOT_FOUND~;
-	return generics_of(sf.ast.statements[sf.ast.module_decls[section]]);
+	return group_of(context, sf.ast.statements[sf.ast.module_decls[section]]);
 }
 
 <*
@@ -3034,10 +3040,10 @@ fn void TypeNameScope.enter(&self, Node* stmt)
 	if (stmt.kind == MODULE_DECL)
 	{
 		self.decl_by_name.clear();
-		self.section_generics = ast::@nullable(generics_of(stmt));
+		self.section_generics = ast::@nullable(group_of(self.context, stmt).generics);
 	}
-	self.decl_generics = ast::@nullable(generics_of(stmt));
-	self.receiver_generics = ast::@nullable(generics_of(self.receiver_decl(stmt)));
+	self.decl_generics = ast::@nullable(group_of(self.context, stmt).generics);
+	self.receiver_generics = ast::@nullable(group_of(self.context, self.receiver_decl(stmt) ?? null).generics);
 }
 
 <*
@@ -3095,6 +3101,10 @@ fn Node*? resolve_symbol_at(AnalyzerContext* context, SourceFile* sf, Location l
 		case FAULTDEF_DECL:
 		case ATTRDEF_DECL:
 			return target_node;
+		case GENERIC_EXTEND_DECL:
+			List{Node*} stack = ancestors_of(sf, target_node);
+			if (stack.len() < 2) return NOT_FOUND~;
+			return generic_root(context, stack[^2], target_node.as(GenericExtendDecl));
 		case ATTRIBUTE_DECL:
 			if (try name = target_node.as(AttributeDecl).name.get())
 			{

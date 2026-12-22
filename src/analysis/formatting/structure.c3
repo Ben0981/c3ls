@@ -467,6 +467,7 @@ fn ChildVisitResult tag_syntax(Node* node, Node* parent, void* data) @local
 		case GENERIC_IDENT_EXPR:
 			tag_generic_braces(tagger, tagger.index_at(node.as(GenericIdentExpr).left.range.end));
 		case GENERIC_DECL:
+		case GENERIC_EXTEND_DECL:
 			tagger.tag(tagger.index_at(node.range.start), LESS, DECL_GENERIC_OPEN);
 			tagger.tag(tagger.index_at(node.range.end) - 1, GREATER, DECL_GENERIC_CLOSE);
 		case SWITCH_STMT:

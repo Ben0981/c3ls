@@ -77,6 +77,8 @@ fn Ident*? ref_name(Node* node)
 			return node.as(AttributeDecl).name.get();
 		case CONTRACT_PARAM:
 			return node.as(ContractParam).ident.get();
+		case GENERIC_EXTEND_DECL:
+			return node.as(GenericExtendDecl).name;
 		default:
 			return query::jump_label(node);
 	}

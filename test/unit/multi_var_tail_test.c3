@@ -1,0 +1,67 @@
+module lsp::multi_var_tail_test;
+import lsp, analyzer, uri;
+
+const String PATH = "/virtual/multi_var.c3";
+
+<*
+ The global variable `name` of the file, among the variables of every declaration.
+*>
+fn Node* global_named(LspProject* proj, String name)
+{
+	SourceFile* sf = proj.workspace.get_source_file_by_path(PATH)!!;
+	foreach (stmt : sf.ast.statements)
+	{
+		for (Node* each = stmt; each && each.kind == VAR_DECL; each = each.as(VarDecl).next)
+		{
+			if ((each.as(VarDecl).name.get().text ?? "") == name) return each;
+		}
+	}
+	unreachable("no global %s", name);
+}
+
+fn void every_variable_takes_what_follows_the_last_name() @test
+{
+	String source = "module foo;\nstruct Foo <Type> { Type x; }\nType a, b <.Foo>;\nint c, d @if(false);\nint e, f @deprecated;\nint g, h @private;\n";
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file(PATH, source);
+	test::eq(proj.workspace.get_diagnostics(PATH).len, 0);
+	foreach (name : (String[]){ "a", "b" }) assert(query::is_generic_decl(proj.workspace.ctx, global_named(&proj, name)), "%s is not generic", name);
+	foreach (name : (String[]){ "c", "d" }) assert(cursor::has_attribute(global_named(&proj, name), IF, null), "%s has no @if", name);
+	foreach (name : (String[]){ "e", "f" }) assert(cursor::has_attribute(global_named(&proj, name), DEPRECATED, null), "%s is not deprecated", name);
+	foreach (name : (String[]){ "g", "h" }) test::eq(global_named(&proj, name).visibility, Visibility.PRIVATE);
+}
+
+fn void every_variable_takes_the_section_visibility() @test
+{
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file(PATH, "module foo @private;\nint a, b, c;\n");
+	foreach (name : (String[]){ "a", "b", "c" }) test::eq(global_named(&proj, name).visibility, Visibility.PRIVATE);
+}
+
+fn void only_the_last_name_takes_generics_or_attributes() @test
+{
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file(PATH, "module foo;\nint a @private, b;\n");
+	LspDiagnostic[] found = proj.workspace.get_diagnostics(PATH);
+	test::eq(found.len, 1);
+	test::eq(found[0].message, "Expected ';'");
+	test::eq(found[0].range.start.line, 1);
+	test::eq(found[0].range.start.character, 14);
+}
+
+fn void a_shared_generic_group_is_one_reference() @test
+{
+	String source = "module foo;\nstruct Foo <Type> { Type x; }\nType a, b <.Foo>;\n";
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	proj.workspace.process_file(PATH, source);
+	LspLocation[] uses = references::find_references(&proj, uri::from_file_path(tmem, PATH), { 1, 8 }, { .includeDeclaration = true })!!;
+	test::eq(uses.len, 2);
+}

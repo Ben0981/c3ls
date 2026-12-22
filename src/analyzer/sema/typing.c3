@@ -31,25 +31,16 @@ fn String qualified_name(AnalyzerContext* context, Node* decl)
 }
 
 <*
- Who declares the generic parameters `generics` that `decl` uses: `decl` itself or its module.
-*>
-fn String generics_owner(AnalyzerContext* context, Node* decl, GenericDecl* generics) @local
-{
-	if (try own = generics_of(decl) && own == generics) return qualified_name(context, decl);
-	return module_of(context, decl);
-}
-
-<*
  The generic parameters of `decl` as types; none when it is not generic.
 *>
 fn Type*[] generic_param_types(AnalyzerContext* context, Node* decl)
 {
-	GenericDecl*? generics = generic_params(context, decl);
-	if (catch generics) return {};
-	String owner = generics_owner(context, decl, generics);
+	ScopedGenerics? group = generic_params(context, decl);
+	if (catch group) return {};
+	String owner = group.owner_name(context);
 	List{Type*} params;
 	params.tinit();
-	foreach (param : generics.params)
+	foreach (param : group.generics.params)
 	{
 		params.push(context.lookup.generic_param(owner, generic_param_name(param)));
 	}
@@ -113,8 +104,7 @@ fn Type* generic_param_at(AnalyzerContext* context, SourceFile* sf, Location loc
 	foreach (scoped : generics_in_scope(context, sf, loc))
 	{
 		if (!@ok(find_generic_param(scoped.generics, name))) continue;
-		String owner = scoped.owner.kind == MODULE_DECL ? module_decl_name(scoped.owner) : qualified_name(context, scoped.owner);
-		return context.lookup.generic_param(owner, name);
+		return context.lookup.generic_param(scoped.owner_name(context), name);
 	}
 	return null;
 }
@@ -128,11 +118,11 @@ fn Type* type_of_decl(AnalyzerContext* context, Node* decl, SourceFile* sf = nul
 	Ident*? name = cursor::decl_name(decl);
 	if (catch name) return null;
 	Type* named = context.lookup.named(qualified_name(context, decl), name.text);
-	GenericDecl*? generics = generic_params(context, decl);
-	if (catch generics) return named;
+	ScopedGenerics? group = generic_params(context, decl);
+	if (catch group) return named;
 	foreach (scoped : generics_in_scope(context, sf, loc))
 	{
-		if (scoped.generics == generics) return context.lookup.instance(named, generic_param_types(context, decl));
+		if (scoped.generics == group.generics) return context.lookup.instance(named, generic_param_types(context, decl));
 	}
 	return named;
 }

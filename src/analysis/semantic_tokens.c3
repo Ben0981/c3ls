@@ -1,7 +1,6 @@
 module lsp::analysis::semantic_tokens;
 
-import analyzer::core;
-import analyzer::lexer;
+import analyzer;
 
 import std::collections::list;
 import std::io;
@@ -77,7 +76,7 @@ fn SemanticTokensResult? compute_semantic_tokens(LspProject* project, Uri uri, b
 
 	uint prev_line = 0;
 	uint prev_col = 0;
-	// Inside the module path of a `module` or `import` statement, before its attributes.
+	// Inside the module path of a `module` or `import` statement, before its generics or attributes.
 	bool in_module_path;
 
 	for (sz idx = 0; idx < sf.lexer.tokens.len(); idx++)
@@ -89,6 +88,7 @@ fn SemanticTokensResult? compute_semantic_tokens(LspProject* project, Uri uri, b
 			case MODULE:
 			case IMPORT: in_module_path = true;
 			case EOS:
+			case LESS:
 			case AT_IDENT: in_module_path = false;
 			default: break;
 		}
@@ -172,8 +172,14 @@ fn SemanticTokensResult? compute_semantic_tokens(LspProject* project, Uri uri, b
 				{
 					Token next_tok = (idx + 1 < sf.lexer.tokens.len()) ? sf.lexer.tokens[idx + 1] : tok;
 					Token prev_tok = (idx > 0) ? sf.lexer.tokens[idx - 1] : tok;
+					bool names_generic_root = prev_tok.kind == DOT && idx > 1 && sf.lexer.tokens[idx - 2].kind == LESS;
 
-					if (in_module_path || next_tok.kind == SCOPE)
+					if (names_generic_root)
+					{
+						NodeKind root = query::resolve_symbol_at(project.workspace.ctx, sf, tok.start).kind ?? NodeKind.ERROR;
+						t_type = root == FN_DECL || root == MACRO_DECL ? FUNCTION : VARIABLE;
+					}
+					else if (in_module_path || next_tok.kind == SCOPE)
 					{
 						t_type = NAMESPACE;
 					}

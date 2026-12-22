@@ -2563,6 +2563,22 @@ fn CompletionItem[]? collect(LspProject* project, Uri uri, LspPosition pos, Comp
 		if (is_number && utils::token_offset(sf.content, last) + last.value().len >= ctx.offset) return items.array_view();
 	}
 
+	// After `<.` only a declaration starting a generic group of the module fits.
+	Token[] before_word = sf.lexer.tokens.array_view()[:ctx.before];
+	if (before_word.len >= 2 && before_word[^1].kind == DOT && before_word[^2].kind == LESS)
+	{
+		Module* mod = project.workspace.ctx.modules.get(caller_mod) ?? null;
+		if (!mod) return items.array_view();
+		Node* section = query::section_node_at(sf, loc) ?? null;
+		foreach (node : mod.nodes)
+		{
+			String name = cursor::decl_name(node).text ?? "";
+			if (!fuzzy_match(name, ctx.prefix) || !query::is_generic_root(project.workspace.ctx, sf, section, node)) continue;
+			add_symbol_completion(&ctx, &items, name, node, "", ctx.prefix);
+		}
+		return items.array_view();
+	}
+
 	// After `$$` only the compiler's builtins fit.
 	if (ctx.prefix.starts_with("$$"))
 	{
