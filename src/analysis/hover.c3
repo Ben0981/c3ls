@@ -307,11 +307,12 @@ fn String? code_hover(LspProject* project, SourceFile* sf, Location loc) @local
 	md_buf.append(declaration::header(project.workspace.ctx, decl_node, symbol_name, binding));
 	if (overloads.len() > 1)
 	{
-		md_buf.append("\n\nDeclared for ");
+		bool are_methods = @ok(query::receiver_type_expr(decl_node));
+		md_buf.append(are_methods ? "\n\nDeclared for " : "\n\nAmbiguous, declared in ");
 		foreach (idx, overload : overloads)
 		{
 			if (idx > 0) md_buf.append(", ");
-			md_buf.appendf("`%s`", cursor::spelling(query::receiver_type_expr(overload), tmem) ?? "");
+			md_buf.appendf("`%s`", are_methods ? cursor::spelling(query::receiver_type_expr(overload), tmem) ?? "" : query::module_of(project.workspace.ctx, overload));
 		}
 	}
 	if (doc_comment.len > 0) md_buf.appendf("\n\n%s", doc_comment);

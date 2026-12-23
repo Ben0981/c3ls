@@ -244,8 +244,7 @@ fn CtValue? CtEvaluator.named(&self, IdentExpr* ident)
 	Node* decl;
 	if (try path = ident.path_expr.get())
 	{
-		Module* mod = resolve_module_for_prefix(self.context, self.sf, loc, path.as(PathExpr).path.text.strip_suffix("::"), name)!;
-		decl = find_symbol_in_module(self.context, mod, name, self.sf, loc)!;
+		decl = find_path_symbol(self.context, self.sf, loc, path.as(PathExpr).path.text.strip_suffix("::"), name).decl!;
 	}
 	else
 	{

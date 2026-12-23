@@ -21,7 +21,7 @@ fn NodeArray declared_interfaces(Node* decl) @local
 *>
 fn Node*? type_named_by(AnalyzerContext* context, SourceFile* sf, Node* type_expr) @local
 {
-	return query::find_type_node_in_context(context, sf, cursor::raw_type_identifier(type_expr)!, type_expr.range.start);
+	return query::named_type_decl(context, sf, type_expr);
 }
 
 fn LspLocation[] locations_of(LspProject* project, Uri uri, Node*[] nodes) @local
