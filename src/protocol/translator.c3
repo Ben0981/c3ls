@@ -1,5 +1,5 @@
 module lsp::translator;
-import std::encoding::json, std::collections::object, lsp;
+import std::encoding::json, std::collections::object, std::time, lsp;
 
 excuse { INVALID_MESSAGE, INCOMPLETE_JSON }
 
@@ -11,6 +11,8 @@ struct LspMessage
 	Object* id;
 	MessageParams params;
 	Allocator allocator;
+	<* When its handling began. *>
+	Clock started;
 }
 
 fn void LspMessage.free(&self)
