@@ -76,6 +76,23 @@ fn String[] resolve_target_list(Allocator allocator, String[] base, String[]* ov
 	return list;
 }
 
+<*
+ Replaces each dependency, a plain name or`[<url>:]<namespace>/<name>[@<version>][:<checksum>]`, with its library name.
+*>
+fn void reduce_to_library_names(Allocator allocator, String[] dependencies) @local
+{
+	foreach (idx, dependency : dependencies)
+	{
+		if (try last_slash = dependency.rindex_of_char('/'))
+		{
+			String name = dependency[last_slash + 1..];
+			sz name_len = name.index_of_char('@') ?? name.len;
+			dependencies[idx] = name[:name_len].copy(allocator);
+			dependency.free(allocator);
+		}
+	}
+}
+
 struct ManifestConfig
 {
 	String provides;
@@ -138,6 +155,7 @@ fn void load(LspProject* lsp_project, String root, Allocator allocator)
 			file.dependency_search_paths = alloc::new_array(allocator, String, 1);
 			file.dependency_search_paths[0] = "lib".copy(allocator);
 		}
+		reduce_to_library_names(allocator, file.dependencies);
 		conf = {
 			.sources = file.sources,
 			.test_sources = file.test_sources,
@@ -149,6 +167,8 @@ fn void load(LspProject* lsp_project, String root, Allocator allocator)
 		file.targets.@each_entry(; entry)
 		{
 			TargetFile* target = &entry.value;
+			reduce_to_library_names(allocator, target.dependencies);
+			if (target.dependencies_override) reduce_to_library_names(allocator, *target.dependencies_override);
 			conf.targets[entry.key] = {
 				.sources = resolve_target_list(allocator, conf.sources, target.sources_override, target.sources),
 				.test_sources = resolve_target_list(allocator, conf.test_sources, target.test_sources_override, target.test_sources),

@@ -100,6 +100,38 @@ fn void references_time_grows_linearly() @test
 	assert(ratio < 8.0, "4x uses took %.1fx time (%s -> %s)", ratio, small, large);
 }
 
+<* Best of 3 timings of find_references on a global used in `count` functions; asserts every use is found. *>
+fn NanoDuration time_global_references(int count)
+{
+	LspProject proj;
+	proj.init(mem);
+	defer proj.free();
+	DString src = dstring::temp();
+	src.append("module refs;\nint total;\n");
+	for (int idx = 0; idx < count; idx++) src.appendf("fn void f%d() { total = total + %d; }\n", idx, idx);
+	String path = "/virtual/globals.c3";
+	proj.workspace.process_file(path, src.str_view());
+	Uri file_uri = uri::from_file_path(tmem, path);
+	NanoDuration best = (NanoDuration)long::max;
+	for (int run = 0; run < 3; run++)
+	{
+		Clock start = clock::now();
+		LspLocation[] locs = references::find_references(&proj, file_uri, { .line = 1, .character = 5 }, { .includeDeclaration = true })!!;
+		NanoDuration elapsed = start.mark();
+		assert(locs.len == (sz)2 * count + 1, "%d references for count=%d", locs.len, count);
+		if (elapsed < best) best = elapsed;
+	}
+	return best;
+}
+
+fn void global_references_time_grows_linearly() @test
+{
+	NanoDuration small = time_global_references(250);
+	NanoDuration large = time_global_references(1000);
+	double ratio = (double)large / (double)small;
+	assert(ratio < 8.0, "4x uses took %.1fx time (%s -> %s)", ratio, small, large);
+}
+
 <* Best of 3 timings of find_references on `Item` with `others` files that never mention it. *>
 fn NanoDuration time_references_with_unrelated_files(int others)
 {

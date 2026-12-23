@@ -153,7 +153,13 @@ fn Node*? LocalBinding.type_node(self)
 *>
 fn Type* LocalBinding.type(self, AnalyzerContext* context, SourceFile* sf)
 {
-	if (try written = self.type_node()) return resolve(context, sf, written);
+	if (try written = self.type_node())
+	{
+		Type* type = resolve(context, sf, written);
+		// `Type... args` is a slice inside the function.
+		bool is_variadic = self.node.kind == VAR_DECL && self.node.as(VarDecl).var_flags.is_variadic;
+		return type && is_variadic ? context.lookup.slice_of(type) : type;
+	}
 	switch (self.node.kind)
 	{
 		case VAR_DECL:
@@ -436,28 +442,46 @@ fn bool module_is_within(String mod, String ancestor) @local
 	return mod.len > ancestor.len + 2 && mod.starts_with(ancestor) && mod[ancestor.len:2] == "::";
 }
 
+struct SectionImport @local
+{
+	String path;
+	bool is_public;
+	bool is_recursive;
+}
+
+<*
+ Runs `body` for each module path imported by the module section at `loc`.
+*>
+macro @each_import(SourceFile* sf, Location loc; @body(imp)) @local
+{
+	foreach (stmt_idx : section_imports(sf, loc))
+	{
+		ImportDecl* decl = sf.ast.statements[stmt_idx].as(ImportDecl);
+		bool stmt_is_public = cursor::has_attribute(decl, PUBLIC, null);
+		bool stmt_is_recursive = !cursor::has_attribute(decl, NORECURSE, null);
+		foreach (path : decl.paths)
+		{
+			if (!path || path.kind != PATH_EXPR) continue;
+			SectionImport imp = {
+				.path = path.as(PathExpr).path.text.strip_suffix("::"),
+				.is_public = stmt_is_public || cursor::has_attribute(path, PUBLIC, null),
+				.is_recursive = stmt_is_recursive && !cursor::has_attribute(path, NORECURSE, null),
+			};
+			if (imp.path.len) @body(imp);
+		}
+	}
+}
+
 <*
  Whether an import in the module section at `loc` reaches `target_mod`, and is
  `@public` when `require_public` is set.
 *>
 fn bool section_imports_reach(SourceFile* sf, Location loc, String target_mod, bool require_public) @local
 {
-	foreach (stmt_idx : section_imports(sf, loc))
+	@each_import(sf, loc; SectionImport imp)
 	{
-		ImportDecl* imp = sf.ast.statements[stmt_idx].as(ImportDecl);
-		bool stmt_is_public = cursor::has_attribute(imp, PUBLIC, null);
-		bool stmt_is_recursive = !cursor::has_attribute(imp, NORECURSE, null);
-
-		foreach (path : imp.paths)
-		{
-			if (!path || path.kind != PATH_EXPR) continue;
-			PathExpr* pe = path.as(PathExpr);
-			String imp_path = pe.path.text.strip_suffix("::");
-			if (imp_path.len == 0) continue;
-			if (require_public && !stmt_is_public && !cursor::has_attribute(path, PUBLIC, null)) continue;
-			if (import_reaches(imp_path, stmt_is_recursive && !cursor::has_attribute(path, NORECURSE, null), target_mod)) return true;
-		}
-	}
+		if ((imp.is_public || !require_public) && import_reaches(imp.path, imp.is_recursive, target_mod)) return true;
+	};
 	return false;
 }
 
@@ -496,55 +520,6 @@ macro Node*? @first_accessible(AnalyzerContext* context, SourceFile* sf, Locatio
 		if (!sf || is_symbol_accessible_at(context, sf, loc, curr.node, curr.mod)) return curr.node;
 	}
 	return NOT_FOUND~;
-}
-
-<* Modules every module imports without saying so. *>
-const String[] IMPLICIT_IMPORTS @local = { "std::core", "std::core::builtin", "std::core::mem", "std::core::string", "std::core::types" };
-
-<*
- Modules imported at `loc`: the section's own imports, then the implicit ones, whose names c3c takes only when
- no imported module has them.
-*>
-fn List{String} get_imported_modules_at_location(SourceFile* sf, Location loc)
-{
-	List{String} list = explicit_imports_at(sf, loc);
-	if (sf) list.push_all(IMPLICIT_IMPORTS);
-	return list;
-}
-
-<*
- Whether `mod` is visible at `loc` only as an implicit import.
-*>
-fn bool implicitly_imported_only(SourceFile* sf, Location loc, String mod) @local
-{
-	if (!array::contains(IMPLICIT_IMPORTS, mod)) return false;
-	foreach (imp : explicit_imports_at(sf, loc))
-	{
-		if (mod == imp || (mod.starts_with(imp) && mod[imp.len..].starts_with("::"))) return false;
-	}
-	return true;
-}
-
-fn List{String} explicit_imports_at(SourceFile* sf, Location loc) @local
-{
-	List{String} list;
-	list.tinit();
-	if (!sf) return list;
-	foreach (stmt_idx : section_imports(sf, loc))
-	{
-		ImportDecl* imp = sf.ast.statements[stmt_idx].as(ImportDecl);
-		foreach (path : imp.paths)
-		{
-			if (!path || path.kind != PATH_EXPR) continue;
-			PathExpr* pe = path.as(PathExpr);
-			String imp_path = pe.path.text.strip_suffix("::");
-			if (imp_path.len > 0)
-			{
-				list.push(imp_path);
-			}
-		}
-	}
-	return list;
 }
 
 fn bool is_module_visible_at(AnalyzerContext* context, SourceFile* sf, Location loc, String target_mod)
@@ -597,18 +572,6 @@ fn bool is_symbol_accessible_at(AnalyzerContext* context, SourceFile* sf, Locati
 }
 
 <*
- Adds the module `candidate` that a prefix names to `candidates`; whether it ends
- the search of `resolve_module_for_prefix`: no `all` list is being filled,
- and `candidate` declares `symbol` or no symbol is asked for.
- @param [&in] candidates
-*>
-fn bool settles(AnalyzerContext* context, SourceFile* sf, Location loc, Module* candidate, String symbol, List{Module*}* all, List{Module*}* candidates) @local
-{
-	candidates.push(candidate);
-	return !all && (!symbol.len || @ok(find_symbol_in_module(context, candidate, symbol, sf, loc)));
-}
-
-<*
  The module alias `name` declared in the module section of `sf` at `loc`.
 *>
 fn AliasDecl*? module_alias_at(SourceFile* sf, Location loc, String name)
@@ -633,137 +596,285 @@ fn AliasDecl*? module_alias_at(SourceFile* sf, Location loc, String name)
 fn String module_alias_target(AliasDecl* ad) => ad.target.get()!!.as(PathExpr).path.text.strip_suffix("::");
 
 <*
- Declaration the module path `mod_name` written at `loc` refers to: the module
- alias it goes through, else the first declaration of its module.
+ Full name of the module when `path` is a module alias at `loc`, else `path`.
 *>
-fn Node*? module_path_decl(AnalyzerContext* context, SourceFile* sf, Location loc, String mod_name) @local
+fn String unaliased_path(SourceFile* sf, Location loc, String path) @local
 {
-	Module* mod = resolve_module_for_prefix(context, sf, loc, mod_name)!;
-	if (try ad = module_alias_at(sf, loc, mod_name) && module_alias_target(ad) == mod.name) return ad;
-	return mod.module_decls.len() ? mod.module_decls.get(0) : NOT_FOUND~;
+	AliasDecl*? alias_decl = module_alias_at(sf, loc, path);
+	if (catch alias_decl) return path;
+	return module_alias_target(alias_decl);
 }
 
 <*
- Module the prefix `mod_prefix` names at `loc` of `sf`: an exact name, a module
- alias, an import or a sub-module of one, tried in that order. With `symbol`,
- the first of those declaring it, as c3c resolves `env::tget_var` to
- `std::os::env` and not to `std::core::env`; the first by name if none does.
- With `all`, every module visible at `loc` that the prefix can name is added
- to it instead, as `env::` names both of those.
+ Whether `path` is the name of the module `mod_name` or its last parts, as `os::env` of `std::os::env`.
+*>
+fn bool path_names_module(String path, String mod_name) @local
+{
+	return path == mod_name || (mod_name.ends_with(path) && mod_name[:mod_name.len - path.len].ends_with("::"));
+}
+
+<*
+ Modules visible at `loc` that `path` can name.
  @param [&in] context
 *>
-fn Module*? resolve_module_for_prefix(AnalyzerContext* context, SourceFile* sf, Location loc, String mod_prefix, String symbol = "", List{Module*}* all = null)
+fn List{Module*} modules_named(AnalyzerContext* context, SourceFile* sf, Location loc, String path)
+	=> visible_modules_ending(context, sf, loc, unaliased_path(sf, loc, path));
+
+fn List{Module*} visible_modules_ending(AnalyzerContext* context, SourceFile* sf, Location loc, String path) @local
 {
-	if (mod_prefix.len == 0) return NOT_FOUND~;
-	List{Module*} candidates;
-	candidates.tinit();
-
-	if (try mod = context.modules.get(mod_prefix))
+	List{Module*} named;
+	named.tinit();
+	if (!path.len) return named;
+	context.modules.@each(; mod_name, mod)
 	{
-		if (settles(context, sf, loc, mod, symbol, all, &candidates)) return mod;
-	}
-
-	String caller_mod = caller_module(sf, loc);
-
-	if (try ad = module_alias_at(sf, loc, mod_prefix) && try target_mod = context.modules.get(module_alias_target(ad)))
-	{
-		if (settles(context, sf, loc, target_mod, symbol, all, &candidates)) return target_mod;
-	}
-
-	if (sf)
-	{
-		List{String} imports = get_imported_modules_at_location(sf, loc);
-		String suffix = string::tformat("::%s", mod_prefix);
-		foreach (imp : imports)
-		{
-			if (imp == mod_prefix || imp.ends_with(suffix))
-			{
-				if (try imp_mod = context.modules.get(imp))
-				{
-					if (settles(context, sf, loc, imp_mod, symbol, all, &candidates)) return imp_mod;
-				}
-			}
-		}
-	}
-
-	if (caller_mod.len > 0)
-	{
-		String submod_name = string::tformat("%s::%s", caller_mod, mod_prefix);
-		if (try submod = context.modules.get(submod_name))
-		{
-			if (settles(context, sf, loc, submod, symbol, all, &candidates)) return submod;
-		}
-	}
-
-	if (sf)
-	{
-		List{String} imports = get_imported_modules_at_location(sf, loc);
-		String suffix = string::tformat("::%s", mod_prefix);
-		foreach (imp : imports)
-		{
-			String imp_sub = string::tformat("%s::%s", imp, mod_prefix);
-			if (try submod = context.modules.get(imp_sub))
-			{
-				if (settles(context, sf, loc, submod, symbol, all, &candidates)) return submod;
-			}
-
-			String imp_prefix = string::tformat("%s::", imp);
-			context.modules.@each(; mname, mod)
-			{
-				if (mname.starts_with(imp_prefix) && (mname == mod_prefix || mname.ends_with(suffix)))
-				{
-					if (settles(context, sf, loc, mod, symbol, all, &candidates)) return mod;
-				}
-			};
-		}
-	}
-
-	if (caller_mod.len > 0)
-	{
-		if (try dot_idx = caller_mod.index_of("::"))
-		{
-			String top_mod = caller_mod[:dot_idx];
-			String top_sub = string::tformat("%s::%s", top_mod, mod_prefix);
-			if (try top_sub_mod = context.modules.get(top_sub))
-			{
-				if (settles(context, sf, loc, top_sub_mod, symbol, all, &candidates)) return top_sub_mod;
-			}
-		}
-	}
-
-	String suffix = string::tformat("::%s", mod_prefix);
-	context.modules.@each(; mname, mod)
-	{
-		if (mname == mod_prefix || mname.ends_with(suffix))
-		{
-			if (settles(context, sf, loc, mod, symbol, all, &candidates)) return mod;
-		}
+		if (path_names_module(path, mod_name) && (!sf || is_module_visible_at(context, sf, loc, mod_name))) named.push(mod);
 	};
-	if (all)
-	{
-		foreach (mod : candidates)
-		{
-			if (!array::contains(all.array_view(), mod) && (!sf || is_module_visible_at(context, sf, loc, mod.name))) all.push(mod);
-		}
-		return all.len() ? (*all)[0] : NOT_FOUND~;
-	}
-	// None declares `symbol`: the first that matched by name.
-	return candidates.len() ? candidates[0] : NOT_FOUND~;
+	return named;
+}
+
+faultdef AMBIGUOUS;
+
+struct ModuleSymbol
+{
+	Module* mod;
+	Node* decl;
 }
 
 <*
- Whether `type`, of the module `module_name`, takes generic parameters, its own or its module's.
+ A search for the declaration `path::name`, or without a path the bare `name`, refers to at `loc` of `sf`.
 *>
-fn bool in_generic_module(AnalyzerContext* context, Node* type, String module_name) @local
+struct NameSearch @local
 {
-	if (@ok(group_of(context, type))) return true;
-	Module* mod = context.modules.get(module_name) ?? null;
-	if (!mod) return false;
-	foreach (md : mod.module_decls)
-	{
-		if (md && @ok(group_of(context, md))) return true;
-	}
+	AnalyzerContext* context;
+	SourceFile* sf;
+	Location loc;
+	String path;
+	String name;
+	<* `path` as written, before the module alias it names is followed. *>
+	String written_path;
+	String[][] platforms;
+	<* Lowest `variant_rank` a declaration with `@feat` needs to be found. *>
+	int min_rank;
+	bool rejected_variant;
+	<* The equally good declarations found, one per module; more than one is ambiguous. *>
+	List{ModuleSymbol} found;
+}
+
+<*
+ Whether `decl` is compiled for a good enough variant to be found.
+*>
+fn bool NameSearch.accepts(&self, Node* decl)
+{
+	if (!self.sf || !has_feat(self.context, decl)) return true;
+	if (!self.platforms.len) self.platforms = platform_feature_sets(self.context, self.sf, self.loc);
+	if (variant_rank(self.context, self.sf, self.platforms, decl) >= self.min_rank) return true;
+	self.rejected_variant = true;
 	return false;
+}
+
+fn Node*? NameSearch.find_in(&self, Module* mod)
+{
+	Node* decl = find_symbol_in_module(self.context, mod, self.name, self.sf, self.loc)!;
+	return self.accepts(decl) ? decl : NOT_FOUND~;
+}
+
+<*
+ Keeps `candidate` if nothing found is preferred over it, and drops what it is preferred over.
+*>
+fn void NameSearch.add(&self, ModuleSymbol candidate)
+{
+	foreach (symbol : self.found)
+	{
+		if (symbol.mod == candidate.mod) return;
+	}
+	if (self.found.len())
+	{
+		ModuleSymbol best = self.found[0];
+		bool has_path = self.path.len > 0;
+		if (candidate.preferred_over(self.context, best, has_path))
+		{
+			self.found.clear();
+		}
+		else if (best.preferred_over(self.context, candidate, has_path))
+		{
+			return;
+		}
+	}
+	self.found.push(candidate);
+}
+
+<*
+ The caller's own module comes first, even before a module alias of its name, then the modules it imports by
+ name, then every visible one.
+*>
+fn void NameSearch.run_path(&self)
+{
+	if (self.sf)
+	{
+		String caller_mod = caller_module(self.sf, self.loc);
+		if (path_names_module(self.written_path, caller_mod))
+		{
+			if (try own = self.context.modules.get(caller_mod) && try decl = self.find_in(own))
+			{
+				self.found.push({ own, decl });
+				return;
+			}
+		}
+		@each_import(self.sf, self.loc; SectionImport imp)
+		{
+			if (try mod = self.context.modules.get(imp.path) && path_names_module(self.path, imp.path) && try decl = self.find_in(mod))
+			{
+				if (decl.visibility == PUBLIC || (imp.is_public && !self.found.len())) self.found.push({ mod, decl });
+			}
+		};
+		if (self.found.len()) return;
+	}
+	foreach (mod : visible_modules_ending(self.context, self.sf, self.loc, self.path))
+	{
+		if (try decl = self.find_in(mod)) self.add({ mod, decl });
+	}
+}
+
+<*
+ The modules imported by name as `@public` come first, then every visible one.
+*>
+fn void NameSearch.run_bare(&self)
+{
+	DeclInfo* declared = self.context.registry.unqualified.get(self.name) ?? null;
+	if (self.sf)
+	{
+		@each_import(self.sf, self.loc; SectionImport imp)
+		{
+			for (DeclInfo* entry = imp.is_public ? declared : null; entry; entry = entry.next)
+			{
+				if (entry.mod != imp.path || !is_symbol_accessible_at(self.context, self.sf, self.loc, entry.node, entry.mod) || !self.accepts(entry.node)) continue;
+				self.found.push({ self.context.modules.get(entry.mod) ?? null, entry.node });
+				return;
+			}
+		};
+	}
+	for (DeclInfo* entry = declared; entry; entry = entry.next)
+	{
+		if (self.sf && !(is_module_visible_at(self.context, self.sf, self.loc, entry.mod) && is_symbol_accessible_at(self.context, self.sf, self.loc, entry.node, entry.mod))) continue;
+		if (self.accepts(entry.node)) self.add({ self.context.modules.get(entry.mod) ?? null, entry.node });
+	}
+}
+
+<*
+ The symbol searched for. One not compiled for the target is found only when no other is. When several are
+ equally good, `ambiguous`, if given, receives them all and the first is returned.
+ @return? NOT_FOUND, AMBIGUOUS
+*>
+fn ModuleSymbol? NameSearch.find(&self, List{Node*}* ambiguous)
+{
+	self.found.tinit();
+	for (self.min_rank = 2; self.min_rank >= 0; self.min_rank--)
+	{
+		self.rejected_variant = false;
+		if (self.path.len)
+		{
+			self.run_path();
+		}
+		else
+		{
+			self.run_bare();
+		}
+		if (self.found.len() || !self.rejected_variant) break;
+	}
+	if (!self.found.len()) return NOT_FOUND~;
+	if (self.found.len() > 1)
+	{
+		if (!ambiguous) return AMBIGUOUS~;
+		quicksort(self.found.array_view(), fn int(ModuleSymbol first, ModuleSymbol second) => declared_before(first.decl, second.decl));
+		foreach (symbol : self.found) ambiguous.push(symbol.decl);
+	}
+	return self.found[0];
+}
+
+<*
+ Whether a name both symbols match refers to `self`. With a path, a `@builtin` declaration yields to any other;
+ without one, any other yields to it.
+*>
+fn bool ModuleSymbol.preferred_over(&self, AnalyzerContext* context, ModuleSymbol other, bool has_path)
+{
+	bool is_builtin = cursor::has_attribute(self.decl, BUILTIN, null);
+	bool other_is_builtin = cursor::has_attribute(other.decl, BUILTIN, null);
+	if (is_builtin != other_is_builtin && is_builtin != has_path) return true;
+	if (is_generic_decl(context, other.decl) && !is_generic_decl(context, self.decl)) return true;
+	if (other.mod.name.starts_with("std::core")) return has_path || is_builtin || !other_is_builtin;
+	if (!is_weak_alias(other.decl)) return false;
+	Type* other_type = through_weak_aliases(context, other.decl);
+	return other_type && (other_type == type_of_decl(context, self.decl) || (is_weak_alias(self.decl) && other_type == through_weak_aliases(context, self.decl)));
+}
+
+fn bool is_weak_alias(Node* decl) @local => decl.kind == ALIAS_DECL && decl.as(AliasDecl).alias_kind == TYPE_ALIAS && cursor::has_attribute(decl, WEAK, null);
+
+<*
+ Type the `@weak` type alias `decl` names, through other `@weak` aliases only.
+*>
+fn Type* through_weak_aliases(AnalyzerContext* context, Node* decl) @local
+{
+	Type* type = type_of_decl(context, decl);
+	for (int depth = 0; depth < MAX_ALIAS_DEPTH && type; depth++)
+	{
+		Node*? named = decl_of(context, type);
+		if (catch named) break;
+		if (!is_weak_alias(named)) break;
+		type = aliased(context, type);
+	}
+	return type;
+}
+
+<*
+ The symbol `path::name` refers to at `loc` of `sf`. When several are equally good, `ambiguous`, if given,
+ receives them all and the first is returned.
+ @param [&in] context
+ @return? NOT_FOUND, AMBIGUOUS
+*>
+fn ModuleSymbol? find_path_symbol(AnalyzerContext* context, SourceFile* sf, Location loc, String path, String name, List{Node*}* ambiguous = null)
+{
+	if (!path.len || !name.len) return NOT_FOUND~;
+	NameSearch search = { .context = context, .sf = sf, .loc = loc, .path = unaliased_path(sf, loc, path), .written_path = path, .name = name };
+	return search.find(ambiguous);
+}
+
+<*
+ The declaration of another module the bare `name` refers to at `loc` of `sf`: a type, an attribute or a
+ `@builtin` declaration. Without `sf`, one of any module. See `find_path_symbol` for `ambiguous`.
+ @param [&in] context
+ @return? NOT_FOUND, AMBIGUOUS
+*>
+fn Node*? find_unqualified(AnalyzerContext* context, SourceFile* sf, Location loc, String name, List{Node*}* ambiguous = null) @local
+{
+	NameSearch search = { .context = context, .sf = sf, .loc = loc, .name = name };
+	return search.find(ambiguous).decl;
+}
+
+<*
+ Declaration of the module or module alias `path` names in `path::name` at `loc`.
+*>
+fn Node*? path_decl(AnalyzerContext* context, SourceFile* sf, Location loc, String path, String name) @local
+{
+	ModuleSymbol? found = find_path_symbol(context, sf, loc, path, name);
+	if (try found && found.mod.name == caller_module(sf, loc) && path_names_module(path, found.mod.name)) return first_section(found.mod);
+	if (try alias_decl = module_alias_at(sf, loc, path)) return alias_decl;
+	if (try found) return first_section(found.mod);
+	List{Module*} named = modules_named(context, sf, loc, path);
+	return named.len() ? first_section(named[0]) : NOT_FOUND~;
+}
+
+fn Node*? first_section(Module* mod) @local => mod.module_decls.len() ? mod.module_decls[0] : NOT_FOUND~;
+
+<*
+ Declaration of the type the type expression `type`, written in `sf`, is built on.
+*>
+fn Node*? named_type_decl(AnalyzerContext* context, SourceFile* sf, Node* type)
+{
+	TypeExpr* named = cursor::named_type(type)!;
+	Ident* name = named.unresolved.name.get()!;
+	Location loc = name.range.start;
+	if (try path = named.unresolved.path.get()) return find_path_symbol(context, sf, loc, path.as(PathExpr).path.text.strip_suffix("::"), name.text).decl;
+	return find_type_node_in_context(context, sf, name.text, loc);
 }
 
 <*
@@ -776,10 +887,7 @@ fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, St
 
 	if (constants::is_primitive(type_name)) return NOT_FOUND~;
 
-	if (type_name.contains("::"))
-	{
-		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(type_name) ?? (DeclInfo*)null)) return accessible;
-	}
+	if (try colons = type_name.rindex_of("::")) return find_path_symbol(context, sf, loc, type_name[:colons], type_name[colons + 2..]).decl;
 
 	String caller_mod = caller_module(sf, loc);
 	if (caller_mod.len > 0)
@@ -788,56 +896,8 @@ fn Node*? find_type_node_in_context(AnalyzerContext* context, SourceFile* sf, St
 		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(local_qname) ?? (DeclInfo*)null)) return accessible;
 	}
 
-	if (sf)
-	{
-		foreach (imp : explicit_imports_at(sf, loc))
-		{
-			String imp_qname = string::tformat("%s::%s", imp, type_name);
-			// A generic module's type yields to any other, which the search below finds.
-			if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (DeclInfo*)null) && !in_generic_module(context, accessible, imp)) return accessible;
-		}
-	}
-
-	// c3c takes the one visible type of that name: an imported one before one of the implicit imports, and one
-	// of a generic module only when there is no other. Two equally visible ones are ambiguous: none.
-	String suffix = string::tformat("::%s", type_name);
-	Node* plain;
-	Node* implicit;
-	Node* generic;
-	bool plain_ambiguous;
-	bool implicit_ambiguous;
-	bool generic_ambiguous;
-	context.registry.types.@each(; qname, tinfo)
-	{
-		if (qname == type_name || qname.ends_with(suffix))
-		{
-			foreach (curr : ranked(context, sf, loc, tinfo))
-			{
-				if (!curr.node || (sf && !(is_module_visible_at(context, sf, loc, curr.mod) && is_symbol_accessible_at(context, sf, loc, curr.node, curr.mod)))) continue;
-				if (in_generic_module(context, curr.node, curr.mod))
-				{
-					generic_ambiguous = generic_ambiguous || (generic && generic != curr.node);
-					generic = curr.node;
-				}
-				else if (sf && implicitly_imported_only(sf, loc, curr.mod))
-				{
-					implicit_ambiguous = implicit_ambiguous || (implicit && implicit != curr.node);
-					implicit = curr.node;
-				}
-				else
-				{
-					plain_ambiguous = plain_ambiguous || (plain && plain != curr.node);
-					plain = curr.node;
-				}
-				break;
-			}
-		}
-	};
-	if (plain) return plain_ambiguous ? NOT_FOUND~ : plain;
-	if (implicit) return implicit_ambiguous ? NOT_FOUND~ : implicit;
-	if (generic) return generic_ambiguous ? NOT_FOUND~ : generic;
-
-	return NOT_FOUND~;
+	Node* found = find_unqualified(context, sf, loc, type_name)!;
+	return is_type_decl(found) ? found : NOT_FOUND~;
 }
 
 <*
@@ -864,55 +924,6 @@ fn Node*? first_callable(AnalyzerContext* context, DeclInfo* head, SourceFile* s
 <*
  @param [&in] context
 *>
-fn Node*? find_attrmacro_in_scope(AnalyzerContext* context, SourceFile* sf, String name, String caller_mod = "", Location loc = { -1, -1 })
-{
-	if (name.len == 0) return NOT_FOUND~;
-
-	if (caller_mod.len > 0)
-	{
-		String local_qname = string::tformat("%s::%s", caller_mod, name);
-		if (try accessible = @first_accessible(context, sf, loc, context.registry.attrmacros.get(local_qname) ?? (DeclInfo*)null)) return accessible;
-	}
-
-	if (sf)
-	{
-		List{String} imports = get_imported_modules_at_location(sf, loc);
-		foreach (imp : imports)
-		{
-			String imp_qname = string::tformat("%s::%s", imp, name);
-			if (try accessible = @first_accessible(context, sf, loc, context.registry.attrmacros.get(imp_qname) ?? (DeclInfo*)null)) return accessible;
-		}
-	}
-
-	Node* found = null;
-	context.modules.@each(; mod_name, mod)
-	{
-		if (!found && mod && (!sf || is_module_visible_at(context, sf, loc, mod_name)))
-		{
-			foreach (node : mod.nodes)
-			{
-				if (node && node.kind == ATTRDEF_DECL)
-				{
-					AttrdefDecl* ad = node.as(AttrdefDecl);
-					if (ad.name.is(name))
-					{
-						if (!sf || is_symbol_accessible_at(context, sf, loc, node, mod_name))
-						{
-							found = node;
-							break;
-						}
-					}
-				}
-			}
-		}
-	};
-
-	return found ?: NOT_FOUND~;
-}
-
-<*
- @param [&in] context
-*>
 fn Node*? find_callable_in_module(AnalyzerContext* context, Module* mod, String name, SourceFile* sf = null, Location loc = { -1, -1 })
 {
 	if (!mod) return NOT_FOUND~;
@@ -924,18 +935,6 @@ fn Node*? find_callable_in_module(AnalyzerContext* context, Module* mod, String 
 	if (try mac_info = context.registry.macros.get(qname))
 	{
 		if (try callable = first_callable(context, mac_info, sf, loc)) return callable;
-	}
-	foreach (stmt : mod.nodes)
-	{
-		if (!stmt || stmt.kind == ERROR) continue;
-		if (stmt.kind == FN_DECL && @ok(stmt.as(FnDecl).associated_type.get())) continue;
-		if (stmt.kind == MACRO_DECL && @ok(stmt.as(MacroDecl).associated_type.get())) continue;
-		if (sf && !is_symbol_accessible_at(context, sf, loc, stmt, mod.name)) continue;
-		String sname = cursor::spelling(stmt, tmem);
-		if (sname == name || sname.strip_prefix("@") == name.strip_prefix("@"))
-		{
-			return stmt;
-		}
 	}
 	return NOT_FOUND~;
 }
@@ -973,68 +972,7 @@ fn Node*? find_symbol_in_module(AnalyzerContext* context, Module* mod, String sy
 				}
 			default:
 				String sname = cursor::spelling(stmt, tmem);
-				if (sname.len > 0 && (sname == symbol_name || sname.strip_prefix("@") == symbol_name.strip_prefix("@"))) return stmt;
-		}
-	}
-	return NOT_FOUND~;
-}
-
-<*
- @param [&in] context
-*>
-fn Node*? find_callable_in_scope(AnalyzerContext* context, SourceFile* sf, String name, String caller_mod = "", Location loc = { -1, -1 })
-{
-	if (name.len == 0) return NOT_FOUND~;
-
-	String effective_mod = caller_mod;
-	if (effective_mod.len == 0 && sf)
-	{
-		effective_mod = caller_module(sf, loc);
-	}
-
-	if (effective_mod.len > 0)
-	{
-		String local_qname = string::tformat("%s::%s", effective_mod, name);
-		if (try fn_info = context.registry.functions.get(local_qname))
-		{
-			if (try callable = first_callable(context, fn_info, sf, loc)) return callable;
-		}
-		if (try mac_info = context.registry.macros.get(local_qname))
-		{
-			if (try callable = first_callable(context, mac_info, sf, loc)) return callable;
-		}
-	}
-
-	if (try fn_info = context.registry.functions.get(name))
-	{
-		if (try fn_node = first_callable(context, fn_info, sf, loc)) return fn_node;
-	}
-	if (try mac_info = context.registry.macros.get(name))
-	{
-		if (try mac_node = first_callable(context, mac_info, sf, loc)) return mac_node;
-	}
-
-	String clean_name = name.strip_prefix("@");
-	if (try mac_info = context.registry.macros.get(clean_name))
-	{
-		if (try mac_node = first_callable(context, mac_info, sf, loc)) return mac_node;
-	}
-
-	// Callables of other modules need their module named, unless `@builtin`.
-	if (sf)
-	{
-		List{String} imports = get_imported_modules_at_location(sf, loc);
-		foreach (imp : imports)
-		{
-			String imp_qname = string::tformat("%s::%s", imp, name);
-			if (try fn_info = context.registry.functions.get(imp_qname))
-			{
-				if (try fn_node = first_callable(context, fn_info, sf, loc) && cursor::has_attribute(fn_node, BUILTIN, null)) return fn_node;
-			}
-			if (try mac_info = context.registry.macros.get(imp_qname))
-			{
-				if (try mac_node = first_callable(context, mac_info, sf, loc) && cursor::has_attribute(mac_node, BUILTIN, null)) return mac_node;
-			}
+				if (sname.len > 0 && sname == symbol_name) return stmt;
 		}
 	}
 	return NOT_FOUND~;
@@ -1304,20 +1242,14 @@ fn Node* aliased_declaration(AnalyzerContext* context, Node* node)
 <*
  The declaration `symbol_name` names at `loc` of `sf` by C3's rules: `mod::name` one of that module; a bare
  name one of the current module, or a type or `@builtin` declaration of a module visible here. Other modules'
- functions, macros, globals, constants and faults need their module named.
+ functions, macros, globals, constants and faults need their module named. See `find_path_symbol` for `ambiguous`.
  @param [&in] context
 *>
-fn Node*? find_symbol_in_context(AnalyzerContext* context, SourceFile* sf, String symbol_name, Location loc = { -1, -1 })
+fn Node*? find_symbol_in_context(AnalyzerContext* context, SourceFile* sf, String symbol_name, Location loc = { -1, -1 }, List{Node*}* ambiguous = null)
 {
 	if (symbol_name.len == 0) return NOT_FOUND~;
 
-	if (symbol_name.contains("::"))
-	{
-		sz last_colons = symbol_name.rindex_of("::") ?? 0;
-		String mod_prefix = symbol_name[:last_colons];
-		String short_name = symbol_name[last_colons + 2..];
-		return find_symbol_in_module(context, resolve_module_for_prefix(context, sf, loc, mod_prefix, short_name), short_name, sf, loc);
-	}
+	if (try colons = symbol_name.rindex_of("::")) return find_path_symbol(context, sf, loc, symbol_name[:colons], symbol_name[colons + 2..], ambiguous).decl;
 
 	String caller_mod = caller_module(sf, loc);
 	if (try mod = context.modules.get(caller_mod))
@@ -1325,15 +1257,7 @@ fn Node*? find_symbol_in_context(AnalyzerContext* context, SourceFile* sf, Strin
 		if (try sym = find_symbol_in_module(context, mod, symbol_name, sf, loc)) return sym;
 	}
 
-	Node* found = null;
-	context.modules.@each(; mod_name, mod)
-	{
-		if (!found && mod && mod_name != caller_mod && (!sf || is_module_visible_at(context, sf, loc, mod_name)))
-		{
-			if (try sym = find_symbol_in_module(context, mod, symbol_name, sf, loc) && (is_type_decl(sym) || cursor::has_attribute(sym, BUILTIN, null))) found = sym;
-		}
-	};
-	return found ?: NOT_FOUND~;
+	return find_unqualified(context, sf, loc, symbol_name, ambiguous);
 }
 
 <*
@@ -1395,7 +1319,10 @@ fn Type* type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location 
 		case BINARY_EXPR:
 			return binary_type(context, sf, expr.as(BinaryExpr), effective_loc);
 		case POST_UNARY_EXPR:
-			return type_of(context, sf, expr.as(PostUnaryExpr).unary.expr, effective_loc);
+			UnaryExpr* postfix = &expr.as(PostUnaryExpr).unary;
+			Type* operand = type_of(context, sf, postfix.expr, effective_loc);
+			// `value!` and `value!!` unwrap.
+			return postfix.operator == UNARYOP_NOT ? value_type(operand) : operand;
 		case DESIGNATOR_EXPR:
 			DesignatorExpr* des = expr.as(DesignatorExpr);
 			Type* collection = type_of(context, sf, des.path.get() ?? null, effective_loc);
@@ -1429,9 +1356,7 @@ fn Type* type_of(AnalyzerContext* context, SourceFile* sf, Node* expr, Location 
 			if (try path = ident.path_expr.get())
 			{
 				String mod_name = path.as(PathExpr).path.text.strip_suffix("::");
-				Module* mod = resolve_module_for_prefix(context, sf, effective_loc, mod_name, id_name) ?? null;
-				if (!mod) return null;
-				return type_of_symbol(context, sf, find_symbol_in_module(context, mod, id_name, sf, effective_loc) ?? null, effective_loc);
+				return type_of_symbol(context, sf, find_path_symbol(context, sf, effective_loc, mod_name, id_name).decl ?? null, effective_loc);
 			}
 			Type* local_type;
 			if (sf && @ok(find_local_decl_in_file(sf, id_name, &local_type, context, effective_loc))) return local_type;
@@ -1489,34 +1414,6 @@ fn Type* named_type(AnalyzerContext* context, SourceFile* sf, Location loc, Stri
 {
 	if (try decl = find_type_node_in_context(context, sf, name, loc)) return type_of_decl(context, decl, sf, loc);
 	return context.lookup.named(name, name);
-}
-
-struct AccessSearchContext
-{
-	Range target_range;
-	Node* found_access;
-}
-
-fn ChildVisitResult find_access_callback(Node* child, Node* parent, void* user_data)
-{
-	if (!child || child.kind == ERROR) return CONTINUE;
-	AccessSearchContext* ctx = user_data;
-
-	switch (child.kind)
-	{
-		case ACCESS_EXPR:
-			AccessExpr* acc = child.as(AccessExpr);
-			// A `$eval(...)` member is not a name; what it contains is resolved on its own.
-			if (try member = acc.member.get() && member.kind == IDENT_EXPR && member.range.contains_range(ctx.target_range))
-			{
-				ctx.found_access = child;
-				return BREAK;
-			}
-		default:
-			break;
-	}
-
-	return RECURSE;
 }
 
 struct AncestorSearch
@@ -1651,6 +1548,20 @@ struct CallTarget
 }
 
 <*
+ The parameter that takes the positional argument `position`: a variadic one takes every argument from its own on.
+ @return? NOT_FOUND
+*>
+fn VarDecl*? CallTarget.param_taking(&self, sz position)
+{
+	foreach (idx, param : self.params)
+	{
+		if (idx < self.first_param || !param || param.kind != VAR_DECL) continue;
+		if (idx == position + self.first_param || param.as(VarDecl).var_flags.is_variadic) return param.as(VarDecl);
+	}
+	return NOT_FOUND~;
+}
+
+<*
  Target of `call`, resolved through its name token.
 *>
 fn CallTarget call_target(AnalyzerContext* context, SourceFile* sf, CallExpr* call)
@@ -1662,20 +1573,6 @@ fn CallTarget call_target(AnalyzerContext* context, SourceFile* sf, CallExpr* ca
 	if (generic) name = generic.left;
 	if (name.kind != IDENT_EXPR) return {};
 	return target_of(context, sf, name, access, generic);
-}
-
-<*
- Target of the call whose callee name is at `name`, in code that may not
- parse as a call yet.
-*>
-fn CallTarget call_target_at(AnalyzerContext* context, SourceFile* sf, Location name)
-{
-	Node*? ident = node_at(sf, name);
-	if (catch ident) return {};
-	List{Node*} stack = ancestors_of(sf, ident);
-	AccessExpr* access = stack.len() >= 2 && stack[^2].kind == ACCESS_EXPR && stack[^2].as(AccessExpr).member.is(ident) ? stack[^2].as(AccessExpr) : null;
-	GenericIdentExpr* generic = stack.len() >= 2 && stack[^2].kind == GENERIC_IDENT_EXPR && stack[^2].as(GenericIdentExpr).left == ident ? stack[^2].as(GenericIdentExpr) : null;
-	return target_of(context, sf, ident, access, generic);
 }
 
 <*
@@ -1754,8 +1651,9 @@ fn TypeExpr*? function_type(AnalyzerContext* context, SourceFile* sf, Node* type
 		TypeExpr* te = type.as(TypeExpr);
 		if (te.type_kind == TYPE_FUNCTION) return te;
 		if (te.type_kind != TYPE_IDENTIFIER) return NOT_FOUND~;
-		Node* decl = find_type_node_in_context(context, sf, te.unresolved.name.get().text)!;
+		Node* decl = named_type_decl(context, sf, type)!;
 		if (decl.kind != ALIAS_DECL) return NOT_FOUND~;
+		sf = source_file::file_of(context, decl)!;
 		type = decl.as(AliasDecl).target.get()!;
 	}
 	return NOT_FOUND~;
@@ -1926,9 +1824,7 @@ fn Type* call_param_type(AnalyzerContext* context, SourceFile* sf, CallExpr* cal
 	foreach (idx, call_arg : call.args)
 	{
 		if (call_arg != arg) continue;
-		sz param_idx = idx + target.first_param;
-		if (param_idx >= params.len || !params[param_idx] || params[param_idx].kind != VAR_DECL) return null;
-		return param_type(context, sf, target, call, params[param_idx].as(VarDecl));
+		return param_type(context, sf, target, call, target.param_taking(idx)) ?? null;
 	}
 	return null;
 }
@@ -1941,6 +1837,29 @@ fn Type* designated_value_type(AnalyzerContext* context, SourceFile* sf, Node*[]
 	if (idx < 1 || stack[idx - 1].kind != INITIALIZER_LIST_EXPR) return null;
 	Type* owner = expected_type(context, sf, stack, idx - 1);
 	return designator_chain_type(context, sf, owner, stack[idx].as(DesignatedInitializerExpr).path);
+}
+
+<*
+ Whether `type` is a `constdef`, through aliases.
+*>
+fn bool is_constdef(AnalyzerContext* context, Type* type) @local
+{
+	Node*? decl = decl_of(context, canonical(context, value_type(type)));
+	if (catch decl) return false;
+	return decl.kind == ENUM_DECL && decl.as(EnumDecl).is_constdef;
+}
+
+<*
+ Type of the index the `@operator([])` or `@operator([]=)` of `type` takes; null without one.
+*>
+fn Type* index_type(AnalyzerContext* context, SourceFile* sf, Type* type, Location loc) @local
+{
+	OperatorMatch access = operator_method(context, sf, type, OV_ELEMENT_AT, loc: loc);
+	if (!access.method) access = operator_method(context, sf, type, OV_ELEMENT_SET, loc: loc);
+	if (!access.method) return null;
+	NodeArray params = callable_params(context, sf, access.method);
+	if (params.len < 2 || !params[1] || params[1].kind != VAR_DECL) return null;
+	return substitute(context, resolve_in_place(context, params[1].as(VarDecl).type.get() ?? null), binding_of(context, access.owner));
 }
 
 <*
@@ -2003,8 +1922,22 @@ fn Type* expected_type(AnalyzerContext* context, SourceFile* sf, Node*[] stack, 
 			switch (be.op)
 			{
 				case OP_ASSIGN:
-					return be.right == list ? type_of(context, sf, be.left, list.range.start) : null;
+					if (be.right != list) return null;
+					Type* assigned = type_of(context, sf, be.left, list.range.start);
+					// `a[1..2] = b` assigns `b` to each element.
+					bool is_slice = be.left.kind == DESIGNATOR_EXPR && be.left.as(DesignatorExpr).designator_kind == RANGE;
+					return is_slice ? element_type(context, sf, assigned) : assigned;
 				// Only the right side takes the other's type.
+				case OP_ADD_ASSIGN:
+				case OP_SUB_ASSIGN:
+				case OP_MULT_ASSIGN:
+				case OP_DIV_ASSIGN:
+				case OP_MOD_ASSIGN:
+				case OP_BIT_AND_ASSIGN:
+				case OP_BIT_OR_ASSIGN:
+				case OP_BIT_XOR_ASSIGN:
+				case OP_SHL_ASSIGN:
+				case OP_SHR_ASSIGN:
 				case OP_EQ:
 				case OP_NE:
 				case OP_GT:
@@ -2012,20 +1945,66 @@ fn Type* expected_type(AnalyzerContext* context, SourceFile* sf, Node*[] stack, 
 				case OP_LT:
 				case OP_LE:
 					return be.right == list ? type_of(context, sf, be.left, list.range.start) : null;
-				// `a ?? b`: `b` is what the whole is.
+				// `a ?? b` and `a ?: b`: `b` is what the whole is.
 				case OP_ELSE:
+				case OP_ELVIS:
 					return be.right == list ? expected_type(context, sf, stack, idx - 1) : null;
+				// Both sides are the `constdef` the whole is, or the right one that of the left.
+				case OP_ADD:
+				case OP_SUB:
+				case OP_MULT:
+				case OP_DIV:
+				case OP_MOD:
+				case OP_BIT_AND:
+				case OP_BIT_OR:
+				case OP_BIT_XOR:
+				case OP_SHL:
+				case OP_SHR:
+					Type* whole = expected_type(context, sf, stack, idx - 1);
+					if (is_constdef(context, whole)) return whole;
+					if (be.right != list) return null;
+					Type* left = type_of(context, sf, be.left, list.range.start);
+					return is_constdef(context, left) ? left : null;
 				default:
 					return null;
 			}
+		case UNARY_EXPR:
+			Type* result = expected_type(context, sf, stack, idx - 1);
+			switch (parent.as(UnaryExpr).operator)
+			{
+				case UNARYOP_NEG:
+				case UNARYOP_PLUS:
+				case UNARYOP_BITNEG:
+					return is_constdef(context, result) ? result : null;
+				case UNARYOP_TADDR:
+					Type* pointer = canonical(context, value_type(result));
+					return pointer && pointer.kind == TYPE_POINTER ? pointer.inner : null;
+				default:
+					return null;
+			}
+		case RANGE_EXPR:
+			if (idx < 2 || stack[idx - 2].kind != DESIGNATOR_EXPR) return null;
+			DesignatorExpr* designator = stack[idx - 2].as(DesignatorExpr);
+			if (designator.designator_kind != INDEX) return null;
+			return index_type(context, sf, type_of(context, sf, designator.path.get() ?? null, list.range.start), list.range.start);
+		case FOREACH_STMT:
+			ForeachStmt* loop = parent.as(ForeachStmt);
+			if (loop.enumeration != list) return null;
+			Type* element = resolve(context, sf, loop.variable.as(VarDecl).type.get() ?? null);
+			return element ? context.lookup.slice_of(element) : null;
 		case TERNARY_EXPR:
 			return parent.as(TernaryExpr).cond == list ? null : expected_type(context, sf, stack, idx - 1);
 		case CASE_STMT:
-			if (parent.as(CaseStmt).body == list) return null;
+		case NEXTCASE_STMT:
+			if (parent.kind == CASE_STMT && parent.as(CaseStmt).body == list) return null;
+			// `nextcase label: value` is a case of the `switch` so labeled.
+			String label = jump_label(parent).text ?? "";
 			for (sz level = idx - 1; level > 0; level--)
 			{
-				if (stack[level - 1].kind == SWITCH_STMT) return type_of(context, sf, stack[level - 1].as(SwitchStmt).cond.get() ?? null, list.range.start);
-				if (stack[level - 1].kind == CT_SWITCH_STMT) return type_of(context, sf, stack[level - 1].as(CtSwitchStmt).cond.get() ?? null, list.range.start);
+				Node* ancestor = stack[level - 1];
+				if (label.len && (label_of(ancestor).text ?? "") != label) continue;
+				if (ancestor.kind == SWITCH_STMT) return type_of(context, sf, ancestor.as(SwitchStmt).cond.get() ?? null, list.range.start);
+				if (ancestor.kind == CT_SWITCH_STMT) return type_of(context, sf, ancestor.as(CtSwitchStmt).cond.get() ?? null, list.range.start);
 			}
 			return null;
 		case RETURN_STMT:
@@ -2085,9 +2064,7 @@ fn ExpressionSlot expression_slot_at(AnalyzerContext* context, SourceFile* sf, L
 			if (arg && !loc.before(arg.range.end)) position++;
 		}
 		CallTarget target = call_target(context, sf, call);
-		sz pi = position + target.first_param;
-		if (!target.decl || pi >= target.params.len || !target.params[pi] || target.params[pi].kind != VAR_DECL) return { null, node };
-		return { param_type(context, sf, target, call, target.params[pi].as(VarDecl)), node };
+		return { param_type(context, sf, target, call, target.param_taking(position)) ?? null, node };
 	}
 	if (idx < 1) return {};
 	sz parent = idx - 1;
@@ -2242,6 +2219,8 @@ fn Node*? node_at(SourceFile* sf, Location loc)
 		case TYPE_EXPR:
 			TypeExpr* te = parent.as(TypeExpr);
 			return te.type_kind == TYPE_IDENTIFIER && te.unresolved.path.is(node) ? parent : node;
+		case ATTRIBUTE_DECL:
+			return parent.as(AttributeDecl).path.is(node) ? parent : node;
 		default:
 			return node;
 	}
@@ -2348,10 +2327,7 @@ fn FixedList{ScopedGenerics, 3} generics_in_scope(AnalyzerContext* context, Sour
 	if (try decl = enclosing_top_level(sf, loc))
 	{
 		if (try own = group_of(context, decl)) out.push(own);
-		if (try receiver = receiver_type_expr(decl) && try name = cursor::raw_type_identifier(receiver))
-		{
-			if (try type = find_type_node_in_context(context, sf, name, loc) && try own = group_of(context, type)) out.push(own);
-		}
+		if (try receiver = receiver_type_expr(decl) && try type = named_type_decl(context, sf, receiver) && try own = group_of(context, type)) out.push(own);
 	}
 	sz section = section_at(sf, loc);
 	if (section >= 0)
@@ -2656,6 +2632,7 @@ fn Type* arithmetic_type(AnalyzerContext* context, SourceFile* sf, OperatorKind 
 	OverloadCall call = binary_overload(context, sf, op.overload, left, right, loc);
 	if (call.method) return method_return_type(context, call.method, call.receiver);
 
+	if (is_constdef(context, left)) return left;
 	if (op == OP_SHL || op == OP_SHR) return promoted(context, left);
 	if (left && left.kind == TYPE_POINTER)
 	{
@@ -2834,8 +2811,8 @@ fn Type* promoted(AnalyzerContext* context, Type* type) @local
 
 <*
  Type of the binary expression `be`, by c3c's rules: comparisons and logical
- operators are bool, assignments have the left type, `??` and `?:` the left
- type without its optional.
+ operators are bool, assignments and `?:` have the left type, `??` the left
+ type, optional only when its right side is.
 *>
 fn Type* binary_type(AnalyzerContext* context, SourceFile* sf, BinaryExpr* be, Location loc) @local
 {
@@ -2877,6 +2854,10 @@ fn Type* binary_type(AnalyzerContext* context, SourceFile* sf, BinaryExpr* be, L
 		case OP_CT_CONCAT:
 			return type_of(context, sf, be.left, loc);
 		case OP_ELSE:
+			Type* fallback = type_of(context, sf, be.right, loc);
+			Type* value = value_type(type_of(context, sf, be.left, loc) ?: fallback);
+			bool may_fail = be.right.kind == OPTIONAL_EXPR || (fallback && fallback.kind == TYPE_OPTIONAL);
+			return value && may_fail ? lookup.optional_of(value) : value;
 		case OP_ELVIS:
 			return type_of(context, sf, be.left, loc) ?: type_of(context, sf, be.right, loc);
 		case OP_MULT:
@@ -3007,34 +2988,6 @@ fn ScopedGenerics? generic_params(AnalyzerContext* context, Node* decl) @private
 fn String method_key(Type* type) => type ? type.root().generic_base().name : "";
 
 <*
- Value `name` of the enum typing the argument of an `ed` value at `loc`,
- or null when `loc` is in no such argument.
- @param [&in] ed
-*>
-fn Node*? find_enum_argument_value(AnalyzerContext* context, SourceFile* sf, EnumDecl* ed, String name, Location loc) @local
-{
-	foreach (variant : ed.variants)
-	{
-		Node*? values = variant.as(VarDecl).assoc_values.get();
-		if (catch values) continue;
-		if (values.kind != INITIALIZER_LIST_EXPR || !values.range.contains(loc)) continue;
-		foreach (idx, arg : values.as(InitializerListExpr).exprs)
-		{
-			if (!arg || !arg.range.contains(loc)) continue;
-			if (idx >= ed.assoc_params.len) return NOT_FOUND~;
-			Node* type_node = decl_of(context, canonical(context, resolve_in_place(context, ed.assoc_params[idx].as(VarDecl).type.get() ?? null)), sf, loc)!;
-			if (type_node.kind != ENUM_DECL) return NOT_FOUND~;
-			foreach (value : type_node.as(EnumDecl).variants)
-			{
-				if (value.as(VarDecl).name.is(name)) return value;
-			}
-			return NOT_FOUND~;
-		}
-	}
-	return NOT_FOUND~;
-}
-
-<*
  Top-level statement containing `loc`. A declaration's range covers its doc
  contract.
 *>
@@ -3107,8 +3060,7 @@ fn Node*? TypeNameScope.receiver_decl(&self, Node* stmt)
 	if (receiver.kind != TYPE_EXPR) return NOT_FOUND~;
 	TypeExpr* te = receiver.as(TypeExpr);
 	if (te.type_kind != TYPE_IDENTIFIER) return NOT_FOUND~;
-	Ident* name = te.unresolved.name.get()!;
-	return find_type_node_in_context(self.context, self.sf, name.text, name.range.start);
+	return named_type_decl(self.context, self.sf, receiver);
 }
 
 fn Node*? find_generic_param(GenericDecl* gd, String name)
@@ -3140,7 +3092,6 @@ fn Node*? TypeNameScope.resolve(&self, Ident* name)
 fn Node*? resolve_symbol_at(AnalyzerContext* context, SourceFile* sf, Location loc, List{Node*}* overloads = null)
 {
 	if (!sf) return NOT_FOUND~;
-	Range target_range = {.start = loc,.end = loc };
 	Node* target_node = node_at(sf, loc)!;
 	if (target_node.kind == ERROR) return NOT_FOUND~;
 
@@ -3159,8 +3110,11 @@ fn Node*? resolve_symbol_at(AnalyzerContext* context, SourceFile* sf, Location l
 		case ATTRIBUTE_DECL:
 			if (try name = target_node.as(AttributeDecl).name.get())
 			{
-				String caller_mod = get_module_name_at_location(sf, loc);
-				if (try def = find_attrmacro_in_scope(context, sf, name.text, caller_mod, loc)) return def;
+				String path = target_node.as(AttributeDecl).path.get().as(PathExpr).path.text.strip_suffix("::") ?? "";
+				Node*? found = path.len
+					? find_path_symbol(context, sf, loc, path, name.text, overloads).decl
+					: find_symbol_in_context(context, sf, name.text, loc, overloads);
+				if (try found && found.kind == ATTRDEF_DECL) return found;
 			}
 			return target_node;
 		default:
@@ -3199,34 +3153,50 @@ fn Node*? resolve_symbol_at(AnalyzerContext* context, SourceFile* sf, Location l
 	{
 		PathExpr* path_expr = target_node.as(PathExpr);
 		String mod_name = path_expr.path.text.strip_suffix("::");
-		if (mod_name.len > 0)
-		{
-			if (try decl = module_path_decl(context, sf, loc, mod_name)) return decl;
-		}
-		return target_node;
+		List{Node*} stack = ancestors_of(sf, target_node);
+		Node* owner = stack.len() > 1 ? stack[^2] : null;
+		if (owner && owner.kind == TYPE_EXPR) return path_decl(context, sf, loc, mod_name, cursor::raw_type_identifier(owner) ?? "") ?? target_node;
+		if (owner && owner.kind == ATTRIBUTE_DECL) return path_decl(context, sf, loc, mod_name, owner.as(AttributeDecl).name.get().text ?? "") ?? target_node;
+		if (owner && owner.kind == IDENT_EXPR) return path_decl(context, sf, loc, mod_name, owner.as(IdentExpr).ident.text) ?? target_node;
+		// An import, a module alias or a module section names its module in full.
+		Module*? mod = context.modules.get(mod_name);
+		if (catch mod) return target_node;
+		return first_section(mod) ?? target_node;
 	}
 
 	bool is_designator;
 	Node*? designated = resolve_designator_field(context, sf, target_node, &is_designator);
 	if (is_designator) return designated;
 
-	AccessSearchContext acc_ctx = {.target_range = target_range,.found_access = null };
-	foreach (stmt : sf.ast.statements)
-	{
-		if (!stmt || stmt.kind == ERROR) continue;
-		cursor::visit(stmt, null, {.on_enter = &find_access_callback }, &acc_ctx);
-		if (acc_ctx.found_access) break;
-	}
-
-	AccessExpr* access = acc_ctx.found_access && acc_ctx.found_access.kind == ACCESS_EXPR ? acc_ctx.found_access.as(AccessExpr) : null;
+	List{Node*} stack = ancestors_of(sf, target_node);
+	AccessExpr* access = stack.len() >= 2 && stack[^2].kind == ACCESS_EXPR && stack[^2].as(AccessExpr).member.is(target_node) ? stack[^2].as(AccessExpr) : null;
 	return resolve_name(context, sf, target_node, access, loc, overloads);
+}
+
+<*
+ Module path written before the name `node`, an identifier or a type.
+ @param [&in] node
+*>
+fn Node*? written_path(Node* node) @local
+{
+	if (node.kind == IDENT_EXPR) return node.as(IdentExpr).path_expr.get();
+	return cursor::named_type(node).unresolved.path.get();
+}
+
+<*
+ @param [&in] node
+*>
+fn Range name_range(Node* node) @local
+{
+	if (node.kind == IDENT_EXPR) return node.as(IdentExpr).ident.range;
+	return cursor::named_type(node).unresolved.name.get().range ?? node.range;
 }
 
 <*
  Declaration the name `target_node` at `loc` refers to. `access` is the
  member access whose member it is, or null when it is no member.
- `overloads` receives every fitting method when more than one fits, as
- for a vector of a generic element.
+ `overloads` receives every fitting declaration when more than one fits: the
+ methods of a vector of a generic element, or those an ambiguous name could be.
  @param [&in] context
  @param [&in] target_node
 *>
@@ -3250,29 +3220,12 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 
 	if (target_node.kind == TYPE_EXPR && constants::is_primitive(symbol_name)) return target_node;
 
-	if (target_node.kind == IDENT_EXPR)
+	Node*? path = written_path(target_node);
+	if (try path)
 	{
-		IdentExpr* ident_expr = target_node.as(IdentExpr);
-		if (try path = ident_expr.path_expr.get())
-		{
-			PathExpr* pe = path.as(PathExpr);
-			if (pe.range.contains(loc) && !(ident_expr.ident.range.contains(loc)))
-			{
-				String mod_path = pe.path.text.strip_suffix("::");
-				if (mod_path.len > 0)
-				{
-					if (try decl = module_path_decl(context, sf, loc, mod_path)) return decl;
-				}
-				return NOT_FOUND~;
-			}
-
-			String mod_name = pe.path.text.strip_suffix("::");
-			if (try mod = resolve_module_for_prefix(context, sf, loc, mod_name, symbol_name))
-			{
-				return find_symbol_in_module(context, mod, symbol_name, sf, loc);
-			}
-			return NOT_FOUND~;
-		}
+		String mod_path = path.as(PathExpr).path.text.strip_suffix("::");
+		if (path.range.contains(loc) && !name_range(target_node).contains(loc)) return path_decl(context, sf, loc, mod_path, symbol_name);
+		return find_path_symbol(context, sf, loc, mod_path, symbol_name, overloads).decl;
 	}
 
 	if (access)
@@ -3304,11 +3257,6 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 	}
 
 	Node*? enclosing_decl = enclosing_top_level(sf, loc);
-	if (try enclosing_decl && enclosing_decl.kind == ENUM_DECL)
-	{
-		if (try value = find_enum_argument_value(context, sf, enclosing_decl.as(EnumDecl), symbol_name, loc)) return value;
-	}
-
 	foreach (param : generic_params_at(context, sf, loc))
 	{
 		if (generic_param_name(param) == symbol_name) return param;
@@ -3333,48 +3281,7 @@ fn Node*? resolve_name(AnalyzerContext* context, SourceFile* sf, Node* target_no
 		if (try value = enum_value_by_target(context, sf, chain.array_view(), symbol_name, loc)) return value;
 	}
 
-	if (target_node.kind == TYPE_EXPR)
-	{
-		if (try ty_node = find_type_node_in_context(context, sf, symbol_name, loc)) return ty_node;
-	}
-
-	if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(symbol_name) ?? (DeclInfo*)null)) return accessible;
-
-	String caller_mod = get_module_name_at_location(sf, loc);
-	if (try callable = find_callable_in_scope(context, sf, symbol_name, caller_mod, loc)) return callable;
-
-	List{String} imports = get_imported_modules_at_location(sf, loc);
-	foreach (imp : imports)
-	{
-		String imp_qname = string::tformat("%s::%s", imp, symbol_name);
-		if (try accessible = @first_accessible(context, sf, loc, context.registry.types.get(imp_qname) ?? (DeclInfo*)null)) return accessible;
-	}
-
-	context.modules.@each(; mod_name, mod)
-	{
-		if (mod && is_module_visible_at(context, sf, loc, mod_name))
-		{
-			foreach (md : mod.module_decls)
-			{
-				if (try gd = generics_of(md) && try param = find_generic_param(gd, symbol_name)) return param;
-			}
-
-			foreach (node : mod.nodes)
-			{
-				if (!node || node.kind == ERROR) continue;
-				if (!is_symbol_accessible_at(context, sf, loc, node, mod_name)) continue;
-
-				if (try gd = generics_of(node) && try param = find_generic_param(gd, symbol_name)) return param;
-			}
-		}
-	};
-
-	if (try sym = find_symbol_in_context(context, sf, symbol_name, loc))
-	{
-		return sym;
-	}
-
-	return NOT_FOUND~;
+	return find_symbol_in_context(context, sf, symbol_name, loc, overloads);
 }
 
 fn String file_stem_from_path(String path)

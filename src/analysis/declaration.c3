@@ -102,7 +102,7 @@ fn Node*? fn_alias_of(AnalyzerContext* ctx, Node* node) @local
 	if (type.kind != TYPE_EXPR || type.as(TypeExpr).type_kind != TYPE_IDENTIFIER) return NOT_FOUND~;
 	SourceFile* sf = source_file::file_of(ctx, node)!;
 	if (!@ok(query::function_type(ctx, sf, type))) return NOT_FOUND~;
-	return query::find_type_node_in_context(ctx, sf, type.as(TypeExpr).unresolved.name.get().text);
+	return query::named_type_decl(ctx, sf, type);
 }
 
 <*

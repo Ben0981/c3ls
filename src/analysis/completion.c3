@@ -593,7 +593,7 @@ fn void provide_builtin_attributes_for_target(Context* ctx, List{CompletionItem}
 			else
 			{
 				if_allowed = query::is_generic_decl(ctx.ws.ctx, top);
-				if (try receiver = cursor::raw_type_identifier(query::receiver_type_expr(top)) && try type = query::find_type_node_in_context(ctx.ws.ctx, ctx.sf, receiver, ctx.loc))
+				if (try receiver = query::receiver_type_expr(top) && try type = query::named_type_decl(ctx.ws.ctx, ctx.sf, receiver))
 				{
 					if_allowed = if_allowed || query::is_generic_decl(ctx.ws.ctx, type);
 				}
@@ -1805,9 +1805,7 @@ fn bool provide_member_access(Context* ctx, List{CompletionItem}* items)
 				{
 					provide_submodules(ctx, items, base_id);
 					// Nothing tells yet which module the prefix means, so every one it can name is offered.
-					List{Module*} mods;
-					mods.tinit();
-					(void)query::resolve_module_for_prefix(ctx.ws.ctx, ctx.sf, loc, base_id, all: &mods);
+					List{Module*} mods = query::modules_named(ctx.ws.ctx, ctx.sf, loc, base_id);
 					if (!mods.len())
 					{
 						if (try found = analysis::find_module_by_identifier(ctx.ws, "", base_id)) mods.push(found);

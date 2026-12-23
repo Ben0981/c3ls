@@ -281,44 +281,36 @@ fn void append_type(DString* out, Node* node) @local
 }
 
 <*
- Extracts the raw, un-prefixed identifier string from a TYPE_EXPR node.
- Example: 'List*' -> 'List'
+ The named type `node` is built on: `foo::List` of `foo::List{int}*[]`.
 *>
-fn String? raw_type_identifier(Node* node)
+fn TypeExpr*? named_type(Node* node)
 {
-	if (!node || node.kind != TYPE_EXPR) return NOT_FOUND~;
-
-	Node* current = node;
-
-	while (current && current.kind == TYPE_EXPR)
+	while (node && node.kind == TYPE_EXPR)
 	{
-		TypeExpr* data = current.as(TypeExpr);
-
-		switch (data.type_kind)
+		TypeExpr* type = node.as(TypeExpr);
+		switch (type.type_kind)
 		{
 			case TYPE_IDENTIFIER:
-				{
-					return data.unresolved.name.text();
-				}
+				return type;
 			case TYPE_POINTER:
 			case TYPE_SLICE:
-				current = data.modify.base;
-				break;
+				node = type.modify.base;
 			case TYPE_ARRAY:
 			case TYPE_VECTOR:
-				current = data.array.base;
-				break;
+				node = type.array.base;
 			case TYPE_GENERIC:
-				current = data.generic.base;
-				break;
+				node = type.generic.base;
 			default:
-				current = null;
-				break;
+				return NOT_FOUND~;
 		}
 	}
-
 	return NOT_FOUND~;
 }
+
+<*
+ Name, without its module path, of the type `node` is built on.
+*>
+fn String? raw_type_identifier(Node* node) => named_type(node).unresolved.name.text();
 
 struct FindAtContext
 {

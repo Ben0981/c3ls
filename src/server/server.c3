@@ -1,5 +1,5 @@
 module lsp::server;
-import lsp, uri, std::io, std::os::process, std::os::env, std::collections, std::encoding::json;
+import lsp, uri, std::io, std::time, std::os::process, std::os::env, std::collections, std::encoding::json;
 
 bool is_ready;
 bool cli_std_path_set;
@@ -110,7 +110,9 @@ fn void respond(LspMessage* message, Result result) <Result>
 		.id = message.id ?: object::new_int(tmem, -1),
 		.result = result,
 	};
-	io_handler::write(translator::encode(resp, tmem));
+	String response_json = translator::encode(resp, tmem);
+	io_handler::write(response_json);
+	log::debug("%s: %.2f ms, %d bytes", message.method.name, message.started.to_now().to_sec() * 1000, response_json.len);
 }
 
 <*
@@ -390,6 +392,7 @@ fn void process_batch(LspMessage[] batch)
 {
 	foreach (idx, &message : batch)
 	{
+		message.started = clock::now();
 		if (message.id && is_cancelled_in(batch, message.id))
 		{
 			respond_cancelled(message);

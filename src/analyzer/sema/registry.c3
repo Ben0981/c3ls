@@ -10,6 +10,7 @@ fn void Registry.init(&self, Allocator alloc)
 	self.methods_by_type.init(alloc);
 	self.vector_methods.init(alloc);
 	self.features.init(alloc);
+	self.unqualified.init(alloc);
 }
 
 fn void Registry.free(&self)
@@ -21,6 +22,7 @@ fn void Registry.free(&self)
 	self.methods_by_type.free();
 	self.vector_methods.free();
 	self.features.free();
+	self.unqualified.free();
 }
 
 fn void register(AnalyzerContext* context, SourceFile* sf) => @pool()
@@ -65,6 +67,7 @@ fn void register_and_dispatch(AnalyzerContext* context, SourceFile* sf, Module* 
 	for (Node* each = node; each; each = each.kind == VAR_DECL ? each.as(VarDecl).next : null)
 	{
 		mod::add_node(mod, each);
+		register_unqualified(context, sf, mod, each);
 	}
 
 	switch (node.kind)
@@ -87,6 +90,25 @@ fn void register_and_dispatch(AnalyzerContext* context, SourceFile* sf, Module* 
 		default:
 			break;
 	}
+}
+
+<*
+ Indexes `node` by its bare name if other modules can name it so.
+ @param [&in] node
+*>
+fn void register_unqualified(AnalyzerContext* context, SourceFile* sf, Module* mod, Node* node) @local
+{
+	if (node.kind == FAULTDEF_DECL)
+	{
+		foreach (fault_node : node.as(FaultdefDecl).faults)
+		{
+			if (fault_node && fault_node.kind == FAULT_DECL) register_unqualified(context, sf, mod, fault_node);
+		}
+		return;
+	}
+	if (node.kind != ATTRDEF_DECL && !query::is_type_decl(node) && !cursor::has_attribute(node, BUILTIN, null)) return;
+	if (@ok(query::receiver_type_expr(node))) return;
+	if (try name = cursor::decl_name(node)) index(context, &context.registry.unqualified, sf, mod, node, name.text);
 }
 
 <*

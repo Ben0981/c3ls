@@ -142,6 +142,8 @@ struct Registry
 	   parameter, which names no type to find them by. *>
 	DeclMap vector_methods;
 	DeclMap features;
+	<* Declarations other modules name without their module, by name: types, attributes and `@builtin` ones. *>
+	DeclMap unqualified;
 }
 
 struct Scope

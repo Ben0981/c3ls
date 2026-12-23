@@ -778,12 +778,15 @@ fn NodeArray parse_attributes(ContextScope scope, Node* parent_node, AttributePa
 	List{Node*} nodes;
 	nodes.init(tmem, 4);
 
-	while (ctx.is(AT_IDENT) || ctx.is(AT_TYPE_IDENT) || ctx.is(AT))
+	while (starts_attribute(ctx))
 	{
+		Range start = ctx.current.range();
+		Node* path = parse_path_expr(scope, { .as_prefix = true });
 		Token tok = ctx.current;
 		advance(ctx);
 
-		AttributeDecl* attr_node = ctx.ast.alloc_node(AttributeDecl, tok.range());
+		AttributeDecl* attr_node = ctx.ast.alloc_node(AttributeDecl, start);
+		if (path) attr_node.path.set(path);
 		defer attr_node.range.end = ctx.peek(-1).end();
 		// An `@` without a name is an attribute missing it.
 		if (tok.kind == AT)

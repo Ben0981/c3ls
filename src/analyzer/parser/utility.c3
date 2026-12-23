@@ -57,10 +57,17 @@ fn int skip_group(ParseContext* ctx, int offset, TokenKind open, TokenKind close
 }
 
 <*
- Whether an attribute starts at the current token: `@name`, `@Type`, or a lone `@` whose name is not typed yet.
+ Whether an attribute starts at the current token: `@name`, `@Type`, `mod::@Type`, or a lone `@` whose name is
+ not typed yet.
  @param [&in] ctx
 *>
-fn bool starts_attribute(ParseContext* ctx) => ctx.is(AT_IDENT) || ctx.is(AT_TYPE_IDENT) || ctx.is(AT);
+fn bool starts_attribute(ParseContext* ctx)
+{
+	if (ctx.is(AT_IDENT) || ctx.is(AT_TYPE_IDENT) || ctx.is(AT)) return true;
+	int offset;
+	while (ctx.peek(offset).kind == IDENT && ctx.peek(offset + 1).kind == SCOPE) offset += 2;
+	return offset > 0 && ctx.peek(offset).kind == AT_TYPE_IDENT;
+}
 
 <*
  Whether the tokens at the cursor are a type followed by a name, which
